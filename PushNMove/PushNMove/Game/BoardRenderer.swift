@@ -14,6 +14,32 @@ enum BoardRenderer {
     static let blockSize: Float = 0.10
     static let blockGap: Float = 0.006
     static let depthStep: Float = 0.10
+    
+    
+    /// A pulled block grows outward from the wall.
+    static func mesh(for depth: UInt8) -> MeshResource {
+        let length = blockSize + Float(depth) * depthStep
+
+        return MeshResource.generateBox(
+            size: SIMD3<Float>(
+                blockSize,
+                blockSize,
+                length
+            ),
+            cornerRadius: 0.008
+        )
+    }
+
+    /// Keeps the back of the block against the wall.
+    static func centerZ(for depth: UInt8) -> Float {
+        Float(depth) * depthStep / 2
+    }
+
+    /// Returns the front surface of an extended block.
+    static func frontZ(for depth: UInt8) -> Float {
+        blockSize / 2 + Float(depth) * depthStep
+    }
+
 
     static func makeBoard(from level: Level) -> Entity {
 
@@ -28,11 +54,6 @@ enum BoardRenderer {
         let totalHeight =
             Float(level.height - 1) * spacing
 
-        let mesh = MeshResource.generateBox(
-            size: blockSize,
-            cornerRadius: 0.008
-        )
-
         for y in 0..<level.height {
             for x in 0..<level.width {
 
@@ -46,7 +67,7 @@ enum BoardRenderer {
                 )
 
                 let block = ModelEntity(
-                    mesh: mesh,
+                    mesh: Self.mesh(for: cell.pullDepth),
                     materials: [material]
                 )
 
@@ -60,9 +81,9 @@ enum BoardRenderer {
                     totalHeight / 2
                     - Float(y) * spacing
 
-                let zPosition =
-                    Float(cell.pullDepth)
-                    * depthStep
+                let zPosition = Self.centerZ(
+                    for: cell.pullDepth
+                )
 
                 block.position = [
                     xPosition,
@@ -137,3 +158,4 @@ extension BoardRenderer {
     }
 }
 
+ 

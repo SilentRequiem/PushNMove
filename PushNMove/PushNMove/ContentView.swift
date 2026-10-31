@@ -12,9 +12,16 @@ import UIKit
 
 struct ContentView: View {
 
+    
     @State private var gameState = GameState()
 
     var body: some View {
+        
+        Text(
+            "Column \(gameState.player.column + 1) | Depth \(gameState.player.depth) | Height \(gameState.player.elevation) | \(gameState.facingLabel)"
+        )
+        .font(.subheadline)
+        
         ZStack {
             Color.black
                 .ignoresSafeArea()
@@ -97,9 +104,23 @@ struct ContentView: View {
                             continue
                         }
 
-                        block.position.z =
-                            Float(cell.pullDepth)
-                            * BoardRenderer.depthStep
+                        
+                        // Update the mesh only when the block depth changes.
+                        let newZ = BoardRenderer.centerZ(
+                            for: cell.pullDepth
+                        )
+
+                        if abs(block.position.z - newZ) > 0.0001 {
+                            if var model = block.components[ModelComponent.self] {
+                                model.mesh = BoardRenderer.mesh(
+                                    for: cell.pullDepth
+                                )
+                                block.components.set(model)
+                            }
+
+                            block.position.z = newZ
+                        }
+
                     }
                 }
 
@@ -122,12 +143,20 @@ struct ContentView: View {
                         named: "Block_\(target.x)_\(target.y)"
                        ) {
                         marker.isEnabled = true
-                        marker.position = block.position
-                            + SIMD3<Float>(
-                                0,
-                                0,
-                                BoardRenderer.blockSize * 0.7
+                        
+                        if let cell = level.cell(
+                            x: target.x,
+                            y: target.y
+                        ) {
+                            marker.position = SIMD3<Float>(
+                                block.position.x,
+                                block.position.y,
+                                BoardRenderer.frontZ(
+                                    for: cell.pullDepth
+                                ) + 0.018
                             )
+                        }
+
                     } else {
                         marker.isEnabled = false
                     }
@@ -180,6 +209,9 @@ struct ContentView: View {
 
                             Button("Reset") {
                                 gameState = GameState()
+                            }
+                            Button("Jump") {
+                                gameState.handle(.jump)
                             }
                         }
                         .buttonStyle(.borderedProminent)

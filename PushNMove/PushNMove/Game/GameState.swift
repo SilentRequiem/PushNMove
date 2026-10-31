@@ -6,10 +6,11 @@
 //
 
 
+
 import Foundation
 import Observation
 
-/// Holds the game rules. RealityKit only displays the result.
+/// Holds the puzzle rules. RealityKit only displays the result.
 @Observable
 final class GameState {
 
@@ -22,6 +23,7 @@ final class GameState {
 
     init() {
         level = Self.makePrototypeLevel()
+
         player = PlayerState(
             column: 2,
             depth: 2,
@@ -30,14 +32,13 @@ final class GameState {
         )
     }
 
-    /// Finds the bottom-row block directly in front of the player.
+    /// Finds a block at the player's height, directly ahead.
     var targetBlock: (x: Int, y: Int)? {
-        guard player.facing == .up,
-              level.height > 0 else {
+        guard player.facing == .up else {
             return nil
         }
 
-        let row = level.height - 1
+        let row = level.height - 1 - player.elevation
 
         guard let cell = level.cell(
             x: player.column,
@@ -81,22 +82,21 @@ final class GameState {
 
     var facingLabel: String {
         switch player.facing {
-        case .up:
-            "Toward wall"
-        case .down:
-            "Away from wall"
-        case .left:
-            "Left"
-        case .right:
-            "Right"
+        case .up: "Toward wall"
+        case .down: "Away from wall"
+        case .left: "Left"
+        case .right: "Right"
         }
     }
 
-    /// All input methods use these same game rules.
+    /// Every control method sends its actions here.
     func handle(_ action: PlayerAction) {
         switch action {
         case .move(let direction):
             move(direction)
+
+        case .jump:
+            jump()
 
         case .pull:
             changeBlock(pulling: true)
@@ -104,18 +104,17 @@ final class GameState {
         case .push:
             changeBlock(pulling: false)
 
-        case .jump:
-            statusText = "Jumping comes in the next checkpoint."
-
         case .grab:
-            statusText = "Grab controls come after basic movement."
+            statusText = "Grab controls come after basic climbing."
         }
     }
 
-    /// Moves the player one grid step when the space is clear.
-    private func move(_ direction: GridDirection) {
-        var next = player
-        next.facing = direction
+    /// Calculates one grid step in the chosen direction.
+    private func stepped(
+        from position: PlayerState,
+        toward direction: GridDirection
+    ) -> PlayerState {
+        var next = position
 
         switch direction {
         case .up:
@@ -128,31 +127,136 @@ final class GameState {
             next.column += 1
         }
 
-        // The player can turn even when movement is blocked.
+        return next
+    }
+
+    private func inBounds(_ position: PlayerState) -> Bool {
+        (0..<level.width).contains(position.column)
+            && (0...Self.maxPlayerDepth).contains(position.depth)
+            && (0...level.height).contains(position.elevation)
+    }
+
+    /// Checks whether a block occupies the player's grid space.
+    private func isBlocked(
+        _ position: PlayerState,
+        in board: Level
+    ) -> Bool {
+        let row = board.height - 1 - position.elevation
+
+        guard let cell = board.cell(
+            x: position.column,
+            y: row
+        ),
+        cell.isOccupied else {
+            return false
+        }
+
+        return position.depth <= Int(cell.pullDepth)
+    }
+
+    /// A block beneath the player can act as a platform.
+    private func hasSupport(
+        _ position: PlayerState,
+        in board: Level
+    ) -> Bool {
+        // Ground level always has a floor.
+        if position.elevation == 0 {
+            return true
+        }
+
+        let rowBelow = board.height - position.elevation
+
+        guard let cell = board.cell(
+            x: position.column,
+            y: rowBelow
+        ),
+        cell.isOccupied else {
+            return false
+        }
+
+        return position.depth <= Int(cell.pullDepth)
+    }
+
+    /// Finds the highest safe surface below the player.
+    private func landingHeight(
+        for position: PlayerState,
+        in board: Level
+    ) -> Int? {
+        for height in stride(
+            from: position.elevation,
+            through: 0,
+            by: -1
+        ) {
+            var candidate = position
+            candidate.elevation = height
+
+            if !isBlocked(candidate, in: board)
+                && hasSupport(candidate, in: board) {
+                return height
+            }
+        }
+
+        return nil
+    }
+
+    /// Walks one step, then applies gravity if support is lost.
+    private func move(_ direction: GridDirection) {
         player.facing = direction
 
-        guard (0..<level.width).contains(next.column),
-              (0...Self.maxPlayerDepth).contains(next.depth) else {
+        var next = stepped(
+            from: player,
+            toward: direction
+        )
+
+        guard inBounds(next) else {
             statusText = "You reached the edge of the test area."
             return
         }
 
-        // Do not let the player walk through a pulled block.
-        if let cell = level.cell(
-            x: next.column,
-            y: level.height - 1
-        ),
-        cell.isOccupied,
-        next.depth <= Int(cell.pullDepth) {
+        guard !isBlocked(next, in: level) else {
             statusText = "A block is in the way."
             return
         }
 
+        guard let landed = landingHeight(
+            for: next,
+            in: level
+        ) else {
+            statusText = "There is no safe place to move."
+            return
+        }
+
+        let fell = landed < player.elevation
+
+        next.elevation = landed
         player = next
-        statusText = "Moved one grid step."
+
+        statusText = fell
+            ? "You fell to a lower surface."
+            : "Moved one grid step."
     }
 
-    /// Pulls or pushes the block while the player follows it.
+    /// Jumps forward and up one step onto a reachable ledge.
+    private func jump() {
+        var next = stepped(
+            from: player,
+            toward: player.facing
+        )
+
+        next.elevation += 1
+
+        guard inBounds(next),
+              !isBlocked(next, in: level),
+              hasSupport(next, in: level) else {
+            statusText = "No reachable ledge in that direction."
+            return
+        }
+
+        player = next
+        statusText = "Jumped onto a ledge."
+    }
+
+    /// Moves a block and checks whether the player can still stand.
     private func changeBlock(pulling: Bool) {
         guard let target = targetBlock,
               var cell = level.cell(
@@ -163,35 +267,51 @@ final class GameState {
             return
         }
 
-        if pulling {
-            guard canPull else {
-                statusText = "That block cannot be pulled farther."
-                return
-            }
-
-            cell.pullDepth += 1
-            player.depth += 1
-            statusText = "Pulled the block one step."
-        } else {
-            guard canPush else {
-                statusText = "That block is already against the wall."
-                return
-            }
-
-            cell.pullDepth -= 1
-            player.depth -= 1
-            statusText = "Pushed the block one step."
+        guard pulling ? canPull : canPush else {
+            statusText = pulling
+                ? "That block cannot be pulled farther."
+                : "That block is already against the wall."
+            return
         }
 
-        // Store the changed depth in our level grid.
-        level.setCell(
+        let change = pulling ? 1 : -1
+
+        var nextPlayer = player
+        nextPlayer.depth += change
+
+        cell.pullDepth = UInt8(
+            Int(cell.pullDepth) + change
+        )
+
+        var nextLevel = level
+        nextLevel.setCell(
             x: target.x,
             y: target.y,
             cell: cell
         )
+
+        // Reject a move that would trap the player.
+        guard inBounds(nextPlayer),
+              !isBlocked(nextPlayer, in: nextLevel),
+              let landed = landingHeight(
+                for: nextPlayer,
+                in: nextLevel
+              ) else {
+            statusText = "There isn't room to move that block."
+            return
+        }
+
+        nextPlayer.elevation = landed
+
+        level = nextLevel
+        player = nextPlayer
+
+        statusText = pulling
+            ? "Pulled the block one step."
+            : "Pushed the block one step."
     }
 
-    /// Creates the same test wall used in earlier checkpoints.
+    /// Builds the original 5 by 5 test wall.
     private static func makePrototypeLevel() -> Level {
         var level = Level(width: 5, height: 5)
 
@@ -207,7 +327,6 @@ final class GameState {
             }
         }
 
-        // Keep one block extended to show depth clearly.
         level.setCell(
             x: 2,
             y: 2,
@@ -220,5 +339,3 @@ final class GameState {
         return level
     }
 }
-
-

@@ -124,4 +124,69 @@ struct PushNMoveTests {
         #expect(game.level.cell(x: 2, y: 4)?.pullDepth == 0)
         #expect(game.player.depth == 1)
     }
+    
+    
+    
+    @Test
+    func cannotJumpWithoutLedge() {
+        let game = GameState()
+
+        game.handle(.jump)
+
+        #expect(game.player.elevation == 0)
+        #expect(game.player.depth == 2)
+    }
+
+    @Test
+    func jumpingOntoPulledBlock() {
+        let game = GameState()
+
+        game.handle(.move(.up))
+        game.handle(.pull)
+        game.handle(.jump)
+
+        #expect(game.player.elevation == 1)
+        #expect(game.player.depth == 1)
+        #expect(game.player.column == 2)
+    }
+
+    @Test
+    func walkingOffLedgeCausesFall() {
+        let game = GameState()
+
+        game.handle(.move(.up))
+        game.handle(.pull)
+        game.handle(.jump)
+        game.handle(.move(.right))
+
+        #expect(game.player.column == 3)
+        #expect(game.player.elevation == 0)
+        #expect(game.player.depth == 1)
+    }
+
+    @Test
+    func cannotJumpIntoAnotherBlock() {
+        let game = GameState()
+
+        game.handle(.move(.up))
+        game.handle(.pull)
+
+        // Place an upper block in the landing space.
+        game.level.setCell(
+            x: 2,
+            y: 3,
+            cell: .block(
+                colorIndex: 2,
+                pullDepth: 1
+            )
+        )
+
+        game.handle(.jump)
+
+        #expect(game.player.elevation == 0)
+        #expect(game.player.depth == 2)
+    }
+
+    
+    
 }
