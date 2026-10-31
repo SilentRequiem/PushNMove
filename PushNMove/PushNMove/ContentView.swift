@@ -5,8 +5,10 @@
 //  Created by Computer Science Swift on 10/31/26.
 //
 
+
 import SwiftUI
 import RealityKit
+import UIKit
 
 struct ContentView: View {
 
@@ -20,14 +22,35 @@ struct ContentView: View {
             RealityView { content in
                 content.camera = .virtual
 
-                // Create the wall once from the level grid.
+                // Create the board from the level data.
                 let board = BoardRenderer.makeBoard(
                     from: gameState.level
                 )
 
-                // A white marker identifies the selected block.
-                let marker = ModelEntity(
-                    mesh: .generateSphere(radius: 0.014),
+                // Orange sphere used until we make a character.
+                let player = ModelEntity(
+                    mesh: .generateSphere(
+                        radius: BoardRenderer.blockSize * 0.34
+                    ),
+                    materials: [
+                        SimpleMaterial(
+                            color: .systemOrange,
+                            roughness: 0.7,
+                            isMetallic: false
+                        )
+                    ]
+                )
+
+                player.name = "PlayerMarker"
+                player.position = BoardRenderer.playerPosition(
+                    for: gameState.player,
+                    in: gameState.level
+                )
+                board.addChild(player)
+
+                // Shows which block can currently be grabbed.
+                let targetMarker = ModelEntity(
+                    mesh: .generateSphere(radius: 0.013),
                     materials: [
                         SimpleMaterial(
                             color: .white,
@@ -37,60 +60,77 @@ struct ContentView: View {
                     ]
                 )
 
-                marker.name = "SelectionMarker"
+                targetMarker.name = "TargetMarker"
+                targetMarker.isEnabled = false
+                board.addChild(targetMarker)
 
-                if let block = board.findEntity(
-                    named: "Block_2_2"
-                ) {
-                    marker.position = block.position
-                        + SIMD3<Float>(
-                            0,
-                            0,
-                            BoardRenderer.blockSize * 0.7
-                        )
-                }
-
-                board.addChild(marker)
                 content.add(board)
 
-                // The slight angle makes pulled blocks easier to see.
+                // Move the camera closer for landscape gameplay.
                 let camera = PerspectiveCamera()
                 camera.look(
-                    at: .zero,
-                    from: [0.18, 0.14, 1.4],
+                    at: [0, -0.05, 0.05],
+                    from: [0.22, 0.15, 1.05],
                     relativeTo: nil
                 )
                 content.add(camera)
 
             } update: { content in
-                let x = gameState.selectedX
-                let y = gameState.selectedY
-                let depth = gameState.selectedPullDepth
+
+                let level = gameState.level
+                let playerState = gameState.player
+                let target = gameState.targetBlock
 
                 guard let board = content.entities.first(
                     where: { $0.name == "BoardRoot" }
-                ),
-                let block = board.findEntity(
-                    named: "Block_\(x)_\(y)"
                 ) else {
                     return
                 }
 
-                // The grid decides the depth.
-                // RealityKit only displays the new position.
-                block.position.z =
-                    Float(depth) * BoardRenderer.depthStep
+                // Refresh existing block positions from the grid.
+                for y in 0..<level.height {
+                    for x in 0..<level.width {
+                        guard let cell = level.cell(x: x, y: y),
+                              let block = board.findEntity(
+                                named: "Block_\(x)_\(y)"
+                              ) else {
+                            continue
+                        }
 
-                // Keep the marker in front of the selected block.
-                if let marker = board.findEntity(
-                    named: "SelectionMarker"
+                        block.position.z =
+                            Float(cell.pullDepth)
+                            * BoardRenderer.depthStep
+                    }
+                }
+
+                // The player moves according to GameState.
+                if let player = board.findEntity(
+                    named: "PlayerMarker"
                 ) {
-                    marker.position = block.position
-                        + SIMD3<Float>(
-                            0,
-                            0,
-                            BoardRenderer.blockSize * 0.7
-                        )
+                    player.position = BoardRenderer.playerPosition(
+                        for: playerState,
+                        in: level
+                    )
+                }
+
+                // The target marker only appears in grab range.
+                if let marker = board.findEntity(
+                    named: "TargetMarker"
+                ) {
+                    if let target,
+                       let block = board.findEntity(
+                        named: "Block_\(target.x)_\(target.y)"
+                       ) {
+                        marker.isEnabled = true
+                        marker.position = block.position
+                            + SIMD3<Float>(
+                                0,
+                                0,
+                                BoardRenderer.blockSize * 0.7
+                            )
+                    } else {
+                        marker.isEnabled = false
+                    }
                 }
             }
             .ignoresSafeArea()
@@ -103,7 +143,7 @@ struct ContentView: View {
                     Spacer()
 
                     Text(
-                        "Test target: Column \(gameState.selectedX + 1), Row \(gameState.selectedY + 1)"
+                        "Column \(gameState.player.column + 1) | Depth \(gameState.player.depth) | \(gameState.facingLabel)"
                     )
                     .font(.subheadline)
                 }
@@ -112,62 +152,71 @@ struct ContentView: View {
 
                 Spacer()
 
-                HStack(alignment: .bottom) {
-                    HStack(spacing: 12) {
-                        Button("Push") {
-                            gameState.handle(.push)
-                        }
-                        .disabled(gameState.selectedPullDepth == 0)
+                HStack(alignment: .bottom, spacing: 16) {
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(gameState.statusText)
+                            .font(.caption)
+                            .foregroundStyle(.white)
 
                         Text(
-                            "Depth \(gameState.selectedPullDepth) / 3"
+                            gameState.targetPullDepth.map {
+                                "Block depth: \($0) / 3"
+                            } ?? "No block in reach"
                         )
-                        .font(.headline)
+                        .font(.caption)
                         .foregroundStyle(.white)
-                        .monospacedDigit()
 
-                        Button("Pull") {
-                            gameState.handle(.pull)
+                        HStack(spacing: 12) {
+                            Button("Push") {
+                                gameState.handle(.push)
+                            }
+                            .disabled(!gameState.canPush)
+
+                            Button("Pull") {
+                                gameState.handle(.pull)
+                            }
+                            .disabled(!gameState.canPull)
+
+                            Button("Reset") {
+                                gameState = GameState()
+                            }
                         }
-                        .disabled(
-                            gameState.selectedPullDepth
-                            == GameState.maxPullDepth
-                        )
+                        .buttonStyle(.borderedProminent)
                     }
-                    .buttonStyle(.borderedProminent)
                     .padding(12)
                     .background(
                         .black.opacity(0.8),
                         in: RoundedRectangle(cornerRadius: 14)
                     )
 
-                    Spacer()
+                    Spacer(minLength: 12)
 
-                    // Temporary directional controls for target selection.
+                    // These are temporary visible movement controls.
                     VStack(spacing: 4) {
-                        selectionButton(
+                        moveButton(
                             .up,
                             symbol: "arrow.up",
-                            label: "Select above"
+                            label: "Move toward wall"
                         )
 
                         HStack(spacing: 4) {
-                            selectionButton(
+                            moveButton(
                                 .left,
                                 symbol: "arrow.left",
-                                label: "Select left"
+                                label: "Move left"
                             )
 
-                            selectionButton(
+                            moveButton(
                                 .down,
                                 symbol: "arrow.down",
-                                label: "Select below"
+                                label: "Move away from wall"
                             )
 
-                            selectionButton(
+                            moveButton(
                                 .right,
                                 symbol: "arrow.right",
-                                label: "Select right"
+                                label: "Move right"
                             )
                         }
                     }
@@ -178,14 +227,14 @@ struct ContentView: View {
         }
     }
 
-    /// Sends a directional selection change to GameState.
-    private func selectionButton(
+    /// Sends a movement direction through PlayerAction.
+    private func moveButton(
         _ direction: GridDirection,
         symbol: String,
         label: String
     ) -> some View {
         Button {
-            gameState.debugSelect(direction)
+            gameState.handle(.move(direction))
         } label: {
             Image(systemName: symbol)
                 .frame(width: 40, height: 34)

@@ -5,8 +5,10 @@
 //  Created by Computer Science Swift on 10/31/26.
 //
 
+
 import Foundation
 
+/// Directions the player can move on the ground.
 enum GridDirection: Codable, Equatable {
     case up
     case down
@@ -14,21 +16,11 @@ enum GridDirection: Codable, Equatable {
     case right
 }
 
+/// Tracks the player's position and facing direction.
 struct PlayerState: Codable, Equatable {
-    var x: Int
-    var y: Int
-    var height: Int
+    var column: Int
+    var depth: Int
+    var elevation: Int
     var facing: GridDirection
-
-    init(
-        x: Int = 0,
-        y: Int = 0,
-        height: Int = 0,
-        facing: GridDirection = .right
-    ) {
-        self.x = x
-        self.y = y
-        self.height = height
-        self.facing = facing
-    }
 }
+

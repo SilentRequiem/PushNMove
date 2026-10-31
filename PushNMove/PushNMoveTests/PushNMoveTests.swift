@@ -6,63 +6,121 @@
 //
 
 
+
 import Testing
 @testable import PushNMove
 
 struct PushNMoveTests {
 
     @Test
-    func pullChangesSelectedBlockOnly() {
+    func movementUsesOneGridStep() {
         let game = GameState()
 
-        let otherDepth = game.level.cell(
-            x: 1,
-            y: 1
-        )?.pullDepth
+        game.handle(.move(.left))
+        #expect(game.player.column == 1)
 
-        game.handle(.pull)
+        game.handle(.move(.right))
+        #expect(game.player.column == 2)
 
-        #expect(game.selectedPullDepth == 2)
+        game.handle(.move(.up))
+        #expect(game.player.depth == 1)
+    }
+
+    @Test
+    func playerCannotLeaveBoard() {
+        let game = GameState()
+
+        for _ in 0..<10 {
+            game.handle(.move(.left))
+        }
+
+        #expect(game.player.column == 0)
+
+        for _ in 0..<10 {
+            game.handle(.move(.down))
+        }
+
         #expect(
-            game.level.cell(x: 1, y: 1)?.pullDepth
-            == otherDepth
+            game.player.depth == GameState.maxPlayerDepth
         )
     }
 
     @Test
-    func selectionStaysInsideBoard() {
+    func playerCannotWalkThroughWall() {
         let game = GameState()
 
-        for _ in 0..<10 {
-            game.debugSelect(.left)
-        }
+        game.handle(.move(.up))
+        game.handle(.move(.up))
 
-        #expect(game.selectedX == 0)
+        #expect(game.player.depth == 1)
+        #expect(game.player.facing == .up)
+    }
 
-        for _ in 0..<10 {
-            game.debugSelect(.up)
-        }
+    @Test
+    func targetRequiresCorrectFacing() {
+        let game = GameState()
 
-        #expect(game.selectedY == 0)
+        game.handle(.move(.up))
+        #expect(game.targetBlock?.x == 2)
+        #expect(game.targetBlock?.y == 4)
+
+        game.handle(.move(.down))
+        #expect(game.targetBlock == nil)
+    }
+
+    @Test
+    func pullingMovesPlayerAndBlock() {
+        let game = GameState()
+
+        game.handle(.move(.up))
+        game.handle(.pull)
+
+        #expect(game.player.depth == 2)
+        #expect(game.level.cell(x: 2, y: 4)?.pullDepth == 1)
+
+        game.handle(.push)
+
+        #expect(game.player.depth == 1)
+        #expect(game.level.cell(x: 2, y: 4)?.pullDepth == 0)
+    }
+
+    @Test
+    func pulledBlockBlocksSidewaysMovement() {
+        let game = GameState()
+
+        game.level.setCell(
+            x: 3,
+            y: 4,
+            cell: .block(colorIndex: 1, pullDepth: 2)
+        )
+
+        game.handle(.move(.up))
+        game.handle(.move(.right))
+
+        #expect(game.player.column == 2)
+        #expect(game.player.facing == .right)
     }
 
     @Test
     func pullDepthHasLimits() {
         let game = GameState()
 
+        game.handle(.move(.up))
+
         for _ in 0..<10 {
             game.handle(.pull)
         }
 
         #expect(
-            game.selectedPullDepth == GameState.maxPullDepth
+            game.level.cell(x: 2, y: 4)?.pullDepth
+            == GameState.maxPullDepth
         )
 
         for _ in 0..<10 {
             game.handle(.push)
         }
 
-        #expect(game.selectedPullDepth == 0)
+        #expect(game.level.cell(x: 2, y: 4)?.pullDepth == 0)
+        #expect(game.player.depth == 1)
     }
 }
-

@@ -107,3 +107,33 @@ enum BoardRenderer {
         )
     }
 }
+
+extension BoardRenderer {
+
+    /// Converts the player's grid position into a 3D position.
+    static func playerPosition(
+        for player: PlayerState,
+        in level: Level
+    ) -> SIMD3<Float> {
+
+        let spacing = blockSize + blockGap
+        let totalWidth = Float(level.width - 1) * spacing
+        let totalHeight = Float(level.height - 1) * spacing
+
+        let x = Float(player.column) * spacing
+            - totalWidth / 2
+
+        // Place the player's feet below the bottom wall row.
+        let floorY = -totalHeight / 2 - blockSize / 2
+        let radius = blockSize * 0.34
+        let y = floorY + radius
+            + Float(player.elevation) * spacing
+
+        // Positive Z moves outward, toward the camera.
+        let z = Float(player.depth) * depthStep
+            + blockSize * 0.6
+
+        return SIMD3<Float>(x, y, z)
+    }
+}
+
