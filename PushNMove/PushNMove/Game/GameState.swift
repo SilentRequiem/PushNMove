@@ -6,11 +6,10 @@
 //
 
 
-
 import Foundation
 import Observation
 
-/// Stores the current level and player information.
+/// Keeps track of the level, player, and current test target.
 @Observable
 final class GameState {
 
@@ -18,6 +17,10 @@ final class GameState {
 
     var level: Level
     var player: PlayerState
+
+    // Temporary target controls for testing different blocks.
+    var selectedX = 2
+    var selectedY = 2
 
     init() {
         level = Self.makePrototypeLevel()
@@ -30,16 +33,48 @@ final class GameState {
         )
     }
 
-    // The center block is our temporary test target.
-    var centerPullDepth: UInt8 {
-        level.cell(x: 2, y: 2)?.pullDepth ?? 0
+    /// Reads the depth of the block currently selected.
+    var selectedPullDepth: UInt8 {
+        level.cell(
+            x: selectedX,
+            y: selectedY
+        )?.pullDepth ?? 0
     }
 
-    /// Handles input without putting game rules inside the view.
-    func handle(_ action: PlayerAction) {
+    /// Moves the test target by one cell without leaving the board.
+    func debugSelect(_ direction: GridDirection) {
+        var nextX = selectedX
+        var nextY = selectedY
 
-        guard var cell = level.cell(x: 2, y: 2),
-              cell.isOccupied else {
+        switch direction {
+        case .up:
+            nextY -= 1
+        case .down:
+            nextY += 1
+        case .left:
+            nextX -= 1
+        case .right:
+            nextX += 1
+        }
+
+        // Only existing blocks can be selected.
+        guard let cell = level.cell(
+            x: nextX,
+            y: nextY
+        ), cell.isOccupied else {
+            return
+        }
+
+        selectedX = nextX
+        selectedY = nextY
+    }
+
+    /// Applies a game action to the selected test block.
+    func handle(_ action: PlayerAction) {
+        guard var cell = level.cell(
+            x: selectedX,
+            y: selectedY
+        ), cell.isOccupied else {
             return
         }
 
@@ -48,33 +83,33 @@ final class GameState {
             guard cell.pullDepth < Self.maxPullDepth else {
                 return
             }
-
             cell.pullDepth += 1
 
         case .push:
             guard cell.pullDepth > 0 else {
                 return
             }
-
             cell.pullDepth -= 1
 
         default:
-            // Movement and jumping come later.
+            // Player movement and grabbing come next.
             return
         }
 
-        // Save the changed block back into the level grid.
-        level.setCell(x: 2, y: 2, cell: cell)
+        // Store the change in the grid, not in RealityKit.
+        level.setCell(
+            x: selectedX,
+            y: selectedY,
+            cell: cell
+        )
     }
 
-    /// Creates a small board for testing the pull mechanic.
+    /// Creates the 5 by 5 level used to test the mechanics.
     private static func makePrototypeLevel() -> Level {
-
         var level = Level(width: 5, height: 5)
 
         for y in 0..<level.height {
             for x in 0..<level.width {
-
                 let color = UInt8((x + y) % 4 + 1)
 
                 level.setCell(
@@ -85,7 +120,6 @@ final class GameState {
             }
         }
 
-        // Start the center block one step outward.
         level.setCell(
             x: 2,
             y: 2,
@@ -98,4 +132,5 @@ final class GameState {
         return level
     }
 }
+
 
