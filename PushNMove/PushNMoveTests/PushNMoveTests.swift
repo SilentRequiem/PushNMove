@@ -10,6 +10,7 @@
 import Testing
 @testable import PushNMove
 
+@MainActor
 struct PushNMoveTests {
 
     @Test
