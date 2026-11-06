@@ -187,6 +187,126 @@ struct PushNMoveTests {
         #expect(game.player.depth == 2)
     }
 
-    
-    
+    @Test
+    func unsafePullDoesNotDropPlayer() {
+        let game = GameState()
+
+        game.handle(.move(.up))
+        game.handle(.pull)
+        game.handle(.jump)
+
+        let oldPlayer = game.player
+        let oldLevel = game.level
+
+        #expect(!game.canPull)
+
+        game.handle(.pull)
+
+        #expect(game.player == oldPlayer)
+        #expect(game.level == oldLevel)
+    }
+
+    @Test
+    func supportedLedgeAllowsPull() {
+        let game = GameState()
+
+        game.handle(.move(.up))
+        game.handle(.pull)
+        game.handle(.jump)
+
+        // Extend the lower block to provide a foothold.
+        game.level.setCell(
+            x: 2,
+            y: 4,
+            cell: .block(colorIndex: 2, pullDepth: 2)
+        )
+
+        #expect(game.canPull)
+
+        game.handle(.pull)
+
+        #expect(game.player.elevation == 1)
+        #expect(game.player.depth == 2)
+        #expect(game.level.cell(x: 2, y: 3)?.pullDepth == 1)
+
+        // Another pull would go beyond the supporting ledge.
+        #expect(!game.canPull)
+    }
+
+    @Test
+    func sidePullMovesBlockAndPlayer() {
+        let game = GameState()
+
+        game.level.setCell(
+            x: 2,
+            y: 4,
+            cell: .block(colorIndex: 2, pullDepth: 1)
+        )
+
+        game.player = PlayerState(
+            column: 1,
+            depth: 1,
+            elevation: 0,
+            facing: .right
+        )
+
+        #expect(game.canPull)
+
+        game.handle(.pull)
+
+        #expect(game.player.column == 1)
+        #expect(game.player.depth == 2)
+        #expect(game.level.cell(x: 2, y: 4)?.pullDepth == 2)
+    }
+
+    @Test
+    func cannotGrabFlushBlockFromSide() {
+        let game = GameState()
+
+        game.player = PlayerState(
+            column: 1,
+            depth: 1,
+            elevation: 0,
+            facing: .right
+        )
+
+        #expect(game.targetBlock == nil)
+        #expect(!game.canPull)
+    }
+
+    @Test
+    func sidePullRequiresFoothold() {
+        let game = GameState()
+
+        // The player's support only reaches depth 1.
+        game.level.setCell(
+            x: 1,
+            y: 4,
+            cell: .block(colorIndex: 1, pullDepth: 1)
+        )
+
+        // The adjacent upper block can be grabbed from the side.
+        game.level.setCell(
+            x: 2,
+            y: 3,
+            cell: .block(colorIndex: 2, pullDepth: 1)
+        )
+
+        game.player = PlayerState(
+            column: 1,
+            depth: 1,
+            elevation: 1,
+            facing: .right
+        )
+
+        let oldLevel = game.level
+        let oldPlayer = game.player
+
+        #expect(!game.canPull)
+
+        game.handle(.pull)
+
+        #expect(game.level == oldLevel)
+        #expect(game.player == oldPlayer)
+    }
 }

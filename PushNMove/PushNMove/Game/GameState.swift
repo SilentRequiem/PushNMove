@@ -32,25 +32,49 @@ final class GameState {
         )
     }
 
-    /// Finds a block at the player's height, directly ahead.
+    /// Finds a block in front of or beside the player.
     var targetBlock: (x: Int, y: Int)? {
-        guard player.facing == .up else {
+        let row = level.height - 1 - player.elevation
+        let targetColumn: Int
+
+        switch player.facing {
+        case .up:
+            targetColumn = player.column
+
+        case .left:
+            targetColumn = player.column - 1
+
+        case .right:
+            targetColumn = player.column + 1
+
+        case .down:
             return nil
         }
-
-        let row = level.height - 1 - player.elevation
 
         guard let cell = level.cell(
-            x: player.column,
+            x: targetColumn,
             y: row
-        ),
-        cell.isOccupied,
-        player.depth == Int(cell.pullDepth) + 1 else {
+        ), cell.isOccupied else {
             return nil
         }
 
-        return (player.column, row)
+        if player.facing == .up {
+            // Front grabs require standing one step ahead of the block.
+            guard player.depth == Int(cell.pullDepth) + 1 else {
+                return nil
+            }
+        } else {
+            // Side grabs require an exposed side face.
+            guard cell.pullDepth > 0,
+                  player.depth >= 1,
+                  player.depth <= Int(cell.pullDepth) else {
+                return nil
+            }
+        }
+
+        return (targetColumn, row)
     }
+
 
     var targetPullDepth: UInt8? {
         guard let target = targetBlock else {
@@ -63,22 +87,15 @@ final class GameState {
         )?.pullDepth
     }
 
+    
     var canPull: Bool {
-        guard let depth = targetPullDepth else {
-            return false
-        }
-
-        return depth < Self.maxPullDepth
-            && player.depth < Self.maxPlayerDepth
+        candidate(forPull: true) != nil
     }
 
     var canPush: Bool {
-        guard let depth = targetPullDepth else {
-            return false
-        }
-
-        return depth > 0
+        candidate(forPull: false) != nil
     }
+
 
     var facingLabel: String {
         switch player.facing {
@@ -256,33 +273,40 @@ final class GameState {
         statusText = "Jumped onto a ledge."
     }
 
-    /// Moves a block and checks whether the player can still stand.
-    private func changeBlock(pulling: Bool) {
+    
+    /// Tests a block move without changing the current game.
+    private func candidate(
+        forPull pulling: Bool
+    ) -> (level: Level, player: PlayerState)? {
+
         guard let target = targetBlock,
               var cell = level.cell(
                 x: target.x,
                 y: target.y
               ) else {
-            statusText = "Face the wall and move next to a block."
-            return
+            return nil
         }
 
-        guard pulling ? canPull : canPush else {
-            statusText = pulling
-                ? "That block cannot be pulled farther."
-                : "That block is already against the wall."
-            return
+        // The player must already have solid footing.
+        guard hasSupport(player, in: level),
+              !isBlocked(player, in: level) else {
+            return nil
         }
 
         let change = pulling ? 1 : -1
+        let newDepth = Int(cell.pullDepth) + change
 
+        guard (0...Int(Self.maxPullDepth)).contains(newDepth) else {
+            return nil
+        }
+
+        // Front and side grabs both move the player along depth.
         var nextPlayer = player
         nextPlayer.depth += change
 
-        cell.pullDepth = UInt8(
-            Int(cell.pullDepth) + change
-        )
+        cell.pullDepth = UInt8(newDepth)
 
+        // Make a temporary level to test the new block position.
         var nextLevel = level
         nextLevel.setCell(
             x: target.x,
@@ -290,21 +314,29 @@ final class GameState {
             cell: cell
         )
 
-        // Reject a move that would trap the player.
+        // Reject the action if the player would collide or lose support.
         guard inBounds(nextPlayer),
               !isBlocked(nextPlayer, in: nextLevel),
-              let landed = landingHeight(
-                for: nextPlayer,
-                in: nextLevel
-              ) else {
-            statusText = "There isn't room to move that block."
+              hasSupport(nextPlayer, in: nextLevel) else {
+            return nil
+        }
+
+        return (nextLevel, nextPlayer)
+    }
+
+    /// Applies a block move only after every safety check passes.
+    private func changeBlock(pulling: Bool) {
+
+        guard let next = candidate(forPull: pulling) else {
+            statusText = pulling
+                ? "You need room and solid footing to pull."
+                : "You need room and solid footing to push."
             return
         }
 
-        nextPlayer.elevation = landed
-
-        level = nextLevel
-        player = nextPlayer
+        // Commit both changes together.
+        level = next.level
+        player = next.player
 
         statusText = pulling
             ? "Pulled the block one step."

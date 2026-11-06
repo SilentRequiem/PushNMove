@@ -16,12 +16,6 @@ struct ContentView: View {
     @State private var gameState = GameState()
 
     var body: some View {
-        
-        Text(
-            "Column \(gameState.player.column + 1) | Depth \(gameState.player.depth) | Height \(gameState.player.elevation) | \(gameState.facingLabel)"
-        )
-        .font(.subheadline)
-        
         ZStack {
             Color.black
                 .ignoresSafeArea()
@@ -134,20 +128,26 @@ struct ContentView: View {
                     )
                 }
 
-                // The target marker only appears in grab range.
+                // Show the surface the player can grab.
                 if let marker = board.findEntity(
                     named: "TargetMarker"
                 ) {
                     if let target,
                        let block = board.findEntity(
                         named: "Block_\(target.x)_\(target.y)"
+                       ),
+                       let cell = level.cell(
+                        x: target.x,
+                        y: target.y
                        ) {
+
                         marker.isEnabled = true
-                        
-                        if let cell = level.cell(
-                            x: target.x,
-                            y: target.y
-                        ) {
+
+                        let sideOffset =
+                            BoardRenderer.blockSize / 2 + 0.018
+
+                        switch playerState.facing {
+                        case .up:
                             marker.position = SIMD3<Float>(
                                 block.position.x,
                                 block.position.y,
@@ -155,8 +155,26 @@ struct ContentView: View {
                                     for: cell.pullDepth
                                 ) + 0.018
                             )
-                        }
 
+                        case .left:
+                            marker.position = SIMD3<Float>(
+                                block.position.x + sideOffset,
+                                block.position.y,
+                                Float(playerState.depth)
+                                    * BoardRenderer.depthStep
+                            )
+
+                        case .right:
+                            marker.position = SIMD3<Float>(
+                                block.position.x - sideOffset,
+                                block.position.y,
+                                Float(playerState.depth)
+                                    * BoardRenderer.depthStep
+                            )
+
+                        case .down:
+                            marker.isEnabled = false
+                        }
                     } else {
                         marker.isEnabled = false
                     }
@@ -172,7 +190,7 @@ struct ContentView: View {
                     Spacer()
 
                     Text(
-                        "Column \(gameState.player.column + 1) | Depth \(gameState.player.depth) | \(gameState.facingLabel)"
+                        "Column \(gameState.player.column + 1) | Depth \(gameState.player.depth) | Height \(gameState.player.elevation) | \(gameState.facingLabel)"
                     )
                     .font(.subheadline)
                 }
