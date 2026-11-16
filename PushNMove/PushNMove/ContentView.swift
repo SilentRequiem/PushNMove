@@ -213,6 +213,10 @@ struct ContentView: View {
                         )
                         .font(.caption)
                         .foregroundStyle(.white)
+                        
+                        Text("History: \(gameState.historyCount) actions")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.75))
 
                         HStack(spacing: 12) {
                             Button("Push") {
@@ -224,10 +228,16 @@ struct ContentView: View {
                                 gameState.handle(.pull)
                             }
                             .disabled(!gameState.canPull)
+                            
+                            Button("Undo") {
+                                gameState.handle(.undo)
+                            }
+                            .disabled(!gameState.canUndo)
 
                             Button("Reset") {
-                                gameState = GameState()
+                                gameState.handle(.reset)
                             }
+
                             Button("Jump") {
                                 gameState.handle(.jump)
                             }

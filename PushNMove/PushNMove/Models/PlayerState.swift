@@ -23,4 +23,3 @@ struct PlayerState: Codable, Equatable {
     var elevation: Int
     var facing: GridDirection
 }
-

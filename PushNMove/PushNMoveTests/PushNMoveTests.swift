@@ -309,4 +309,113 @@ struct PushNMoveTests {
         #expect(game.level == oldLevel)
         #expect(game.player == oldPlayer)
     }
+    
+    
+    @Test
+    func undoRestoresMovementAndFacing() {
+        let game = GameState()
+        let originalPlayer = game.player
+
+        game.handle(.move(.left))
+
+        #expect(game.player.column == 1)
+        #expect(game.canUndo)
+
+        game.handle(.undo)
+
+        #expect(game.player == originalPlayer)
+        #expect(!game.canUndo)
+    }
+
+    @Test
+    func undoRestoresBlockAndPlayer() {
+        let game = GameState()
+
+        game.handle(.move(.up))
+
+        let previousPlayer = game.player
+        let previousLevel = game.level
+
+        game.handle(.pull)
+
+        #expect(game.level != previousLevel)
+
+        game.handle(.undo)
+
+        #expect(game.level == previousLevel)
+        #expect(game.player == previousPlayer)
+    }
+
+    @Test
+    func undoRestoresPositionAfterFall() {
+        let game = GameState()
+
+        game.handle(.move(.up))
+        game.handle(.pull)
+        game.handle(.jump)
+
+        let ledgePosition = game.player
+
+        game.handle(.move(.right))
+
+        #expect(game.player.elevation == 0)
+
+        game.handle(.undo)
+
+        #expect(game.player == ledgePosition)
+        #expect(game.player.elevation == 1)
+    }
+
+    @Test
+    func failedActionsDoNotCreateHistory() {
+        let game = GameState()
+
+        game.handle(.jump)
+        game.handle(.pull)
+        game.handle(.grab)
+
+        #expect(game.historyCount == 0)
+        #expect(!game.canUndo)
+    }
+
+    @Test
+    func resetClearsHistory() {
+        let game = GameState()
+        let originalLevel = game.level
+        let originalPlayer = game.player
+
+        game.handle(.move(.up))
+        game.handle(.pull)
+
+        #expect(game.historyCount == 2)
+
+        game.handle(.reset)
+
+        #expect(game.level == originalLevel)
+        #expect(game.player == originalPlayer)
+        #expect(game.historyCount == 0)
+        #expect(!game.canUndo)
+    }
+
+    @Test
+    func historyHasOneHundredActionLimit() {
+        let game = GameState()
+
+        for _ in 0..<60 {
+            game.handle(.move(.left))
+            game.handle(.move(.right))
+        }
+
+        #expect(game.historyCount == 100)
+
+        for _ in 0..<100 {
+            game.handle(.undo)
+        }
+
+        #expect(game.historyCount == 0)
+        #expect(!game.canUndo)
+    }
+
+    
+    
 }

@@ -5,12 +5,17 @@
 //  Created by Computer Science Swift on 10/31/26.
 //
 
+
 import Foundation
 
+/// Lists the actions that touch, keyboard, and controller input can send.
 enum PlayerAction {
     case move(GridDirection)
     case pull
     case push
     case jump
     case grab
+    case undo
+    case reset
 }
+

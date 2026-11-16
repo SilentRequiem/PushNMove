@@ -17,6 +17,27 @@ final class GameState {
     static let maxPullDepth: UInt8 = 3
     static let maxPlayerDepth = 5
 
+    
+    static let maxHistorySteps = 100
+
+    /// Saves the board and player before a successful action.
+    private struct Snapshot {
+        let level: Level
+        let player: PlayerState
+    }
+
+    private var undoStack: [Snapshot] = []
+
+    var canUndo: Bool {
+        !undoStack.isEmpty
+    }
+
+    var historyCount: Int {
+        undoStack.count
+    }
+
+    
+    
     var level: Level
     var player: PlayerState
     var statusText = "Move toward the wall to reach a block."
@@ -107,7 +128,14 @@ final class GameState {
     }
 
     /// Every control method sends its actions here.
+    
+    /// Handles an action and saves its previous state when something changes.
     func handle(_ action: PlayerAction) {
+        let before = Snapshot(
+            level: level,
+            player: player
+        )
+
         switch action {
         case .move(let direction):
             move(direction)
@@ -123,8 +151,54 @@ final class GameState {
 
         case .grab:
             statusText = "Grab controls come after basic climbing."
+
+        case .undo:
+            undo()
+            return
+
+        case .reset:
+            reset()
+            return
+        }
+
+        // Failed actions do not change the saved history.
+        if level != before.level || player != before.player {
+            undoStack.append(before)
+
+            // Keep only the most recent 100 actions.
+            if undoStack.count > Self.maxHistorySteps {
+                undoStack.removeFirst()
+            }
         }
     }
+
+    /// Restores the game state from before the last recorded action.
+    private func undo() {
+        guard let previous = undoStack.popLast() else {
+            statusText = "Nothing to undo."
+            return
+        }
+
+        level = previous.level
+        player = previous.player
+        statusText = "Undid the last action."
+    }
+
+    /// Restarts the prototype and clears its action history.
+    private func reset() {
+        level = Self.makePrototypeLevel()
+
+        player = PlayerState(
+            column: 2,
+            depth: 2,
+            elevation: 0,
+            facing: .up
+        )
+
+        undoStack.removeAll()
+        statusText = "Move toward the wall to reach a block."
+    }
+
 
     /// Calculates one grid step in the chosen direction.
     private func stepped(
