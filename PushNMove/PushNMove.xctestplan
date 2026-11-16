@@ -1,0 +1,39 @@
+{
+  "configurations" : [
+    {
+      "id" : "EA4315BC-03FB-40EC-A56B-9636BB4AC50D",
+      "name" : "Test Scheme Action",
+      "options" : {
+
+      }
+    }
+  ],
+  "defaultOptions" : {
+    "performanceAntipatternCheckerEnabled" : true,
+    "targetForVariableExpansion" : {
+      "containerPath" : "container:PushNMove.xcodeproj",
+      "identifier" : "E964760B30965AEB00D1E837",
+      "name" : "PushNMove"
+    },
+    "testInteropMode" : "complete"
+  },
+  "testTargets" : [
+    {
+      "parallelizable" : false,
+      "target" : {
+        "containerPath" : "container:PushNMove.xcodeproj",
+        "identifier" : "E964761830965AED00D1E837",
+        "name" : "PushNMoveTests"
+      }
+    },
+    {
+      "parallelizable" : true,
+      "target" : {
+        "containerPath" : "container:PushNMove.xcodeproj",
+        "identifier" : "E964762230965AED00D1E837",
+        "name" : "PushNMoveUITests"
+      }
+    }
+  ],
+  "version" : 1
+}

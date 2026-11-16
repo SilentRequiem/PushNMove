@@ -24,6 +24,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		E911B64F30AB1199002F081B /* PushNMove.xctestplan */ = {isa = PBXFileReference; lastKnownFileType = text; path = PushNMove.xctestplan; sourceTree = "<group>"; };
 		E964760C30965AEB00D1E837 /* PushNMove.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PushNMove.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E964761930965AED00D1E837 /* PushNMoveTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PushNMoveTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		E964762330965AED00D1E837 /* PushNMoveUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PushNMoveUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -69,6 +70,7 @@
 		E964760330965AEB00D1E837 = {
 			isa = PBXGroup;
 			children = (
+				E911B64F30AB1199002F081B /* PushNMove.xctestplan */,
 				E964760E30965AEB00D1E837 /* PushNMove */,
 				E964761C30965AED00D1E837 /* PushNMoveTests */,
 				E964762630965AED00D1E837 /* PushNMoveUITests */,
@@ -430,6 +432,7 @@
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 3BYS669SWN;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
 				MARKETING_VERSION = 1.0;
@@ -451,6 +454,7 @@
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 3BYS669SWN;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
 				MARKETING_VERSION = 1.0;
@@ -471,6 +475,7 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 3BYS669SWN;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = CSC395.PushNMoveUITests;
@@ -490,6 +495,7 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 3BYS669SWN;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = CSC395.PushNMoveUITests;

@@ -107,6 +107,19 @@ final class GameState {
             y: target.y
         )?.pullDepth
     }
+    
+    
+    /// Counts the blocks that would move with the current target.
+    var targetGroupCount: Int {
+        guard let target = targetBlock else {
+            return 0
+        }
+
+        return level.connectedGroup(
+            atX: target.x,
+            y: target.y
+        ).count
+    }
 
     
     var canPull: Bool {
@@ -348,74 +361,102 @@ final class GameState {
     }
 
     
-    /// Tests a block move without changing the current game.
+    
+    /// Checks whether an entire block group can move safely.
     private func candidate(
         forPull pulling: Bool
-    ) -> (level: Level, player: PlayerState)? {
+    ) -> (
+        level: Level,
+        player: PlayerState,
+        groupCount: Int
+    )? {
 
         guard let target = targetBlock,
-              var cell = level.cell(
+              let targetCell = level.cell(
                 x: target.x,
                 y: target.y
               ) else {
             return nil
         }
 
-        // The player must already have solid footing.
-        guard hasSupport(player, in: level),
+        let group = level.connectedGroup(
+            atX: target.x,
+            y: target.y
+        )
+
+        guard !group.isEmpty,
+              hasSupport(player, in: level),
               !isBlocked(player, in: level) else {
             return nil
         }
 
-        let change = pulling ? 1 : -1
-        let newDepth = Int(cell.pullDepth) + change
+        // All blocks in a group must start at the same depth.
+        guard group.allSatisfy({ position in
+            level.cell(
+                x: position.x,
+                y: position.y
+            )?.pullDepth == targetCell.pullDepth
+        }) else {
+            return nil
+        }
 
+        let change = pulling ? 1 : -1
+        let newDepth = Int(targetCell.pullDepth) + change
+
+        // One member reaching the limit stops the whole group.
         guard (0...Int(Self.maxPullDepth)).contains(newDepth) else {
             return nil
         }
 
-        // Front and side grabs both move the player along depth.
+        var nextLevel = level
+
+        // Apply changes to a copy, not the live board.
+        for position in group {
+            guard var block = nextLevel.cell(
+                x: position.x,
+                y: position.y
+            ) else {
+                return nil
+            }
+
+            block.pullDepth = UInt8(newDepth)
+
+            nextLevel.setCell(
+                x: position.x,
+                y: position.y,
+                cell: block
+            )
+        }
+
         var nextPlayer = player
         nextPlayer.depth += change
 
-        cell.pullDepth = UInt8(newDepth)
-
-        // Make a temporary level to test the new block position.
-        var nextLevel = level
-        nextLevel.setCell(
-            x: target.x,
-            y: target.y,
-            cell: cell
-        )
-
-        // Reject the action if the player would collide or lose support.
+        // The player must remain clear and supported afterward.
         guard inBounds(nextPlayer),
               !isBlocked(nextPlayer, in: nextLevel),
               hasSupport(nextPlayer, in: nextLevel) else {
             return nil
         }
 
-        return (nextLevel, nextPlayer)
+        return (nextLevel, nextPlayer, group.count)
     }
 
-    /// Applies a block move only after every safety check passes.
+    /// Moves the entire group or leaves everything unchanged.
     private func changeBlock(pulling: Bool) {
-
         guard let next = candidate(forPull: pulling) else {
-            statusText = pulling
-                ? "You need room and solid footing to pull."
-                : "You need room and solid footing to push."
+            statusText = "The group needs room and solid footing."
             return
         }
 
-        // Commit both changes together.
         level = next.level
         player = next.player
 
-        statusText = pulling
-            ? "Pulled the block one step."
-            : "Pushed the block one step."
+        let action = pulling ? "Pulled" : "Pushed"
+        let blockWord = next.groupCount == 1 ? "block" : "blocks"
+
+        statusText = "\(action) \(next.groupCount) \(blockWord) one step."
     }
+
 
     /// Builds the original 5 by 5 test wall.
     private static func makePrototypeLevel() -> Level {
@@ -441,6 +482,21 @@ final class GameState {
                 pullDepth: 1
             )
         )
+        
+        
+        // Two red blocks form our first connected test group.
+        level.setCell(
+            x: 0,
+            y: 4,
+            cell: .block(colorIndex: 1, groupID: 1)
+        )
+
+        level.setCell(
+            x: 1,
+            y: 4,
+            cell: .block(colorIndex: 1, groupID: 1)
+        )
+
 
         return level
     }

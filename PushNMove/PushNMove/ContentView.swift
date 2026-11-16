@@ -206,13 +206,15 @@ struct ContentView: View {
                             .font(.caption)
                             .foregroundStyle(.white)
 
+                        
                         Text(
                             gameState.targetPullDepth.map {
-                                "Block depth: \($0) / 3"
+                                "Target: \(gameState.targetGroupCount) blocks | Depth: \($0) / 3"
                             } ?? "No block in reach"
                         )
                         .font(.caption)
                         .foregroundStyle(.white)
+
                         
                         Text("History: \(gameState.historyCount) actions")
                             .font(.caption)

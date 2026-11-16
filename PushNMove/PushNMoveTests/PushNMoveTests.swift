@@ -417,5 +417,188 @@ struct PushNMoveTests {
     }
 
     
+    @Test
+    func connectedBlocksMoveTogether() {
+        let game = GameState()
+
+        game.handle(.move(.left))
+        game.handle(.move(.up))
+
+        #expect(game.targetGroupCount == 2)
+
+        game.handle(.pull)
+
+        #expect(game.level.cell(x: 0, y: 4)?.pullDepth == 1)
+        #expect(game.level.cell(x: 1, y: 4)?.pullDepth == 1)
+        #expect(game.player.depth == 2)
+    }
+
+    @Test
+    func verticalGroupMovesTogether() {
+        let game = GameState()
+
+        game.level.setCell(
+            x: 2, y: 4,
+            cell: .block(colorIndex: 3, groupID: 7)
+        )
+        game.level.setCell(
+            x: 2, y: 3,
+            cell: .block(colorIndex: 3, groupID: 7)
+        )
+
+        game.handle(.move(.up))
+        game.handle(.pull)
+
+        #expect(game.level.cell(x: 2, y: 4)?.pullDepth == 1)
+        #expect(game.level.cell(x: 2, y: 3)?.pullDepth == 1)
+    }
+
+    @Test
+    func sameColorDifferentGroupsStaySeparate() {
+        let game = GameState()
+
+        game.level.setCell(
+            x: 2, y: 4,
+            cell: .block(colorIndex: 3, groupID: 7)
+        )
+        game.level.setCell(
+            x: 3, y: 4,
+            cell: .block(colorIndex: 3, groupID: 8)
+        )
+
+        game.handle(.move(.up))
+        game.handle(.pull)
+
+        #expect(game.level.cell(x: 2, y: 4)?.pullDepth == 1)
+        #expect(game.level.cell(x: 3, y: 4)?.pullDepth == 0)
+    }
+
+    @Test
+    func disconnectedCellsDoNotMoveTogether() {
+        let game = GameState()
+
+        game.level.setCell(
+            x: 2, y: 4,
+            cell: .block(colorIndex: 3, groupID: 7)
+        )
+        game.level.setCell(
+            x: 4, y: 4,
+            cell: .block(colorIndex: 3, groupID: 7)
+        )
+
+        game.handle(.move(.up))
+        game.handle(.pull)
+
+        #expect(game.level.cell(x: 2, y: 4)?.pullDepth == 1)
+        #expect(game.level.cell(x: 4, y: 4)?.pullDepth == 0)
+    }
+
+    @Test
+    func diagonalCellsAreNotConnected() {
+        let game = GameState()
+
+        game.level.setCell(
+            x: 2, y: 4,
+            cell: .block(colorIndex: 3, groupID: 7)
+        )
+        game.level.setCell(
+            x: 3, y: 3,
+            cell: .block(colorIndex: 3, groupID: 7)
+        )
+
+        game.handle(.move(.up))
+        game.handle(.pull)
+
+        #expect(game.level.cell(x: 2, y: 4)?.pullDepth == 1)
+        #expect(game.level.cell(x: 3, y: 3)?.pullDepth == 0)
+    }
+
+    @Test
+    func inconsistentGroupDepthIsRejected() {
+        let game = GameState()
+
+        game.level.setCell(
+            x: 2, y: 4,
+            cell: .block(
+                colorIndex: 3,
+                pullDepth: 0,
+                groupID: 7
+            )
+        )
+        game.level.setCell(
+            x: 3, y: 4,
+            cell: .block(
+                colorIndex: 3,
+                pullDepth: 1,
+                groupID: 7
+            )
+        )
+
+        game.handle(.move(.up))
+        let oldLevel = game.level
+        let oldPlayer = game.player
+
+        #expect(!game.canPull)
+
+        game.handle(.pull)
+
+        #expect(game.level == oldLevel)
+        #expect(game.player == oldPlayer)
+    }
+
+    @Test
+    func sidePullMovesWholeGroup() {
+        let game = GameState()
+
+        game.level.setCell(
+            x: 2, y: 4,
+            cell: .block(
+                colorIndex: 3,
+                pullDepth: 1,
+                groupID: 7
+            )
+        )
+        game.level.setCell(
+            x: 3, y: 4,
+            cell: .block(
+                colorIndex: 3,
+                pullDepth: 1,
+                groupID: 7
+            )
+        )
+
+        game.player = PlayerState(
+            column: 1,
+            depth: 1,
+            elevation: 0,
+            facing: .right
+        )
+
+        #expect(game.canPull)
+
+        game.handle(.pull)
+
+        #expect(game.level.cell(x: 2, y: 4)?.pullDepth == 2)
+        #expect(game.level.cell(x: 3, y: 4)?.pullDepth == 2)
+        #expect(game.player.depth == 2)
+    }
+
+    @Test
+    func undoRestoresEntireGroup() {
+        let game = GameState()
+
+        game.handle(.move(.left))
+        game.handle(.move(.up))
+
+        let oldLevel = game.level
+        let oldPlayer = game.player
+
+        game.handle(.pull)
+        game.handle(.undo)
+
+        #expect(game.level == oldLevel)
+        #expect(game.player == oldPlayer)
+    }
+
     
 }
