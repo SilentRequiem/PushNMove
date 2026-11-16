@@ -42,16 +42,42 @@ final class GameState {
     var player: PlayerState
     var statusText = "Move toward the wall to reach a block."
 
-    init() {
-        level = Self.makePrototypeLevel()
+    
+    private let initialLevel: Level
+    private let initialPlayer: PlayerState
 
-        player = PlayerState(
+    let goal: LevelGoal?
+
+    /// Checks whether the player has finished the current level.
+    var isComplete: Bool {
+        guard let goal else {
+            return false
+        }
+
+        return goal.isReached(by: player)
+    }
+
+    init(
+        level: Level? = nil,
+        start: PlayerState? = nil,
+        goal: LevelGoal? = nil
+    ) {
+        let startingLevel = level ?? Self.makePrototypeLevel()
+
+        let startingPlayer = start ?? PlayerState(
             column: 2,
             depth: 2,
             elevation: 0,
             facing: .up
         )
+
+        self.level = startingLevel
+        self.player = startingPlayer
+        self.initialLevel = startingLevel
+        self.initialPlayer = startingPlayer
+        self.goal = goal
     }
+
 
     /// Finds a block in front of or beside the player.
     var targetBlock: (x: Int, y: Int)? {
@@ -144,6 +170,21 @@ final class GameState {
     
     /// Handles an action and saves its previous state when something changes.
     func handle(_ action: PlayerAction) {
+        
+        
+        // After winning, only Undo and Reset remain available.
+        if isComplete {
+            switch action {
+            case .undo, .reset:
+                break
+
+            default:
+                statusText = "Level complete. Undo or Reset to play again."
+                return
+            }
+        }
+
+        
         let before = Snapshot(
             level: level,
             player: player
@@ -183,6 +224,14 @@ final class GameState {
                 undoStack.removeFirst()
             }
         }
+        
+        
+        
+        // Show the result after the action has been recorded.
+        if isComplete {
+            statusText = "Level complete! You reached the top."
+        }
+
     }
 
     /// Restores the game state from before the last recorded action.
@@ -197,20 +246,16 @@ final class GameState {
         statusText = "Undid the last action."
     }
 
-    /// Restarts the prototype and clears its action history.
+    
+    /// Restores the starting state of the current level.
     private func reset() {
-        level = Self.makePrototypeLevel()
-
-        player = PlayerState(
-            column: 2,
-            depth: 2,
-            elevation: 0,
-            facing: .up
-        )
+        level = initialLevel
+        player = initialPlayer
 
         undoStack.removeAll()
-        statusText = "Move toward the wall to reach a block."
+        statusText = "Level restarted."
     }
+
 
 
     /// Calculates one grid step in the chosen direction.
@@ -500,4 +545,45 @@ final class GameState {
 
         return level
     }
+    
+    
+    /// Creates our first short climbing puzzle.
+    static func firstPlayableLevel() -> GameState {
+        var board = Level(width: 5, height: 2)
+
+        for y in 0..<board.height {
+            for x in 0..<board.width {
+                let color = UInt8((x + y) % 4 + 1)
+
+                board.setCell(
+                    x: x,
+                    y: y,
+                    cell: .block(colorIndex: color)
+                )
+            }
+        }
+
+        let start = PlayerState(
+            column: 2,
+            depth: 2,
+            elevation: 0,
+            facing: .up
+        )
+
+        // The goal sits above the upper center block.
+        let goal = LevelGoal(
+            column: 2,
+            depth: 1,
+            elevation: 2
+        )
+
+        return GameState(
+            level: board,
+            start: start,
+            goal: goal
+        )
+    }
+
+    
+    
 }

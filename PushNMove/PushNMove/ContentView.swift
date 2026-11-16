@@ -13,7 +13,7 @@ import UIKit
 struct ContentView: View {
 
     
-    @State private var gameState = GameState()
+    @State private var gameState = GameState.firstPlayableLevel()
 
     var body: some View {
         ZStack {
@@ -64,7 +64,42 @@ struct ContentView: View {
                 targetMarker.name = "TargetMarker"
                 targetMarker.isEnabled = false
                 board.addChild(targetMarker)
+                
+                
+                
+                // Show a green marker where the player must finish.
+                if let goal = gameState.goal {
+                    let goalMarker = ModelEntity(
+                        mesh: .generateSphere(
+                            radius: BoardRenderer.blockSize * 0.22
+                        ),
+                        materials: [
+                            SimpleMaterial(
+                                color: .systemMint,
+                                roughness: 0.25,
+                                isMetallic: false
+                            )
+                        ]
+                    )
 
+                    goalMarker.name = "GoalMarker"
+
+                    let goalPosition = PlayerState(
+                        column: goal.column,
+                        depth: goal.depth,
+                        elevation: goal.elevation,
+                        facing: .up
+                    )
+
+                    goalMarker.position = BoardRenderer.playerPosition(
+                        for: goalPosition,
+                        in: gameState.level
+                    ) + SIMD3<Float>(0, 0.045, 0)
+
+                    board.addChild(goalMarker)
+                }
+
+                
                 content.add(board)
 
                 // Move the camera closer for landscape gameplay.
@@ -287,6 +322,24 @@ struct ContentView: View {
             }
             .padding(.horizontal, 20)
         }
+        
+        
+        Text("Training 01: Reach the green goal")
+            .font(.caption)
+            .foregroundStyle(.white.opacity(0.85))
+
+        if gameState.isComplete {
+            Text("LEVEL COMPLETE!")
+                .font(.title2.bold())
+                .foregroundStyle(.green)
+                .padding(12)
+                .background(
+                    .black.opacity(0.85),
+                    in: RoundedRectangle(cornerRadius: 12)
+                )
+        }
+
+        
     }
 
     /// Sends a movement direction through PlayerAction.

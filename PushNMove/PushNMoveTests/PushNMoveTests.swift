@@ -601,4 +601,108 @@ struct PushNMoveTests {
     }
 
     
+    @Test
+    func playableLevelStartsUnfinished() {
+        let game = GameState.firstPlayableLevel()
+
+        #expect(game.level.width == 5)
+        #expect(game.level.height == 2)
+        #expect(game.player.elevation == 0)
+        #expect(game.goal?.elevation == 2)
+        #expect(!game.isComplete)
+    }
+
+    @Test
+    func reachingGoalCompletesLevel() {
+        let game = GameState.firstPlayableLevel()
+
+        let solution: [PlayerAction] = [
+            .move(.up),
+            .pull,
+            .pull,
+            .jump,
+            .move(.up),
+            .pull,
+            .jump
+        ]
+
+        for action in solution {
+            game.handle(action)
+        }
+
+        #expect(game.isComplete)
+        #expect(game.player.elevation == 2)
+        #expect(game.player.depth == 1)
+        #expect(game.historyCount == 7)
+    }
+
+    @Test
+    func completedLevelStopsMovement() {
+        let game = GameState.firstPlayableLevel()
+
+        let solution: [PlayerAction] = [
+            .move(.up), .pull, .pull, .jump,
+            .move(.up), .pull, .jump
+        ]
+
+        for action in solution {
+            game.handle(action)
+        }
+
+        let finishedPlayer = game.player
+        let finishedLevel = game.level
+        let historyCount = game.historyCount
+
+        game.handle(.move(.right))
+        game.handle(.pull)
+
+        #expect(game.player == finishedPlayer)
+        #expect(game.level == finishedLevel)
+        #expect(game.historyCount == historyCount)
+    }
+
+    @Test
+    func undoReopensCompletedLevel() {
+        let game = GameState.firstPlayableLevel()
+
+        let solution: [PlayerAction] = [
+            .move(.up), .pull, .pull, .jump,
+            .move(.up), .pull, .jump
+        ]
+
+        for action in solution {
+            game.handle(action)
+        }
+
+        #expect(game.isComplete)
+
+        game.handle(.undo)
+
+        #expect(!game.isComplete)
+        #expect(game.player.elevation == 1)
+
+        game.handle(.jump)
+
+        #expect(game.isComplete)
+    }
+
+    @Test
+    func resetRestoresPlayableLevel() {
+        let game = GameState.firstPlayableLevel()
+
+        let originalLevel = game.level
+        let originalPlayer = game.player
+
+        game.handle(.move(.up))
+        game.handle(.pull)
+        game.handle(.reset)
+
+        #expect(game.level == originalLevel)
+        #expect(game.player == originalPlayer)
+        #expect(game.goal?.elevation == 2)
+        #expect(!game.isComplete)
+        #expect(!game.canUndo)
+    }
+
+    
 }
