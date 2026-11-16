@@ -890,5 +890,109 @@ struct PushNMoveTests {
         #expect(game.level.cell(x: 4, y: 1)?.pullDepth == 0)
     }
 
+    
+    @Test
+    func touchingCellsFormOneVisualRegion() {
+        var board = Level(width: 3, height: 2)
+
+        board.setCell(
+            x: 0, y: 0,
+            cell: .block(colorIndex: 4)
+        )
+        board.setCell(
+            x: 1, y: 0,
+            cell: .block(colorIndex: 4)
+        )
+        board.setCell(
+            x: 0, y: 1,
+            cell: .block(colorIndex: 4)
+        )
+
+        let regions = board.visualRegions()
+
+        #expect(regions.count == 1)
+        #expect(regions[0].cells.count == 3)
+        #expect(regions[0].perimeterEdgeCount == 8)
+    }
+
+    @Test
+    func differentColorsHaveSeparateVisualRegions() {
+        var board = Level(width: 2, height: 1)
+
+        board.setCell(
+            x: 0, y: 0,
+            cell: .block(colorIndex: 1)
+        )
+        board.setCell(
+            x: 1, y: 0,
+            cell: .block(colorIndex: 2)
+        )
+
+        #expect(board.visualRegions().count == 2)
+    }
+
+    @Test
+    func differentDepthsHaveSeparateVisualRegions() {
+        var board = Level(width: 2, height: 1)
+
+        board.setCell(
+            x: 0, y: 0,
+            cell: .block(colorIndex: 2, pullDepth: 0)
+        )
+        board.setCell(
+            x: 1, y: 0,
+            cell: .block(colorIndex: 2, pullDepth: 1)
+        )
+
+        #expect(board.connectedGroup(atX: 0, y: 0).count == 2)
+        #expect(board.visualRegions().count == 2)
+    }
+
+    @Test
+    func training02HasTwoGrayVisualRegions() {
+        let game = LevelCatalog.makeGame(for: 2)
+
+        let grayRegions = game.level.visualRegions().filter {
+            $0.colorIndex == 0
+        }
+
+        #expect(grayRegions.count == 2)
+        #expect(grayRegions.map(\.cells.count).sorted() == [3, 4])
+        // A 2x2 square and a 3-cell L both have 8 outside edges.
+    #expect(grayRegions.map(\.perimeterEdgeCount).sorted() == [8, 8])
+    }
+
+    @Test
+    func undoRestoresOriginalVisualRegions() {
+        let game = LevelCatalog.makeGame(for: 2)
+
+        let before = game.level.visualRegions().map {
+            ($0.colorIndex, $0.pullDepth, $0.cells.count)
+        }
+
+        game.handle(.move(.left))
+        game.handle(.move(.up))
+        game.handle(.pull)
+
+        let pulledGray = game.level.visualRegions().first {
+            $0.colorIndex == 0 && $0.cells.count == 4
+        }
+
+        #expect(pulledGray?.pullDepth == 1)
+
+        game.handle(.undo)
+
+        let after = game.level.visualRegions().map {
+            ($0.colorIndex, $0.pullDepth, $0.cells.count)
+        }
+
+        #expect(before.count == after.count)
+
+        for index in before.indices {
+            #expect(before[index].0 == after[index].0)
+            #expect(before[index].1 == after[index].1)
+            #expect(before[index].2 == after[index].2)
+        }
+    }
 
 }

@@ -41,64 +41,20 @@ enum BoardRenderer {
     }
 
 
+    
     static func makeBoard(from level: Level) -> Entity {
-
         let boardRoot = Entity()
         boardRoot.name = "BoardRoot"
 
-        let spacing = blockSize + blockGap
-
-        let totalWidth =
-            Float(level.width - 1) * spacing
-
-        let totalHeight =
-            Float(level.height - 1) * spacing
-
-        for y in 0..<level.height {
-            for x in 0..<level.width {
-
-                guard let cell = level.cell(x: x, y: y),
-                      cell.isOccupied else {
-                    continue
-                }
-
-                let material = material(
-                    for: cell.colorIndex
-                )
-
-                let block = ModelEntity(
-                    mesh: Self.mesh(for: cell.pullDepth),
-                    materials: [material]
-                )
-
-                block.name = "Block_\(x)_\(y)"
-
-                let xPosition =
-                    Float(x) * spacing
-                    - totalWidth / 2
-
-                let yPosition =
-                    totalHeight / 2
-                    - Float(y) * spacing
-
-                let zPosition = Self.centerZ(
-                    for: cell.pullDepth
-                )
-
-                block.position = [
-                    xPosition,
-                    yPosition,
-                    zPosition
-                ]
-
-                boardRoot.addChild(block)
-            }
-        }
+        boardRoot.addChild(
+            GroupRenderer.makeLayer(from: level)
+        )
 
         return boardRoot
     }
 
-    private static func material(
+
+    static func material(
         for colorIndex: UInt8
     ) -> SimpleMaterial {
 
@@ -156,6 +112,26 @@ extension BoardRenderer {
 
         return SIMD3<Float>(x, y, z)
     }
+    
+    
+    /// Finds the center of a wall cell in RealityKit coordinates.
+    static func blockCenter(
+        x: Int,
+        y: Int,
+        in level: Level
+    ) -> SIMD2<Float> {
+        let spacing = blockSize + blockGap
+
+        return SIMD2<Float>(
+            Float(x) * spacing
+                - Float(level.width - 1) * spacing / 2,
+            Float(level.height - 1) * spacing / 2
+                - Float(y) * spacing
+        )
+    }
+
 }
+
+
 
  

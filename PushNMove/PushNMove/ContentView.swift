@@ -120,34 +120,13 @@ struct ContentView: View {
                     return
                 }
 
-                // Synchronize every block with the level grid.
-                for y in 0..<level.height {
-                    for x in 0..<level.width {
-                        guard let cell = level.cell(x: x, y: y),
-                              let block = board.findEntity(
-                                named: "Block_\(x)_\(y)"
-                              ) as? ModelEntity else {
-                            continue
-                        }
+               
+                // Synchronize the connected visual shapes with the grid.
+                GroupRenderer.sync(
+                    in: board,
+                    from: level
+                )
 
-                        let newZ = BoardRenderer.centerZ(
-                            for: cell.pullDepth
-                        )
-
-                        if abs(block.position.z - newZ) > 0.0001 {
-                            if var model = block.components[
-                                ModelComponent.self
-                            ] {
-                                model.mesh = BoardRenderer.mesh(
-                                    for: cell.pullDepth
-                                )
-                                block.components.set(model)
-                            }
-
-                            block.position.z = newZ
-                        }
-                    }
-                }
 
                 if let player = board.findEntity(
                     named: "PlayerMarker"
@@ -158,14 +137,12 @@ struct ContentView: View {
                     )
                 }
 
-                // Position the marker on the grabbed block face.
+                
+                // Position the marker using the grid, not individual meshes.
                 if let marker = board.findEntity(
                     named: "TargetMarker"
                 ) {
                     if let target,
-                       let block = board.findEntity(
-                        named: "Block_\(target.x)_\(target.y)"
-                       ),
                        let cell = level.cell(
                         x: target.x,
                         y: target.y
@@ -173,34 +150,42 @@ struct ContentView: View {
 
                         marker.isEnabled = true
 
-                        let sideOffset =
-                            BoardRenderer.blockSize / 2 + 0.018
+                        let center = BoardRenderer.blockCenter(
+                            x: target.x,
+                            y: target.y,
+                            in: level
+                        )
+
+                        let half = (
+                            BoardRenderer.blockSize
+                            + BoardRenderer.blockGap
+                        ) / 2
 
                         switch playerState.facing {
                         case .up:
-                            marker.position = SIMD3<Float>(
-                                block.position.x,
-                                block.position.y,
+                            marker.position = [
+                                center.x,
+                                center.y,
                                 BoardRenderer.frontZ(
                                     for: cell.pullDepth
                                 ) + 0.018
-                            )
+                            ]
 
                         case .left:
-                            marker.position = SIMD3<Float>(
-                                block.position.x + sideOffset,
-                                block.position.y,
+                            marker.position = [
+                                center.x + half + 0.018,
+                                center.y,
                                 Float(playerState.depth)
                                     * BoardRenderer.depthStep
-                            )
+                            ]
 
                         case .right:
-                            marker.position = SIMD3<Float>(
-                                block.position.x - sideOffset,
-                                block.position.y,
+                            marker.position = [
+                                center.x - half - 0.018,
+                                center.y,
                                 Float(playerState.depth)
                                     * BoardRenderer.depthStep
-                            )
+                            ]
 
                         case .down:
                             marker.isEnabled = false

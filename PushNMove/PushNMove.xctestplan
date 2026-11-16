@@ -27,7 +27,7 @@
       }
     },
     {
-      "parallelizable" : true,
+      "parallelizable" : false,
       "target" : {
         "containerPath" : "container:PushNMove.xcodeproj",
         "identifier" : "E964762230965AED00D1E837",
