@@ -5,6 +5,7 @@
 //  Created by Computer Science Swift on 10/31/26.
 //
 
+
 import Foundation
 
 struct Level: Codable, Equatable {
@@ -53,7 +54,6 @@ struct Level: Codable, Equatable {
     }
 }
 
-/// Identifies one cell on the level grid.
 struct GridCellPosition: Hashable {
     let x: Int
     let y: Int
@@ -61,54 +61,58 @@ struct GridCellPosition: Hashable {
 
 extension Level {
 
-        /// Finds all touching cells in the same block group.
-        func connectedGroup(
-            atX x: Int,
-            y: Int
-        ) -> [GridCellPosition] {
-
-            guard let startCell = cell(x: x, y: y),
-                  startCell.isOccupied else {
-                return []
-            }
-
-            let start = GridCellPosition(x: x, y: y)
-
-            // Ungrouped blocks always move independently.
-            guard startCell.groupID != 0 else {
-                return [start]
-            }
-
-            var queue = [start]
-            var visited: Set<GridCellPosition> = [start]
-            var index = 0
-
-            while index < queue.count {
-                let current = queue[index]
-                index += 1
-
-                // Only horizontal and vertical neighbors count.
-                let neighbors = [
-                    GridCellPosition(x: current.x - 1, y: current.y),
-                    GridCellPosition(x: current.x + 1, y: current.y),
-                    GridCellPosition(x: current.x, y: current.y - 1),
-                    GridCellPosition(x: current.x, y: current.y + 1)
-                ]
-
-                for next in neighbors {
-                    guard !visited.contains(next),
-                          let neighbor = cell(x: next.x, y: next.y),
-                          neighbor.isOccupied,
-                          neighbor.groupID == startCell.groupID,
-                          neighbor.colorIndex == startCell.colorIndex else {
-                        continue
-                    }
-
-                    visited.insert(next)
-                    queue.append(next)
-                }
-            }
-
-            return queue
+    /// Finds all edge-connected blocks of the same color.
+    func connectedGroup(
+        atX x: Int,
+        y: Int
+    ) -> [GridCellPosition] {
+        guard let startCell = cell(x: x, y: y),
+              startCell.isOccupied else {
+            return []
         }
+
+        let start = GridCellPosition(x: x, y: y)
+        let targetColor = startCell.colorIndex
+
+        var queue = [start]
+        var visited: Set<GridCellPosition> = [start]
+        var index = 0
+
+        while index < queue.count {
+            let current = queue[index]
+            index += 1
+
+            let neighbors = [
+                GridCellPosition(
+                    x: current.x - 1, y: current.y
+                ),
+                GridCellPosition(
+                    x: current.x + 1, y: current.y
+                ),
+                GridCellPosition(
+                    x: current.x, y: current.y - 1
+                ),
+                GridCellPosition(
+                    x: current.x, y: current.y + 1
+                )
+            ]
+
+            for next in neighbors {
+                guard !visited.contains(next),
+                      let neighbor = cell(
+                        x: next.x,
+                        y: next.y
+                      ),
+                      neighbor.isOccupied,
+                      neighbor.colorIndex == targetColor else {
+                    continue
+                }
+
+                visited.insert(next)
+                queue.append(next)
+            }
+        }
+
+        return queue
+    }
 }

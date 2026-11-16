@@ -529,18 +529,39 @@ final class GameState {
         )
         
         
-        // Two red blocks form our first connected test group.
+        
+        // Two connected red blocks for the grouping tests.
         level.setCell(
             x: 0,
             y: 4,
-            cell: .block(colorIndex: 1, groupID: 1)
+            cell: .block(colorIndex: 1)
         )
 
         level.setCell(
             x: 1,
             y: 4,
-            cell: .block(colorIndex: 1, groupID: 1)
+            cell: .block(colorIndex: 1)
         )
+
+        // Separate nearby colors so the old tests remain independent.
+        level.setCell(
+            x: 1,
+            y: 3,
+            cell: .block(colorIndex: 0)
+        )
+
+        level.setCell(
+            x: 2,
+            y: 3,
+            cell: .block(colorIndex: 4)
+        )
+
+        level.setCell(
+            x: 3,
+            y: 3,
+            cell: .block(colorIndex: 0)
+        )
+
 
 
         return level

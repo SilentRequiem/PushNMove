@@ -453,25 +453,31 @@ struct PushNMoveTests {
         #expect(game.level.cell(x: 2, y: 3)?.pullDepth == 1)
     }
 
+    
     @Test
-    func sameColorDifferentGroupsStaySeparate() {
+    func sameColorDifferentIDsMoveTogether() {
         let game = GameState()
 
         game.level.setCell(
             x: 2, y: 4,
             cell: .block(colorIndex: 3, groupID: 7)
         )
+
         game.level.setCell(
             x: 3, y: 4,
             cell: .block(colorIndex: 3, groupID: 8)
         )
 
         game.handle(.move(.up))
+
+        #expect(game.targetGroupCount == 2)
+
         game.handle(.pull)
 
         #expect(game.level.cell(x: 2, y: 4)?.pullDepth == 1)
-        #expect(game.level.cell(x: 3, y: 4)?.pullDepth == 0)
+        #expect(game.level.cell(x: 3, y: 4)?.pullDepth == 1)
     }
+
 
     @Test
     func disconnectedCellsDoNotMoveTogether() {
@@ -831,5 +837,58 @@ struct PushNMoveTests {
         #expect(third.level != second.level)
         #expect(third.goal?.column == 3)
     }
+    
+    
+    @Test
+    func matchingColorsGroupWithoutAnID() {
+        var board = Level(width: 3, height: 3)
+
+        board.setCell(
+            x: 0, y: 0,
+            cell: .block(colorIndex: 4)
+        )
+
+        board.setCell(
+            x: 1, y: 0,
+            cell: .block(colorIndex: 4)
+        )
+
+        board.setCell(
+            x: 1, y: 1,
+            cell: .block(colorIndex: 4)
+        )
+
+        // This block only touches the others diagonally.
+        board.setCell(
+            x: 2, y: 2,
+            cell: .block(colorIndex: 4)
+        )
+
+        #expect(board.connectedGroup(atX: 0, y: 0).count == 3)
+        #expect(board.connectedGroup(atX: 2, y: 2).count == 1)
+    }
+
+    @Test
+    func grayBlocksMoveTogetherInTraining02() {
+        let game = LevelCatalog.makeGame(for: 2)
+
+        game.handle(.move(.left))
+        game.handle(.move(.up))
+
+        // Four gray blocks are connected on the left.
+        #expect(game.targetGroupCount == 4)
+        #expect(game.canPull)
+
+        game.handle(.pull)
+
+        #expect(game.level.cell(x: 0, y: 0)?.pullDepth == 1)
+        #expect(game.level.cell(x: 1, y: 0)?.pullDepth == 1)
+        #expect(game.level.cell(x: 0, y: 1)?.pullDepth == 1)
+        #expect(game.level.cell(x: 1, y: 1)?.pullDepth == 1)
+
+        // Disconnected gray blocks on the right stay put.
+        #expect(game.level.cell(x: 4, y: 1)?.pullDepth == 0)
+    }
+
 
 }
