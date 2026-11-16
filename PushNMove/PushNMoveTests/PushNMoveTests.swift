@@ -705,4 +705,131 @@ struct PushNMoveTests {
     }
 
     
+    @Test
+    func catalogContainsThreeLevels() {
+        #expect(LevelCatalog.levels.count == 3)
+        #expect(LevelCatalog.nextID(after: 1) == 2)
+        #expect(LevelCatalog.nextID(after: 2) == 3)
+        #expect(LevelCatalog.nextID(after: 3) == nil)
+    }
+
+    @Test
+    func secondLevelHasConnectedPlatform() {
+        let game = LevelCatalog.makeGame(for: 2)
+
+        game.handle(.move(.up))
+
+        #expect(game.targetGroupCount == 2)
+
+        game.handle(.pull)
+
+        #expect(game.level.cell(x: 2, y: 1)?.pullDepth == 1)
+        #expect(game.level.cell(x: 3, y: 1)?.pullDepth == 1)
+    }
+
+    @Test
+    func secondLevelIsSolvable() {
+        let game = LevelCatalog.makeGame(for: 2)
+
+        let solution: [PlayerAction] = [
+            .move(.up),
+            .pull,
+            .pull,
+            .jump,
+            .move(.up),
+            .pull,
+            .jump
+        ]
+
+        for action in solution {
+            game.handle(action)
+        }
+
+        #expect(game.isComplete)
+        #expect(game.player.elevation == 2)
+        #expect(game.player.column == 2)
+    }
+
+    @Test
+    func thirdLevelIsSolvable() {
+        let game = LevelCatalog.makeGame(for: 3)
+
+        let solution: [PlayerAction] = [
+            .move(.up),
+            .pull,
+            .pull,
+            .jump,
+            .move(.right),
+            .move(.up),
+            .pull,
+            .jump
+        ]
+
+        for action in solution {
+            game.handle(action)
+        }
+
+        #expect(game.isComplete)
+        #expect(game.player.column == 3)
+        #expect(game.player.elevation == 2)
+        #expect(game.historyCount == 8)
+    }
+
+    @Test
+    func thirdLevelNeedsSidewaysMovement() {
+        let game = LevelCatalog.makeGame(for: 3)
+
+        // Try the first level's solution without moving right.
+        let firstLevelSolution: [PlayerAction] = [
+            .move(.up),
+            .pull,
+            .pull,
+            .jump,
+            .move(.up),
+            .pull,
+            .jump
+        ]
+
+        for action in firstLevelSolution {
+            game.handle(action)
+        }
+
+        #expect(!game.isComplete)
+        #expect(game.player.column == 2)
+    }
+
+    @Test
+    func thirdLevelUndoRestoresGroup() {
+        let game = LevelCatalog.makeGame(for: 3)
+
+        game.handle(.move(.up))
+
+        let originalLevel = game.level
+        let originalPlayer = game.player
+
+        game.handle(.pull)
+        game.handle(.undo)
+
+        #expect(game.level == originalLevel)
+        #expect(game.player == originalPlayer)
+    }
+
+    @Test
+    func switchingLevelsCreatesFreshGame() {
+        let first = LevelCatalog.makeGame(for: 2)
+        let second = LevelCatalog.makeGame(for: 2)
+
+        first.handle(.move(.up))
+        first.handle(.pull)
+
+        #expect(first.level != second.level)
+        #expect(second.historyCount == 0)
+        #expect(!second.isComplete)
+
+        let third = LevelCatalog.makeGame(for: 3)
+
+        #expect(third.level != second.level)
+        #expect(third.goal?.column == 3)
+    }
+
 }

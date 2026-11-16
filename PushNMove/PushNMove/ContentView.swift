@@ -6,14 +6,16 @@
 //
 
 
+
 import SwiftUI
 import RealityKit
 import UIKit
 
 struct ContentView: View {
 
-    
-    @State private var gameState = GameState.firstPlayableLevel()
+    @State private var gameState = LevelCatalog.makeGame(for: 1)
+    @State private var selectedLevelID = 1
+    @State private var showingLevelPicker = false
 
     var body: some View {
         ZStack {
@@ -23,12 +25,11 @@ struct ContentView: View {
             RealityView { content in
                 content.camera = .virtual
 
-                // Create the board from the level data.
                 let board = BoardRenderer.makeBoard(
                     from: gameState.level
                 )
 
-                // Orange sphere used until we make a character.
+                // Temporary character marker.
                 let player = ModelEntity(
                     mesh: .generateSphere(
                         radius: BoardRenderer.blockSize * 0.34
@@ -49,7 +50,7 @@ struct ContentView: View {
                 )
                 board.addChild(player)
 
-                // Shows which block can currently be grabbed.
+                // Shows the block currently being targeted.
                 let targetMarker = ModelEntity(
                     mesh: .generateSphere(radius: 0.013),
                     materials: [
@@ -64,10 +65,8 @@ struct ContentView: View {
                 targetMarker.name = "TargetMarker"
                 targetMarker.isEnabled = false
                 board.addChild(targetMarker)
-                
-                
-                
-                // Show a green marker where the player must finish.
+
+                // A mint marker identifies the level goal.
                 if let goal = gameState.goal {
                     let goalMarker = ModelEntity(
                         mesh: .generateSphere(
@@ -91,18 +90,17 @@ struct ContentView: View {
                         facing: .up
                     )
 
-                    goalMarker.position = BoardRenderer.playerPosition(
-                        for: goalPosition,
-                        in: gameState.level
-                    ) + SIMD3<Float>(0, 0.045, 0)
+                    goalMarker.position =
+                        BoardRenderer.playerPosition(
+                            for: goalPosition,
+                            in: gameState.level
+                        ) + SIMD3<Float>(0, 0.045, 0)
 
                     board.addChild(goalMarker)
                 }
 
-                
                 content.add(board)
 
-                // Move the camera closer for landscape gameplay.
                 let camera = PerspectiveCamera()
                 camera.look(
                     at: [0, -0.05, 0.05],
@@ -112,7 +110,6 @@ struct ContentView: View {
                 content.add(camera)
 
             } update: { content in
-
                 let level = gameState.level
                 let playerState = gameState.player
                 let target = gameState.targetBlock
@@ -123,24 +120,24 @@ struct ContentView: View {
                     return
                 }
 
-                // Refresh existing block positions from the grid.
+                // Synchronize every block with the level grid.
                 for y in 0..<level.height {
                     for x in 0..<level.width {
                         guard let cell = level.cell(x: x, y: y),
                               let block = board.findEntity(
                                 named: "Block_\(x)_\(y)"
-                              ) else {
+                              ) as? ModelEntity else {
                             continue
                         }
 
-                        
-                        // Update the mesh only when the block depth changes.
                         let newZ = BoardRenderer.centerZ(
                             for: cell.pullDepth
                         )
 
                         if abs(block.position.z - newZ) > 0.0001 {
-                            if var model = block.components[ModelComponent.self] {
+                            if var model = block.components[
+                                ModelComponent.self
+                            ] {
                                 model.mesh = BoardRenderer.mesh(
                                     for: cell.pullDepth
                                 )
@@ -149,11 +146,9 @@ struct ContentView: View {
 
                             block.position.z = newZ
                         }
-
                     }
                 }
 
-                // The player moves according to GameState.
                 if let player = board.findEntity(
                     named: "PlayerMarker"
                 ) {
@@ -163,7 +158,7 @@ struct ContentView: View {
                     )
                 }
 
-                // Show the surface the player can grab.
+                // Position the marker on the grabbed block face.
                 if let marker = board.findEntity(
                     named: "TargetMarker"
                 ) {
@@ -215,33 +210,70 @@ struct ContentView: View {
                     }
                 }
             }
+            // A different level needs a fresh RealityKit scene.
+            .id(selectedLevelID)
             .ignoresSafeArea()
 
-            VStack {
-                HStack {
+            VStack(spacing: 8) {
+                HStack(spacing: 12) {
                     Text("Push N' Move")
                         .font(.headline)
+
+                    Button("Levels") {
+                        showingLevelPicker = true
+                    }
+                    .buttonStyle(.bordered)
 
                     Spacer()
 
                     Text(
-                        "Column \(gameState.player.column + 1) | Depth \(gameState.player.depth) | Height \(gameState.player.elevation) | \(gameState.facingLabel)"
+                        "Depth \(gameState.player.depth) | Height \(gameState.player.elevation)"
                     )
                     .font(.subheadline)
                 }
                 .foregroundStyle(.white)
                 .padding(.top, 12)
 
+                Text(
+                    "Training \(selectedLevelID): \(LevelCatalog.title(for: selectedLevelID))"
+                )
+                .font(.headline)
+                .foregroundStyle(.white)
+
+                Text(LevelCatalog.objective(for: selectedLevelID))
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.8))
+
+                if gameState.isComplete {
+                    HStack(spacing: 12) {
+                        Text("LEVEL COMPLETE!")
+                            .font(.headline.bold())
+                            .foregroundStyle(.green)
+
+                        if let next = LevelCatalog.nextID(
+                            after: selectedLevelID
+                        ) {
+                            Button("Next Level") {
+                                loadLevel(next)
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                    }
+                    .padding(10)
+                    .background(
+                        .black.opacity(0.85),
+                        in: RoundedRectangle(cornerRadius: 12)
+                    )
+                }
+
                 Spacer()
 
                 HStack(alignment: .bottom, spacing: 16) {
-
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 8) {
                         Text(gameState.statusText)
                             .font(.caption)
                             .foregroundStyle(.white)
 
-                        
                         Text(
                             gameState.targetPullDepth.map {
                                 "Target: \(gameState.targetGroupCount) blocks | Depth: \($0) / 3"
@@ -250,12 +282,11 @@ struct ContentView: View {
                         .font(.caption)
                         .foregroundStyle(.white)
 
-                        
-                        Text("History: \(gameState.historyCount) actions")
+                        Text("History: \(gameState.historyCount)")
                             .font(.caption)
                             .foregroundStyle(.white.opacity(0.75))
 
-                        HStack(spacing: 12) {
+                        HStack(spacing: 8) {
                             Button("Push") {
                                 gameState.handle(.push)
                             }
@@ -265,7 +296,11 @@ struct ContentView: View {
                                 gameState.handle(.pull)
                             }
                             .disabled(!gameState.canPull)
-                            
+
+                            Button("Jump") {
+                                gameState.handle(.jump)
+                            }
+
                             Button("Undo") {
                                 gameState.handle(.undo)
                             }
@@ -273,10 +308,6 @@ struct ContentView: View {
 
                             Button("Reset") {
                                 gameState.handle(.reset)
-                            }
-
-                            Button("Jump") {
-                                gameState.handle(.jump)
                             }
                         }
                         .buttonStyle(.borderedProminent)
@@ -289,7 +320,6 @@ struct ContentView: View {
 
                     Spacer(minLength: 12)
 
-                    // These are temporary visible movement controls.
                     VStack(spacing: 4) {
                         moveButton(
                             .up,
@@ -322,27 +352,42 @@ struct ContentView: View {
             }
             .padding(.horizontal, 20)
         }
-        
-        
-        Text("Training 01: Reach the green goal")
-            .font(.caption)
-            .foregroundStyle(.white.opacity(0.85))
+        .sheet(isPresented: $showingLevelPicker) {
+            NavigationStack {
+                List(LevelCatalog.levels) { entry in
+                    Button {
+                        loadLevel(entry.id)
+                        showingLevelPicker = false
+                    } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Training \(entry.id): \(entry.title)")
+                                .font(.headline)
 
-        if gameState.isComplete {
-            Text("LEVEL COMPLETE!")
-                .font(.title2.bold())
-                .foregroundStyle(.green)
-                .padding(12)
-                .background(
-                    .black.opacity(0.85),
-                    in: RoundedRectangle(cornerRadius: 12)
-                )
+                            Text(entry.description)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 6)
+                    }
+                }
+                .navigationTitle("Select Level")
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Close") {
+                            showingLevelPicker = false
+                        }
+                    }
+                }
+            }
         }
-
-        
     }
 
-    /// Sends a movement direction through PlayerAction.
+    /// Loading a level also gives it fresh Undo history.
+    private func loadLevel(_ id: Int) {
+        selectedLevelID = id
+        gameState = LevelCatalog.makeGame(for: id)
+    }
+
     private func moveButton(
         _ direction: GridDirection,
         symbol: String,
