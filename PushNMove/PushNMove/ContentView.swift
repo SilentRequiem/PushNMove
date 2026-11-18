@@ -18,6 +18,9 @@ struct ContentView: View {
     @State private var showingLevelPicker = false
     @State private var levelProgress = LevelProgress()
     @State private var showingDebugHUD = false
+    @State private var showingEditor = false
+    @State private var editorDraft = LevelEditorDraft()
+    @State private var boardSceneRevision = 0
 
     var body: some View {
         ZStack {
@@ -198,7 +201,7 @@ struct ContentView: View {
                 }
             }
             // A different level needs a fresh RealityKit scene.
-            .id(selectedLevelID)
+            .id(boardSceneRevision)
             .ignoresSafeArea()
 
             VStack(spacing: 8) {
@@ -208,6 +211,11 @@ struct ContentView: View {
 
                     Button("Levels") {
                         showingLevelPicker = true
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button("Editor") {
+                        showingEditor = true
                     }
                     .buttonStyle(.bordered)
 
@@ -236,7 +244,9 @@ struct ContentView: View {
                 .padding(.top, 12)
 
                 Text(
-                    "Training \(selectedLevelID): \(LevelCatalog.title(for: selectedLevelID))"
+                    selectedLevelID == 0
+                        ? "Custom Level: Playtest"
+                        : "Training \(selectedLevelID): \(LevelCatalog.title(for: selectedLevelID))"
                 )
                 .font(.headline)
                 .foregroundStyle(.white)
@@ -421,6 +431,11 @@ struct ContentView: View {
                 }
             }
         }
+        .sheet(isPresented: $showingEditor) {
+            LevelEditorView(draft: $editorDraft) { draft in
+                playtestDraft(draft)
+            }
+        }
         .onChange(of: gameState.isComplete) { _, completed in
             if completed {
                 levelProgress.recordCompletion(
@@ -435,6 +450,14 @@ struct ContentView: View {
     private func loadLevel(_ id: Int) {
         selectedLevelID = id
         gameState = LevelCatalog.makeGame(for: id)
+        boardSceneRevision += 1
+    }
+
+    private func playtestDraft(_ draft: LevelEditorDraft) {
+        selectedLevelID = 0
+        gameState = draft.makeGame()
+        boardSceneRevision += 1
+        showingEditor = false
     }
 
     private func moveButton(
