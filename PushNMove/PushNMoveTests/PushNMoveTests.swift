@@ -8,6 +8,7 @@
 
 
 import Foundation
+import Foundation
 import Testing
 @testable import PushNMove
 
@@ -1082,5 +1083,127 @@ struct PushNMoveTests {
         #expect(!game.isComplete)
     }
 
+
+
+    @Test
+    func moveCounterStartsAtZero() {
+        let game = GameState.firstPlayableLevel()
+        #expect(game.moveCount == 0)
+    }
+
+    @Test
+    func moveCounterTracksCompletedSolution() {
+        let game = GameState.firstPlayableLevel()
+        let solution: [PlayerAction] = [
+            .move(.up), .pull, .pull, .jump,
+            .move(.up), .pull, .jump
+        ]
+
+        for action in solution {
+            game.handle(action)
+        }
+
+        #expect(game.isComplete)
+        #expect(game.moveCount == 7)
+    }
+
+    @Test
+    func blockedMovesDoNotIncreaseScore() {
+        let game = GameState.firstPlayableLevel()
+        game.handle(.jump)
+        #expect(game.moveCount == 0)
+        game.handle(.move(.up))
+        game.handle(.move(.up))
+        #expect(game.moveCount == 1)
+    }
+
+    @Test
+    func turningInPlaceDoesNotIncreaseScore() {
+        let game = GameState.firstPlayableLevel()
+        game.handle(.move(.up))
+        game.handle(.move(.left))
+        game.handle(.move(.up))
+        #expect(game.player.facing == .up)
+        #expect(game.moveCount == 2)
+    }
+
+    @Test
+    func undoRestoresMoveCounter() {
+        let game = GameState.firstPlayableLevel()
+        game.handle(.move(.up))
+        game.handle(.pull)
+        #expect(game.moveCount == 2)
+        game.handle(.undo)
+        #expect(game.moveCount == 1)
+        game.handle(.undo)
+        #expect(game.moveCount == 0)
+    }
+
+    @Test
+    func resetClearsMoveCounter() {
+        let game = GameState.firstPlayableLevel()
+        game.handle(.move(.up))
+        game.handle(.pull)
+        game.handle(.reset)
+        #expect(game.moveCount == 0)
+        #expect(!game.canUndo)
+    }
+
+    @Test
+    func bestScorePersistsAndOnlyImproves() {
+        let name = "PushNMove.BestScoreTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let progress = LevelProgress(defaults: defaults)
+
+        progress.recordCompletion(levelID: 1, moves: 9)
+        progress.recordCompletion(levelID: 1, moves: 12)
+        #expect(progress.bestMoves(for: 1) == 9)
+
+        progress.recordCompletion(levelID: 1, moves: 7)
+        let reloaded = LevelProgress(defaults: defaults)
+        #expect(reloaded.isComplete(1))
+        #expect(reloaded.bestMoves(for: 1) == 7)
+    }
+
+    @Test
+    func oldClearRecordsRemainWithoutBestScores() {
+        let name = "PushNMove.LegacyProgressTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let original = LevelProgress(defaults: defaults)
+        original.markComplete(2)
+        let reloaded = LevelProgress(defaults: defaults)
+        #expect(reloaded.isComplete(2))
+        #expect(reloaded.bestMoves(for: 2) == nil)
+    }
+
+    @Test
+    func invalidLevelsCannotStoreScores() {
+        let name = "PushNMove.InvalidScoreTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let progress = LevelProgress(defaults: defaults)
+        progress.recordCompletion(levelID: 99, moves: 3)
+        #expect(progress.completedCount == 0)
+        #expect(progress.bestMoves(for: 99) == nil)
+    }
+
+    @Test
+    func replayKeepsSeparateBestScoresPerLevel() {
+        let name = "PushNMove.MultiScoreTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let progress = LevelProgress(defaults: defaults)
+        progress.recordCompletion(levelID: 1, moves: 7)
+        progress.recordCompletion(levelID: 2, moves: 11)
+        progress.recordCompletion(levelID: 1, moves: 10)
+        progress.recordCompletion(levelID: 3, moves: 0)
+
+        #expect(progress.completedCount == 3)
+        #expect(progress.bestMoves(for: 1) == 7)
+        #expect(progress.bestMoves(for: 2) == 11)
+        #expect(progress.bestMoves(for: 3) == nil)
+    }
 
 }

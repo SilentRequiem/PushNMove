@@ -17,6 +17,7 @@ struct ContentView: View {
     @State private var selectedLevelID = 1
     @State private var showingLevelPicker = false
     @State private var levelProgress = LevelProgress()
+    @State private var showingDebugHUD = false
 
     var body: some View {
         ZStack {
@@ -212,10 +213,24 @@ struct ContentView: View {
 
                     Spacer()
 
-                    Text(
-                        "Depth \(gameState.player.depth) | Height \(gameState.player.elevation)"
-                    )
-                    .font(.subheadline)
+                    Text("\(levelProgress.completedCount)/\(LevelCatalog.levels.count) cleared")
+                        .font(.caption)
+                        .foregroundStyle(.mint)
+
+                    Menu {
+                        Button {
+                            showingDebugHUD.toggle()
+                        } label: {
+                            Label(
+                                showingDebugHUD ? "Hide Debug HUD" : "Show Debug HUD",
+                                systemImage: "ladybug"
+                            )
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .font(.title3)
+                            .accessibilityLabel("Options")
+                    }
                 }
                 .foregroundStyle(.white)
                 .padding(.top, 12)
@@ -226,16 +241,17 @@ struct ContentView: View {
                 .font(.headline)
                 .foregroundStyle(.white)
 
-                Text(LevelCatalog.objective(for: selectedLevelID))
+                if showingDebugHUD {
+                    Text(LevelCatalog.objective(for: selectedLevelID))
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.8))
+
+                    Text(
+                        "Depth \(gameState.player.depth) | Height \(gameState.player.elevation)"
+                    )
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.8))
-                
-                
-                Text(
-                    "Levels cleared: \(levelProgress.completedCount) / \(LevelCatalog.levels.count)"
-                )
-                .font(.caption)
-                .foregroundStyle(.mint)
+                }
 
 
                 if gameState.isComplete {
@@ -264,21 +280,33 @@ struct ContentView: View {
 
                 HStack(alignment: .bottom, spacing: 16) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(gameState.statusText)
-                            .font(.caption)
-                            .foregroundStyle(.white)
+                        HStack(spacing: 12) {
+                            Text("Moves: \(gameState.moveCount)")
 
-                        Text(
-                            gameState.targetPullDepth.map {
-                                "Target: \(gameState.targetGroupCount) blocks | Depth: \($0) / 3"
-                            } ?? "No block in reach"
-                        )
+                            if let best = levelProgress.bestMoves(for: selectedLevelID) {
+                                Text("Best: \(best)")
+                            }
+                        }
                         .font(.caption)
                         .foregroundStyle(.white)
 
-                        Text("History: \(gameState.historyCount)")
+                        if showingDebugHUD {
+                            Text(gameState.statusText)
+                                .font(.caption)
+                                .foregroundStyle(.white)
+
+                            Text(
+                                gameState.targetPullDepth.map {
+                                    "Target: \(gameState.targetGroupCount) blocks | Depth: \($0) / 3"
+                                } ?? "No block in reach"
+                            )
                             .font(.caption)
-                            .foregroundStyle(.white.opacity(0.75))
+                            .foregroundStyle(.white)
+
+                            Text("History: \(gameState.historyCount)")
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.75))
+                        }
 
                         HStack(spacing: 8) {
                             Button("Push") {
@@ -373,6 +401,12 @@ struct ContentView: View {
                             Text(entry.description)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
+
+                            if let best = levelProgress.bestMoves(for: entry.id) {
+                                Text("Best: \(best) moves")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         .padding(.vertical, 6)
                     }
@@ -389,7 +423,10 @@ struct ContentView: View {
         }
         .onChange(of: gameState.isComplete) { _, completed in
             if completed {
-                levelProgress.markComplete(selectedLevelID)
+                levelProgress.recordCompletion(
+                    levelID: selectedLevelID,
+                    moves: gameState.moveCount
+                )
             }
         }
     }
