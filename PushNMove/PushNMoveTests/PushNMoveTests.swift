@@ -7,6 +7,7 @@
 
 
 
+import Foundation
 import Testing
 @testable import PushNMove
 
@@ -994,5 +995,92 @@ struct PushNMoveTests {
             #expect(before[index].2 == after[index].2)
         }
     }
+    
+    
+    @Test
+    func progressStartsEmpty() {
+        let name = "PushNMove.Tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer {
+            defaults.removePersistentDomain(forName: name)
+        }
+
+        let progress = LevelProgress(defaults: defaults)
+
+        #expect(progress.completedCount == 0)
+        #expect(!progress.isComplete(1))
+    }
+
+    @Test
+    func completionIsSaved() {
+        let name = "PushNMove.Tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer {
+            defaults.removePersistentDomain(forName: name)
+        }
+
+        let progress = LevelProgress(defaults: defaults)
+        progress.markComplete(2)
+
+        let reopened = LevelProgress(defaults: defaults)
+
+        #expect(reopened.completedCount == 1)
+        #expect(reopened.isComplete(2))
+    }
+
+    @Test
+    func repeatedCompletionCountsOnce() {
+        let name = "PushNMove.Tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer {
+            defaults.removePersistentDomain(forName: name)
+        }
+
+        let progress = LevelProgress(defaults: defaults)
+
+        progress.markComplete(1)
+        progress.markComplete(1)
+        progress.markComplete(1)
+
+        #expect(progress.completedCount == 1)
+    }
+
+    @Test
+    func unknownLevelsAreNotSaved() {
+        let name = "PushNMove.Tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer {
+            defaults.removePersistentDomain(forName: name)
+        }
+
+        let progress = LevelProgress(defaults: defaults)
+
+        progress.markComplete(99)
+
+        #expect(progress.completedCount == 0)
+        #expect(!progress.isComplete(99))
+    }
+
+    @Test
+    func resettingGamePreservesCompletionRecord() {
+        let name = "PushNMove.Tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer {
+            defaults.removePersistentDomain(forName: name)
+        }
+
+        let progress = LevelProgress(defaults: defaults)
+        let game = LevelCatalog.makeGame(for: 1)
+
+        progress.markComplete(1)
+
+        game.handle(.move(.up))
+        game.handle(.reset)
+
+        #expect(progress.isComplete(1))
+        #expect(game.historyCount == 0)
+        #expect(!game.isComplete)
+    }
+
 
 }

@@ -16,6 +16,7 @@ struct ContentView: View {
     @State private var gameState = LevelCatalog.makeGame(for: 1)
     @State private var selectedLevelID = 1
     @State private var showingLevelPicker = false
+    @State private var levelProgress = LevelProgress()
 
     var body: some View {
         ZStack {
@@ -228,6 +229,14 @@ struct ContentView: View {
                 Text(LevelCatalog.objective(for: selectedLevelID))
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.8))
+                
+                
+                Text(
+                    "Levels cleared: \(levelProgress.completedCount) / \(LevelCatalog.levels.count)"
+                )
+                .font(.caption)
+                .foregroundStyle(.mint)
+
 
                 if gameState.isComplete {
                     HStack(spacing: 12) {
@@ -345,8 +354,21 @@ struct ContentView: View {
                         showingLevelPicker = false
                     } label: {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Training \(entry.id): \(entry.title)")
-                                .font(.headline)
+                            HStack {
+                                Text("Training \(entry.id): \(entry.title)")
+                                    .font(.headline)
+
+                                Spacer()
+
+                                if levelProgress.isComplete(entry.id) {
+                                    Label(
+                                        "Cleared",
+                                        systemImage: "checkmark.circle.fill"
+                                    )
+                                    .font(.caption)
+                                    .foregroundStyle(.green)
+                                }
+                            }
 
                             Text(entry.description)
                                 .font(.subheadline)
@@ -363,6 +385,11 @@ struct ContentView: View {
                         }
                     }
                 }
+            }
+        }
+        .onChange(of: gameState.isComplete) { _, completed in
+            if completed {
+                levelProgress.markComplete(selectedLevelID)
             }
         }
     }
@@ -387,6 +414,8 @@ struct ContentView: View {
         .buttonStyle(.borderedProminent)
         .accessibilityLabel(label)
     }
+    
+    
 }
 
 #Preview {
