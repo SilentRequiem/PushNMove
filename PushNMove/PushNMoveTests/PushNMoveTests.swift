@@ -1304,4 +1304,142 @@ struct PushNMoveTests {
         #expect(draft == old)
     }
 
+
+    @Test
+    func customLibraryStartsEmpty() {
+        let name = "PushNMove.CustomEmpty.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+
+        let library = CustomLevelLibrary(defaults: defaults)
+        #expect(library.savedLevels.isEmpty)
+    }
+
+    @Test
+    func savingDraftPreservesPaintedBlocksAndGoal() {
+        let name = "PushNMove.CustomDraft.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+
+        var draft = LevelEditorDraft()
+        draft.apply(.gray, x: 0, y: 1)
+        draft.apply(.goal, x: 3, y: 0)
+
+        let library = CustomLevelLibrary(defaults: defaults)
+        let saved = library.save(named: "Side Climb", draft: draft)
+
+        #expect(saved != nil)
+        #expect(saved?.name == "Side Climb")
+        #expect(saved?.goalColumn == 3)
+        #expect(saved?.level == draft.level)
+        #expect(saved?.makeGame().goal?.column == 3)
+    }
+
+    @Test
+    func customLevelPersistsAfterLibraryReopens() {
+        let name = "PushNMove.CustomReopen.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+
+        let library = CustomLevelLibrary(defaults: defaults)
+        let saved = library.save(named: "My Puzzle", draft: LevelEditorDraft())
+
+        let reopened = CustomLevelLibrary(defaults: defaults)
+        #expect(reopened.savedLevels.count == 1)
+        #expect(reopened.savedLevels.first?.id == saved?.id)
+        #expect(reopened.savedLevels.first?.name == "My Puzzle")
+        #expect(reopened.savedLevels.first?.makeDraft().canPlaytest == true)
+    }
+
+    @Test
+    func deletingCustomLevelPersists() {
+        let name = "PushNMove.CustomDelete.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+
+        let library = CustomLevelLibrary(defaults: defaults)
+        let saved = library.save(named: "Delete Me", draft: LevelEditorDraft())
+        #expect(library.savedLevels.count == 1)
+
+        if let id = saved?.id {
+            library.remove(id: id)
+        }
+
+        #expect(library.savedLevels.isEmpty)
+        #expect(CustomLevelLibrary(defaults: defaults).savedLevels.isEmpty)
+    }
+
+    @Test
+    func customLibraryRejectsDraftWithoutLowerBlocks() {
+        let name = "PushNMove.CustomInvalid.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+
+        var draft = LevelEditorDraft()
+        for x in 0..<5 {
+            draft.apply(.erase, x: x, y: 1)
+        }
+
+        let library = CustomLevelLibrary(defaults: defaults)
+        #expect(library.save(named: "Unplayable", draft: draft) == nil)
+        #expect(library.savedLevels.isEmpty)
+    }
+
+    @Test
+    func customLevelNameMustBeValid() {
+        let name = "PushNMove.CustomName.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+
+        let library = CustomLevelLibrary(defaults: defaults)
+        let draft = LevelEditorDraft()
+
+        #expect(library.save(named: "   ", draft: draft) == nil)
+        #expect(library.save(
+            named: String(repeating: "A", count: 61),
+            draft: draft
+        ) == nil)
+
+        let saved = library.save(named: "  Climbing  ", draft: draft)
+        #expect(saved?.name == "Climbing")
+        #expect(library.savedLevels.count == 1)
+    }
+
+    @Test
+    func corruptedSavedLevelsAreIgnored() {
+        let name = "PushNMove.CustomCorrupt.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+
+        defaults.set(
+            Data("not valid JSON".utf8),
+            forKey: "PushNMove.customLevels.v1"
+        )
+
+        let library = CustomLevelLibrary(defaults: defaults)
+        #expect(library.savedLevels.isEmpty)
+    }
+
+    @Test
+    func savingCustomLevelsDoesNotAffectTrainingProgress() {
+        let name = "PushNMove.CustomSeparate.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+
+        let progress = LevelProgress(defaults: defaults)
+        progress.recordCompletion(levelID: 1, moves: 7)
+
+        let library = CustomLevelLibrary(defaults: defaults)
+        library.save(named: "Test Wall", draft: LevelEditorDraft())
+        let customGame = library.savedLevels[0].makeGame()
+
+        #expect(!customGame.isComplete)
+        #expect(customGame.goal?.elevation == 2)
+
+        let reopened = LevelProgress(defaults: defaults)
+        #expect(reopened.isComplete(1))
+        #expect(reopened.bestMoves(for: 1) == 7)
+        #expect(reopened.completedCount == 1)
+    }
+
 }
