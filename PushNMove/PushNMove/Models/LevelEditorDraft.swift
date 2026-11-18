@@ -29,7 +29,7 @@ enum EditorBrush: String, CaseIterable, Identifiable {
     }
 }
 
-/// Temporary editor state. Saving custom levels comes later.
+/// Editable working copy of a custom level.
 struct LevelEditorDraft: Equatable {
     private(set) var level: Level
     private(set) var goalColumn: Int
@@ -38,6 +38,11 @@ struct LevelEditorDraft: Equatable {
         let training = GameState.firstPlayableLevel()
         level = training.level
         goalColumn = training.goal?.column ?? 2
+    }
+
+    init(level: Level, goalColumn: Int) {
+        self.level = level
+        self.goalColumn = goalColumn
     }
 
     mutating func apply(_ brush: EditorBrush, x: Int, y: Int) {

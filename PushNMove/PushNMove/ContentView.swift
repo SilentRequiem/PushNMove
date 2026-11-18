@@ -20,6 +20,9 @@ struct ContentView: View {
     @State private var showingDebugHUD = false
     @State private var showingEditor = false
     @State private var editorDraft = LevelEditorDraft()
+    @State private var showingSavedLevels = false
+    @State private var customLevelLibrary = CustomLevelLibrary()
+    @State private var customLevelTitle = "Custom Level: Playtest"
     @State private var boardSceneRevision = 0
 
     var body: some View {
@@ -219,6 +222,11 @@ struct ContentView: View {
                     }
                     .buttonStyle(.bordered)
 
+                    Button("My Levels") {
+                        showingSavedLevels = true
+                    }
+                    .buttonStyle(.bordered)
+
                     Spacer()
 
                     Text("\(levelProgress.completedCount)/\(LevelCatalog.levels.count) cleared")
@@ -245,7 +253,7 @@ struct ContentView: View {
 
                 Text(
                     selectedLevelID == 0
-                        ? "Custom Level: Playtest"
+                        ? customLevelTitle
                         : "Training \(selectedLevelID): \(LevelCatalog.title(for: selectedLevelID))"
                 )
                 .font(.headline)
@@ -270,9 +278,10 @@ struct ContentView: View {
                             .font(.headline.bold())
                             .foregroundStyle(.green)
 
-                        if let next = LevelCatalog.nextID(
+                        if selectedLevelID > 0,
+                           let next = LevelCatalog.nextID(
                             after: selectedLevelID
-                        ) {
+                           ) {
                             Button("Next Level") {
                                 loadLevel(next)
                             }
@@ -432,8 +441,19 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $showingEditor) {
-            LevelEditorView(draft: $editorDraft) { draft in
+            LevelEditorView(
+                draft: $editorDraft,
+                library: customLevelLibrary
+            ) { draft in
                 playtestDraft(draft)
+            }
+        }
+        .sheet(isPresented: $showingSavedLevels) {
+            SavedLevelsView(
+                library: customLevelLibrary,
+                actionLabel: "Play"
+            ) { saved in
+                playSavedLevel(saved)
             }
         }
         .onChange(of: gameState.isComplete) { _, completed in
@@ -454,10 +474,19 @@ struct ContentView: View {
     }
 
     private func playtestDraft(_ draft: LevelEditorDraft) {
+        customLevelTitle = "Custom Level: Playtest"
         selectedLevelID = 0
         gameState = draft.makeGame()
         boardSceneRevision += 1
         showingEditor = false
+    }
+
+    private func playSavedLevel(_ saved: SavedCustomLevel) {
+        customLevelTitle = saved.name
+        selectedLevelID = 0
+        gameState = saved.makeGame()
+        boardSceneRevision += 1
+        showingSavedLevels = false
     }
 
     private func moveButton(

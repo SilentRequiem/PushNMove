@@ -1,0 +1,71 @@
+import SwiftUI
+
+struct SavedLevelsView: View {
+    let library: CustomLevelLibrary
+    let actionLabel: String
+    let onSelect: (SavedCustomLevel) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if library.savedLevels.isEmpty {
+                    ContentUnavailableView(
+                        "No Saved Levels",
+                        systemImage: "square.stack",
+                        description: Text("Create a level in the editor and tap Save.")
+                    )
+                } else {
+                    List {
+                        ForEach(library.savedLevels) { saved in
+                            Button {
+                                onSelect(saved)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(saved.name)
+                                            .font(.headline)
+
+                                        Text("5 × 2 wall · Goal at column \(saved.goalColumn + 1)")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+
+                                    Spacer()
+
+                                    Text(actionLabel)
+                                        .font(.subheadline)
+                                        .foregroundStyle(.blue)
+                                }
+                                .padding(.vertical, 5)
+                            }
+                        }
+                        .onDelete(perform: delete)
+                    }
+                }
+            }
+            .navigationTitle("My Levels")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Close") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+
+    private func delete(_ offsets: IndexSet) {
+        let ids = offsets.compactMap { index in
+            library.savedLevels.indices.contains(index)
+                ? library.savedLevels[index].id
+                : nil
+        }
+
+        for id in ids {
+            library.remove(id: id)
+        }
+    }
+}
