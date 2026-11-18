@@ -1206,4 +1206,102 @@ struct PushNMoveTests {
         #expect(progress.bestMoves(for: 3) == nil)
     }
 
+
+    @Test
+    func editorStartsWithTrainingBoard() {
+        let draft = LevelEditorDraft()
+        let training = GameState.firstPlayableLevel()
+
+        #expect(draft.level == training.level)
+        #expect(draft.goalColumn == 2)
+        #expect(draft.canPlaytest)
+    }
+
+    @Test
+    func paintingChangesColorsWithoutChangingTrainingLevel() {
+        var draft = LevelEditorDraft()
+        let trainingBefore = GameState.firstPlayableLevel().level
+
+        draft.apply(.gray, x: 2, y: 1)
+        draft.apply(.blue, x: 3, y: 1)
+
+        #expect(draft.level.cell(x: 2, y: 1)?.colorIndex == 0)
+        #expect(draft.level.cell(x: 3, y: 1)?.colorIndex == 2)
+        #expect(GameState.firstPlayableLevel().level == trainingBefore)
+    }
+
+    @Test
+    func editorSameColorNeighborsUseNormalGrouping() {
+        var draft = LevelEditorDraft()
+
+        draft.apply(.red, x: 0, y: 1)
+        draft.apply(.red, x: 1, y: 1)
+
+        let group = draft.level.connectedGroup(atX: 0, y: 1)
+        #expect(group.contains(GridCellPosition(x: 0, y: 1)))
+        #expect(group.contains(GridCellPosition(x: 1, y: 1)))
+    }
+
+    @Test
+    func eraserCannotRemoveGoalSupport() {
+        var draft = LevelEditorDraft()
+
+        draft.apply(.erase, x: 0, y: 0)
+        #expect(draft.level.cell(x: 0, y: 0)?.isOccupied == false)
+
+        draft.apply(.erase, x: 2, y: 0)
+        #expect(draft.level.cell(x: 2, y: 0)?.isOccupied == true)
+    }
+
+    @Test
+    func goalToolMovesGoalAndRestoresRequiredBlock() {
+        var draft = LevelEditorDraft()
+
+        draft.apply(.erase, x: 4, y: 0)
+        draft.apply(.goal, x: 4, y: 0)
+
+        #expect(draft.goalColumn == 4)
+        #expect(draft.level.cell(x: 4, y: 0)?.isOccupied == true)
+        #expect(draft.canPlaytest)
+    }
+
+    @Test
+    func editorPlaytestUsesPaintedBoardAndGoal() {
+        var draft = LevelEditorDraft()
+
+        draft.apply(.gray, x: 0, y: 1)
+        draft.apply(.goal, x: 3, y: 0)
+
+        let game = draft.makeGame()
+
+        #expect(game.level == draft.level)
+        #expect(game.goal?.column == 3)
+        #expect(game.player.column == 2)
+        #expect(game.player.depth == 2)
+        #expect(!game.isComplete)
+    }
+
+    @Test
+    func emptyLowerRowCannotBePlaytested() {
+        var draft = LevelEditorDraft()
+
+        for x in 0..<5 {
+            draft.apply(.erase, x: x, y: 1)
+        }
+
+        #expect(!draft.canPlaytest)
+    }
+
+    @Test
+    func invalidEditorTapsDoNotChangeTheBoard() {
+        var draft = LevelEditorDraft()
+        let old = draft
+
+        draft.apply(.blue, x: -1, y: 0)
+        draft.apply(.erase, x: 9, y: 1)
+        draft.apply(.goal, x: 4, y: 1)
+
+        #expect(draft == old)
+    }
+
 }
