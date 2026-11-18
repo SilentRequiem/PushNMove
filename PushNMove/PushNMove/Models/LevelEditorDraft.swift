@@ -1,7 +1,8 @@
 import Foundation
 
 enum EditorBrush: String, CaseIterable, Identifiable {
-    case red, blue, green, yellow, gray, erase, goal
+    case red, blue, green, yellow, gray
+    case erase, goal, bucket, eyedropper
 
     var id: String { rawValue }
 
@@ -14,6 +15,8 @@ enum EditorBrush: String, CaseIterable, Identifiable {
         case .gray: "Gray"
         case .erase: "Erase"
         case .goal: "Goal"
+        case .bucket: "Fill"
+        case .eyedropper: "Pick Color"
         }
     }
 
@@ -24,7 +27,14 @@ enum EditorBrush: String, CaseIterable, Identifiable {
         case .green: 3
         case .yellow: 4
         case .gray: 0
-        case .erase, .goal: nil
+        case .erase, .goal, .bucket, .eyedropper: nil
+        }
+    }
+
+    var supportsDragging: Bool {
+        switch self {
+        case .red, .blue, .green, .yellow, .gray, .erase: true
+        case .goal, .bucket, .eyedropper: false
         }
     }
 }
@@ -69,12 +79,86 @@ struct LevelEditorDraft: Equatable {
             }
             level.setCell(x: x, y: y, cell: .empty)
 
+        case .bucket, .eyedropper:
+            // The editor handles these using fill and sample methods.
+            break
+
         default:
             guard let color = brush.colorIndex else { return }
+
+            let replacement = LevelCell.block(colorIndex: color)
+            if level.cell(x: x, y: y) != replacement {
+                level.setCell(x: x, y: y, cell: replacement)
+            }
+        }
+    }
+
+    /// Recolors a connected area. Empty cells are treated as one color.
+    mutating func fill(colorIndex: UInt8, x: Int, y: Int) {
+        guard let first = level.cell(x: x, y: y) else {
+            return
+        }
+
+        if first.isOccupied && first.colorIndex == colorIndex {
+            return
+        }
+
+        let start = GridCellPosition(x: x, y: y)
+        var queue: [GridCellPosition] = [start]
+        var visited: Set<GridCellPosition> = [start]
+        var cursor = 0
+
+        while cursor < queue.count {
+            let current = queue[cursor]
+            cursor += 1
+
+            let neighbors = [
+                GridCellPosition(x: current.x - 1, y: current.y),
+                GridCellPosition(x: current.x + 1, y: current.y),
+                GridCellPosition(x: current.x, y: current.y - 1),
+                GridCellPosition(x: current.x, y: current.y + 1)
+            ]
+
+            for next in neighbors {
+                guard !visited.contains(next),
+                      let cell = level.cell(x: next.x, y: next.y),
+                      cell.isOccupied == first.isOccupied,
+                      (!first.isOccupied || cell.colorIndex == first.colorIndex)
+                else {
+                    continue
+                }
+
+                visited.insert(next)
+                queue.append(next)
+            }
+        }
+
+        for cell in queue {
             level.setCell(
-                x: x, y: y,
-                cell: .block(colorIndex: color)
+                x: cell.x,
+                y: cell.y,
+                cell: .block(colorIndex: colorIndex)
             )
+        }
+    }
+
+    /// Reads a cell's color without changing the board.
+    func sampleBrush(x: Int, y: Int) -> EditorBrush? {
+        guard let cell = level.cell(x: x, y: y) else {
+            return nil
+        }
+
+        guard cell.isOccupied else {
+            return .erase
+        }
+
+        switch cell.colorIndex {
+        case 0: return .gray
+        case 1: return .red
+        case 2: return .blue
+        case 3: return .green
+        case 4: return .yellow
+        default: return nil
         }
     }
 
