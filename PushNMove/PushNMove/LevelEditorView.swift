@@ -8,29 +8,47 @@ struct LevelEditorView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var selectedBrush: EditorBrush = .blue
+    @State private var paintColor: EditorBrush = .blue
+    @State private var changeHistory = EditorChangeHistory()
+    @State private var strokeBrush: EditorBrush?
+    @State private var lastStrokeCell: GridCellPosition?
+
     @State private var showingSaveAlert = false
     @State private var showingLoadSheet = false
     @State private var levelName = "My Level"
     @State private var notice: String?
+
+    private let cellSize: CGFloat = 46
+    private let cellGap: CGFloat = 4
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 HStack(alignment: .top, spacing: 24) {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Wall")
-                            .font(.headline)
+                        HStack {
+                            Text("Wall")
+                                .font(.headline)
 
-                        // Explicit rows make erased blocks easy to locate.
-                        VStack(spacing: 4) {
-                            ForEach(0..<2, id: \.self) { y in
-                                HStack(spacing: 4) {
-                                    ForEach(0..<5, id: \.self) { x in
-                                        cellButton(x: x, y: y)
-                                    }
-                                }
+                            Spacer()
+
+                            Button {
+                                undoEdit()
+                            } label: {
+                                Label("Undo", systemImage: "arrow.uturn.backward")
                             }
+                            .disabled(!changeHistory.canUndo)
+
+                            Button {
+                                redoEdit()
+                            } label: {
+                                Label("Redo", systemImage: "arrow.uturn.forward")
+                            }
+                            .disabled(!changeHistory.canRedo)
                         }
+                        .font(.caption)
+
+                        editorCanvas
 
                         Text("Start: column 3, on the floor")
                             .font(.caption)
@@ -46,6 +64,7 @@ struct LevelEditorView: View {
                                 .foregroundStyle(.green)
                         }
                     }
+                    .frame(width: 272)
 
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Brush")
@@ -61,6 +80,9 @@ struct LevelEditorView: View {
                             ForEach(EditorBrush.allCases) { brush in
                                 Button {
                                     selectedBrush = brush
+                                    if brush.colorIndex != nil {
+                                        paintColor = brush
+                                    }
                                     notice = nil
                                 } label: {
                                     HStack(spacing: 6) {
@@ -96,9 +118,15 @@ struct LevelEditorView: View {
                             }
                         }
 
-                        Text("Select a brush, then tap a block. The Goal tool works on the top row.")
+                        Text("Drag to paint. Choose a color, then Fill to recolor a connected area. Pick Color samples a block.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+
+                        if selectedBrush == .bucket {
+                            Text("Fill color: \(paintColor.title)")
+                                .font(.caption)
+                                .foregroundStyle(.blue)
+                        }
 
                         if !draft.canPlaytest {
                             Text("Add at least one lower block before saving or playtesting.")
@@ -160,44 +188,190 @@ struct LevelEditorView: View {
                 draft = saved.makeDraft()
                 levelName = saved.name
                 notice = "Loaded \(saved.name)."
+                changeHistory.clear()
+                strokeBrush = nil
+                lastStrokeCell = nil
                 showingLoadSheet = false
             }
         }
     }
 
-    private func cellButton(x: Int, y: Int) -> some View {
+    private var editorCanvas: some View {
+        VStack(spacing: cellGap) {
+            ForEach(0..<2, id: \.self) { y in
+                HStack(spacing: cellGap) {
+                    ForEach(0..<5, id: \.self) { x in
+                        cellView(x: x, y: y)
+                    }
+                }
+            }
+        }
+        .frame(
+            width: 5 * cellSize + 4 * cellGap,
+            height: 2 * cellSize + cellGap
+        )
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { gesture in
+                    touch(at: gesture.location)
+                }
+                .onEnded { _ in
+                    finishStroke()
+                }
+        )
+        .accessibilityLabel("Editable puzzle wall")
+    }
+
+    private func cellView(x: Int, y: Int) -> some View {
         let cell = draft.level.cell(x: x, y: y)
         let occupied = cell?.isOccupied == true
 
-        return Button {
-            draft.apply(selectedBrush, x: x, y: y)
-            notice = nil
-        } label: {
-            ZStack {
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(color(for: cell))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 4)
-                            .stroke(
-                                occupied ? Color.black : Color.gray,
-                                lineWidth: occupied ? 2 : 1.5
-                            )
-                    )
+        return ZStack {
+            RoundedRectangle(cornerRadius: 4)
+                .fill(color(for: cell))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 4)
+                        .stroke(
+                            occupied ? Color.black : Color.gray,
+                            lineWidth: occupied ? 2 : 1.5
+                        )
+                )
 
-                if y == 0 && x == draft.goalColumn {
-                    Image(systemName: "flag.fill")
-                        .foregroundStyle(.mint)
-                        .shadow(color: .black, radius: 2)
-                }
+            if y == 0 && x == draft.goalColumn {
+                Image(systemName: "flag.fill")
+                    .foregroundStyle(.mint)
+                    .shadow(color: .black, radius: 2)
             }
-            .frame(width: 46, height: 46)
         }
-        .buttonStyle(.plain)
+        .frame(width: cellSize, height: cellSize)
         .accessibilityLabel(
             "Column \(x + 1), row \(y + 1), " +
             (occupied ? "occupied" : "empty") +
             (y == 0 && x == draft.goalColumn ? ", goal" : "")
         )
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction {
+            changeHistory.beginStroke(current: draft)
+            apply(selectedBrush, at: GridCellPosition(x: x, y: y))
+            changeHistory.endStroke(current: draft)
+        }
+    }
+
+    private func cell(at point: CGPoint) -> GridCellPosition? {
+        let stride = cellSize + cellGap
+        let width = 5 * cellSize + 4 * cellGap
+        let height = 2 * cellSize + cellGap
+
+        guard point.x >= 0, point.y >= 0,
+              point.x < width, point.y < height else {
+            return nil
+        }
+
+        let x = Int(point.x / stride)
+        let y = Int(point.y / stride)
+
+        guard x < 5, y < 2,
+              point.x - CGFloat(x) * stride <= cellSize,
+              point.y - CGFloat(y) * stride <= cellSize else {
+            return nil
+        }
+
+        return GridCellPosition(x: x, y: y)
+    }
+
+    private func touch(at location: CGPoint) {
+        if strokeBrush == nil {
+            strokeBrush = selectedBrush
+            changeHistory.beginStroke(current: draft)
+        }
+
+        guard let position = cell(at: location),
+              let brush = strokeBrush else {
+            return
+        }
+
+        if position == lastStrokeCell {
+            return
+        }
+
+        if brush.supportsDragging, let previous = lastStrokeCell {
+            for point in intermediateCells(from: previous, to: position) {
+                apply(brush, at: point)
+            }
+        } else if lastStrokeCell == nil {
+            apply(brush, at: position)
+        }
+
+        lastStrokeCell = position
+    }
+
+    private func intermediateCells(
+        from start: GridCellPosition,
+        to end: GridCellPosition
+    ) -> [GridCellPosition] {
+        let dx = end.x - start.x
+        let dy = end.y - start.y
+        let steps = max(abs(dx), abs(dy))
+
+        guard steps > 0 else { return [end] }
+
+        return (1...steps).map { step in
+            let t = Double(step) / Double(steps)
+            return GridCellPosition(
+                x: start.x + Int((Double(dx) * t).rounded()),
+                y: start.y + Int((Double(dy) * t).rounded())
+            )
+        }
+    }
+
+    private func apply(_ brush: EditorBrush, at position: GridCellPosition) {
+        switch brush {
+        case .bucket:
+            if let color = paintColor.colorIndex {
+                draft.fill(
+                    colorIndex: color,
+                    x: position.x,
+                    y: position.y
+                )
+            }
+
+        case .eyedropper:
+            if let sampled = draft.sampleBrush(
+                x: position.x,
+                y: position.y
+            ) {
+                selectedBrush = sampled
+                if sampled.colorIndex != nil {
+                    paintColor = sampled
+                }
+            }
+
+        default:
+            draft.apply(brush, x: position.x, y: position.y)
+        }
+
+        notice = nil
+    }
+
+    private func finishStroke() {
+        changeHistory.endStroke(current: draft)
+        strokeBrush = nil
+        lastStrokeCell = nil
+    }
+
+    private func undoEdit() {
+        if let previous = changeHistory.undo(current: draft) {
+            draft = previous
+        }
+        notice = nil
+    }
+
+    private func redoEdit() {
+        if let next = changeHistory.redo(current: draft) {
+            draft = next
+        }
+        notice = nil
     }
 
     private func color(for cell: LevelCell?) -> Color {
@@ -223,6 +397,8 @@ struct LevelEditorView: View {
         case .gray: return .gray
         case .erase: return .black
         case .goal: return .mint
+        case .bucket: return color(for: paintColor)
+        case .eyedropper: return .purple
         }
     }
 }

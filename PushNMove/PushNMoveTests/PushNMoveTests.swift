@@ -1442,4 +1442,209 @@ struct PushNMoveTests {
         #expect(reopened.completedCount == 1)
     }
 
+
+    @Test
+    func editorFloodFillRecolorsOnlyConnectedOldColor() {
+        var draft = LevelEditorDraft()
+        draft.apply(.red, x: 0, y: 0)
+        draft.apply(.red, x: 1, y: 0)
+        draft.apply(.red, x: 2, y: 0)
+
+        draft.fill(colorIndex: 4, x: 0, y: 0)
+
+        #expect(draft.level.cell(x: 0, y: 0)?.colorIndex == 4)
+        #expect(draft.level.cell(x: 1, y: 0)?.colorIndex == 4)
+        #expect(draft.level.cell(x: 2, y: 0)?.colorIndex == 4)
+        #expect(draft.level.cell(x: 3, y: 0)?.colorIndex == 4)
+        #expect(draft.level.cell(x: 0, y: 1)?.colorIndex == 2)
+    }
+
+    @Test
+    func editorFloodFillDoesNotCrossOtherColors() {
+        var draft = LevelEditorDraft()
+        draft.apply(.red, x: 0, y: 1)
+        draft.apply(.red, x: 1, y: 1)
+        draft.apply(.blue, x: 2, y: 1)
+
+        draft.fill(colorIndex: 3, x: 0, y: 1)
+
+        #expect(draft.level.cell(x: 0, y: 1)?.colorIndex == 3)
+        #expect(draft.level.cell(x: 1, y: 1)?.colorIndex == 3)
+        #expect(draft.level.cell(x: 2, y: 1)?.colorIndex == 2)
+    }
+
+    @Test
+    func editorFloodFillCanPaintEmptyCells() {
+        var draft = LevelEditorDraft()
+        draft.apply(.erase, x: 0, y: 0)
+        draft.apply(.erase, x: 1, y: 0)
+
+        draft.fill(colorIndex: 2, x: 0, y: 0)
+
+        #expect(draft.level.cell(x: 0, y: 0)?.isOccupied == true)
+        #expect(draft.level.cell(x: 1, y: 0)?.isOccupied == true)
+        #expect(draft.level.cell(x: 0, y: 0)?.colorIndex == 2)
+        #expect(draft.level.cell(x: 1, y: 0)?.colorIndex == 2)
+    }
+
+    @Test
+    func editorEyedropperSamplesColorsAndErasedCells() {
+        var draft = LevelEditorDraft()
+        draft.apply(.gray, x: 0, y: 0)
+        draft.apply(.erase, x: 1, y: 0)
+
+        #expect(draft.sampleBrush(x: 0, y: 0) == .gray)
+        #expect(draft.sampleBrush(x: 1, y: 0) == .erase)
+        #expect(draft.sampleBrush(x: -1, y: 0) == nil)
+        #expect(draft.sampleBrush(x: 3, y: 0) == .yellow)
+    }
+
+    @Test
+    func editorOneStrokeCreatesOneUndoStep() {
+        var draft = LevelEditorDraft()
+        let original = draft
+        var history = EditorChangeHistory()
+
+        history.beginStroke(current: draft)
+        draft.apply(.red, x: 0, y: 1)
+        draft.apply(.red, x: 1, y: 1)
+        draft.apply(.red, x: 2, y: 1)
+        history.endStroke(current: draft)
+
+        #expect(history.undoCount == 1)
+        #expect(history.canUndo)
+
+        if let previous = history.undo(current: draft) {
+            draft = previous
+        }
+
+        #expect(draft == original)
+        #expect(history.canRedo)
+    }
+
+    @Test
+    func editorRedoRestoresEntireStroke() {
+        var draft = LevelEditorDraft()
+        var history = EditorChangeHistory()
+
+        history.beginStroke(current: draft)
+        draft.fill(colorIndex: 1, x: 1, y: 0)
+        history.endStroke(current: draft)
+        let painted = draft
+
+        if let previous = history.undo(current: draft) {
+            draft = previous
+        }
+
+        if let next = history.redo(current: draft) {
+            draft = next
+        }
+
+        #expect(draft == painted)
+        #expect(history.canUndo)
+        #expect(!history.canRedo)
+    }
+
+    @Test
+    func editorNewStrokeClearsRedoHistory() {
+        var draft = LevelEditorDraft()
+        var history = EditorChangeHistory()
+
+        history.beginStroke(current: draft)
+        draft.apply(.red, x: 0, y: 0)
+        history.endStroke(current: draft)
+
+        if let previous = history.undo(current: draft) {
+            draft = previous
+        }
+
+        #expect(history.canRedo)
+
+        history.beginStroke(current: draft)
+        draft.apply(.green, x: 0, y: 0)
+        history.endStroke(current: draft)
+
+        #expect(!history.canRedo)
+        #expect(history.canUndo)
+    }
+
+    @Test
+    func editorNoChangeDoesNotCreateUndoHistory() {
+        let draft = LevelEditorDraft()
+        var history = EditorChangeHistory()
+
+        history.beginStroke(current: draft)
+        history.endStroke(current: draft)
+
+        #expect(history.undoCount == 0)
+        #expect(!history.canUndo)
+    }
+
+    @Test
+    func editorUndoRestoresGoalAndEraseTogether() {
+        var draft = LevelEditorDraft()
+        var history = EditorChangeHistory()
+        let original = draft
+
+        history.beginStroke(current: draft)
+        draft.apply(.erase, x: 4, y: 0)
+        draft.apply(.goal, x: 4, y: 0)
+        history.endStroke(current: draft)
+
+        #expect(draft.goalColumn == 4)
+
+        if let previous = history.undo(current: draft) {
+            draft = previous
+        }
+
+        #expect(draft == original)
+        #expect(draft.goalColumn == 2)
+    }
+
+    @Test
+    func editorLoadingDraftCanClearUndoAndRedo() {
+        var history = EditorChangeHistory()
+        var draft = LevelEditorDraft()
+
+        history.beginStroke(current: draft)
+        draft.apply(.green, x: 0, y: 0)
+        history.endStroke(current: draft)
+
+        if let previous = history.undo(current: draft) {
+            draft = previous
+        }
+
+        history.clear()
+
+        #expect(!history.canUndo)
+        #expect(!history.canRedo)
+        #expect(history.undoCount == 0)
+    }
+
+    @Test
+    func editorHistoryStopsAtFiftyStrokes() {
+        var draft = LevelEditorDraft()
+        var history = EditorChangeHistory()
+
+        for index in 0..<60 {
+            history.beginStroke(current: draft)
+            draft.apply(index.isMultiple(of: 2) ? .red : .blue, x: 0, y: 1)
+            history.endStroke(current: draft)
+        }
+
+        #expect(history.undoCount == 50)
+    }
+
+    @Test
+    func editorToolChoicesKeepColorAndDragRules() {
+        #expect(EditorBrush.blue.colorIndex == 2)
+        #expect(EditorBrush.gray.colorIndex == 0)
+        #expect(EditorBrush.bucket.colorIndex == nil)
+        #expect(EditorBrush.eyedropper.colorIndex == nil)
+        #expect(EditorBrush.red.supportsDragging)
+        #expect(EditorBrush.erase.supportsDragging)
+        #expect(!EditorBrush.bucket.supportsDragging)
+        #expect(!EditorBrush.goal.supportsDragging)
+    }
+
 }
