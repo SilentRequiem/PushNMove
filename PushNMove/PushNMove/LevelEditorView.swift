@@ -250,6 +250,12 @@ struct LevelEditorView: View {
             (occupied ? "occupied" : "empty") +
             (y == 0 && x == draft.goalColumn ? ", goal" : "")
         )
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction {
+            changeHistory.beginStroke(current: draft)
+            apply(selectedBrush, at: GridCellPosition(x: x, y: y))
+            changeHistory.endStroke(current: draft)
+        }
     }
 
     private func cell(at point: CGPoint) -> GridCellPosition? {
