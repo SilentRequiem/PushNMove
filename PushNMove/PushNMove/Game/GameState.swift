@@ -24,6 +24,7 @@ final class GameState {
     private struct Snapshot {
         let level: Level
         let player: PlayerState
+        let moveCount: Int
     }
 
     private var undoStack: [Snapshot] = []
@@ -35,6 +36,9 @@ final class GameState {
     var historyCount: Int {
         undoStack.count
     }
+
+    // Actual movement, jumps and block changes, excluding turns in place.
+    private(set) var moveCount = 0
 
     
     
@@ -187,7 +191,8 @@ final class GameState {
         
         let before = Snapshot(
             level: level,
-            player: player
+            player: player,
+            moveCount: moveCount
         )
 
         switch action {
@@ -217,6 +222,13 @@ final class GameState {
 
         // Failed actions do not change the saved history.
         if level != before.level || player != before.player {
+            if level != before.level
+                || player.column != before.player.column
+                || player.depth != before.player.depth
+                || player.elevation != before.player.elevation {
+                moveCount += 1
+            }
+
             undoStack.append(before)
 
             // Keep only the most recent 100 actions.
@@ -243,6 +255,7 @@ final class GameState {
 
         level = previous.level
         player = previous.player
+        moveCount = previous.moveCount
         statusText = "Undid the last action."
     }
 
@@ -251,6 +264,7 @@ final class GameState {
     private func reset() {
         level = initialLevel
         player = initialPlayer
+        moveCount = 0
 
         undoStack.removeAll()
         statusText = "Level restarted."
