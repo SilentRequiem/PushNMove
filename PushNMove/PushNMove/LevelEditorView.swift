@@ -2,15 +2,16 @@ import SwiftUI
 
 struct LevelEditorView: View {
     @Binding var draft: LevelEditorDraft
+    let library: CustomLevelLibrary
     let onPlaytest: (LevelEditorDraft) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State private var selectedBrush: EditorBrush = .blue
 
-    private let columns = Array(
-        repeating: GridItem(.fixed(46), spacing: 4),
-        count: 5
-    )
+    @State private var selectedBrush: EditorBrush = .blue
+    @State private var showingSaveAlert = false
+    @State private var showingLoadSheet = false
+    @State private var levelName = "My Level"
+    @State private var notice: String?
 
     var body: some View {
         NavigationStack {
@@ -20,14 +21,16 @@ struct LevelEditorView: View {
                         Text("Wall")
                             .font(.headline)
 
-                        LazyVGrid(columns: columns, spacing: 4) {
+                        // Explicit rows make erased blocks easy to locate.
+                        VStack(spacing: 4) {
                             ForEach(0..<2, id: \.self) { y in
-                                ForEach(0..<5, id: \.self) { x in
-                                    cellButton(x: x, y: y)
+                                HStack(spacing: 4) {
+                                    ForEach(0..<5, id: \.self) { x in
+                                        cellButton(x: x, y: y)
+                                    }
                                 }
                             }
                         }
-                        .frame(width: 246)
 
                         Text("Start: column 3, on the floor")
                             .font(.caption)
@@ -36,6 +39,12 @@ struct LevelEditorView: View {
                         Text("Goal: column \(draft.goalColumn + 1), at the top")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+
+                        if let notice {
+                            Text(notice)
+                                .font(.caption)
+                                .foregroundStyle(.green)
+                        }
                     }
 
                     VStack(alignment: .leading, spacing: 10) {
@@ -52,6 +61,7 @@ struct LevelEditorView: View {
                             ForEach(EditorBrush.allCases) { brush in
                                 Button {
                                     selectedBrush = brush
+                                    notice = nil
                                 } label: {
                                     HStack(spacing: 6) {
                                         Circle()
@@ -80,6 +90,9 @@ struct LevelEditorView: View {
                                     )
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityAddTraits(
+                                    selectedBrush == brush ? .isSelected : []
+                                )
                             }
                         }
 
@@ -88,7 +101,7 @@ struct LevelEditorView: View {
                             .foregroundStyle(.secondary)
 
                         if !draft.canPlaytest {
-                            Text("Add at least one lower block before playtesting.")
+                            Text("Add at least one lower block before saving or playtesting.")
                                 .font(.caption)
                                 .foregroundStyle(.orange)
                         }
@@ -101,13 +114,22 @@ struct LevelEditorView: View {
             .navigationTitle("Level Editor")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItemGroup(placement: .topBarLeading) {
                     Button("Close") {
                         dismiss()
                     }
+
+                    Button("Load") {
+                        showingLoadSheet = true
+                    }
                 }
 
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button("Save") {
+                        showingSaveAlert = true
+                    }
+                    .disabled(!draft.canPlaytest)
+
                     Button("Playtest") {
                         onPlaytest(draft)
                     }
@@ -115,20 +137,51 @@ struct LevelEditorView: View {
                 }
             }
         }
+        .alert("Save Custom Level", isPresented: $showingSaveAlert) {
+            TextField("Level name", text: $levelName)
+
+            Button("Save") {
+                if library.save(named: levelName, draft: draft) != nil {
+                    notice = "Saved to this device."
+                } else {
+                    notice = "Enter a level name (60 characters or fewer)."
+                }
+            }
+
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("You can reopen saved levels from My Levels.")
+        }
+        .sheet(isPresented: $showingLoadSheet) {
+            SavedLevelsView(
+                library: library,
+                actionLabel: "Load"
+            ) { saved in
+                draft = saved.makeDraft()
+                levelName = saved.name
+                notice = "Loaded \(saved.name)."
+                showingLoadSheet = false
+            }
+        }
     }
 
     private func cellButton(x: Int, y: Int) -> some View {
         let cell = draft.level.cell(x: x, y: y)
+        let occupied = cell?.isOccupied == true
 
         return Button {
             draft.apply(selectedBrush, x: x, y: y)
+            notice = nil
         } label: {
             ZStack {
                 RoundedRectangle(cornerRadius: 4)
                     .fill(color(for: cell))
                     .overlay(
                         RoundedRectangle(cornerRadius: 4)
-                            .stroke(.black.opacity(0.7), lineWidth: 2)
+                            .stroke(
+                                occupied ? Color.black : Color.gray,
+                                lineWidth: occupied ? 2 : 1.5
+                            )
                     )
 
                 if y == 0 && x == draft.goalColumn {
@@ -142,14 +195,14 @@ struct LevelEditorView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(
             "Column \(x + 1), row \(y + 1), " +
-            (cell?.isOccupied == true ? "occupied" : "empty") +
+            (occupied ? "occupied" : "empty") +
             (y == 0 && x == draft.goalColumn ? ", goal" : "")
         )
     }
 
     private func color(for cell: LevelCell?) -> Color {
         guard let cell, cell.isOccupied else {
-            return Color.gray.opacity(0.13)
+            return Color.gray.opacity(0.22)
         }
 
         switch cell.colorIndex {
