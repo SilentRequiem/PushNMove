@@ -72,6 +72,29 @@ final class CustomLevelLibrary {
         return entry
     }
 
+    /// Imports a decoded level as a new local copy with its own ID.
+    @discardableResult
+    func importShared(_ shared: SavedCustomLevel) -> SavedCustomLevel? {
+        guard shared.isValid,
+              !shared.name.isEmpty,
+              shared.name.count <= 60,
+              shared.name.utf8.count <= 90 else {
+            return nil
+        }
+
+        let imported = SavedCustomLevel(
+            id: UUID(),
+            name: shared.name,
+            level: shared.level,
+            goalColumn: shared.goalColumn,
+            savedAt: Date()
+        )
+
+        savedLevels.insert(imported, at: 0)
+        persist()
+        return imported
+    }
+
     func remove(id: UUID) {
         savedLevels.removeAll { $0.id == id }
         persist()
