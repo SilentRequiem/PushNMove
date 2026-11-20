@@ -13,6 +13,7 @@ import UIKit
 
 struct ContentView: View {
 
+    @AppStorage("PushNMove.haptics.enabled") private var hapticsEnabled = true
     @State private var gameState = LevelCatalog.makeGame(for: 1)
     @State private var selectedLevelID = 1
     @State private var showingLevelPicker = false
@@ -253,6 +254,8 @@ struct ContentView: View {
                         .foregroundStyle(.mint)
 
                     Menu {
+                        Toggle("Haptic Feedback", isOn: $hapticsEnabled)
+
                         Button {
                             incomingSharedCode = ""
                             showingQRImport = true
@@ -355,26 +358,26 @@ struct ContentView: View {
 
                         HStack(spacing: 8) {
                             Button("Push") {
-                                gameState.handle(.push)
+                                perform(.push)
                             }
                             .disabled(!gameState.canPush)
 
                             Button("Pull") {
-                                gameState.handle(.pull)
+                                perform(.pull)
                             }
                             .disabled(!gameState.canPull)
 
                             Button("Jump") {
-                                gameState.handle(.jump)
+                                perform(.jump)
                             }
 
                             Button("Undo") {
-                                gameState.handle(.undo)
+                                perform(.undo)
                             }
                             .disabled(!gameState.canUndo)
 
                             Button("Reset") {
-                                gameState.handle(.reset)
+                                perform(.reset)
                             }
                         }
                         .buttonStyle(.borderedProminent)
@@ -533,13 +536,33 @@ struct ContentView: View {
         showingSavedLevels = false
     }
 
+    @MainActor
+    private func perform(_ action: PlayerAction) {
+        let previousLevel = gameState.level
+        let previousPlayer = gameState.player
+        let wasComplete = gameState.isComplete
+
+        gameState.handle(action)
+
+        if !wasComplete && gameState.isComplete {
+            HapticFeedback.success(enabled: hapticsEnabled)
+        } else if gameState.level != previousLevel
+                    || gameState.player.column != previousPlayer.column
+                    || gameState.player.depth != previousPlayer.depth
+                    || gameState.player.elevation != previousPlayer.elevation {
+            HapticFeedback.action(enabled: hapticsEnabled)
+        } else if gameState.player != previousPlayer {
+            HapticFeedback.selection(enabled: hapticsEnabled)
+        }
+    }
+
     private func moveButton(
         _ direction: GridDirection,
         symbol: String,
         label: String
     ) -> some View {
         Button {
-            gameState.handle(.move(direction))
+            perform(.move(direction))
         } label: {
             Image(systemName: symbol)
                 .frame(width: 40, height: 34)
