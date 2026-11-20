@@ -16,7 +16,7 @@ enum LevelQRImage {
 
         let scale = max(4, Int(900 / output.extent.width))
         let enlarged = output.transformed(
-            by: CGAffineTransform(scaleX: scale, y: scale)
+            by: CGAffineTransform(scaleX: CGFloat(scale), y: CGFloat(scale))
         )
 
         guard let image = context.createCGImage(
