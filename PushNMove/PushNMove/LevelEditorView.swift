@@ -1,7 +1,8 @@
 import SwiftUI
 
 struct LevelEditorView: View {
-    @AppStorage("PushNMove.haptics.enabled") private var hapticsEnabled = true
+    @AppStorage(HapticOptionKey.editor) private var editorFeedback = false
+    @AppStorage(HapticOptionKey.menus) private var menuFeedback = false
     @Binding var draft: LevelEditorDraft
     let library: CustomLevelLibrary
     let onPlaytest: (LevelEditorDraft) -> Void
@@ -136,7 +137,7 @@ struct LevelEditorView: View {
                             ForEach(EditorBrush.allCases) { brush in
                                 Button {
                                     selectedBrush = brush
-                                    HapticFeedback.selection(enabled: hapticsEnabled)
+                                    HapticFeedback.selection(enabled: menuFeedback)
                                     if brush.colorIndex != nil {
                                         paintColor = brush
                                     }
@@ -261,10 +262,10 @@ struct LevelEditorView: View {
                     allowsRemix: allowsRemix
                 ) != nil {
                     notice = "Saved to this device."
-                    HapticFeedback.success(enabled: hapticsEnabled)
+                    HapticFeedback.success(enabled: editorFeedback)
                 } else {
                     notice = "Check the title (1–60 characters), author (1–40 characters), and level layout."
-                    HapticFeedback.warning(enabled: hapticsEnabled)
+                    HapticFeedback.warning(enabled: editorFeedback)
                 }
             }
 
@@ -283,7 +284,7 @@ struct LevelEditorView: View {
                 difficulty = saved.difficulty
                 allowsRemix = saved.allowsRemix
                 notice = "Loaded \(saved.name)."
-                HapticFeedback.selection(enabled: hapticsEnabled)
+                HapticFeedback.selection(enabled: editorFeedback)
                 changeHistory.clear()
                 zoom = 1.0
                 strokeBrush = nil
@@ -470,7 +471,7 @@ struct LevelEditorView: View {
         let hadChange = draft != editorStrokeStart
         changeHistory.endStroke(current: draft)
         if hadChange {
-            HapticFeedback.action(enabled: hapticsEnabled)
+            HapticFeedback.action(enabled: editorFeedback)
         }
         editorStrokeStart = draft
         strokeBrush = nil
@@ -483,14 +484,14 @@ struct LevelEditorView: View {
         changeHistory.endStroke(current: draft)
         if changed {
             notice = nil
-            HapticFeedback.selection(enabled: hapticsEnabled)
+            HapticFeedback.selection(enabled: editorFeedback)
         }
     }
 
     private func undoEdit() {
         if let previous = changeHistory.undo(current: draft) {
             draft = previous
-            HapticFeedback.selection(enabled: hapticsEnabled)
+            HapticFeedback.selection(enabled: editorFeedback)
         }
         notice = nil
     }
@@ -498,7 +499,7 @@ struct LevelEditorView: View {
     private func redoEdit() {
         if let next = changeHistory.redo(current: draft) {
             draft = next
-            HapticFeedback.selection(enabled: hapticsEnabled)
+            HapticFeedback.selection(enabled: editorFeedback)
         }
         notice = nil
     }
