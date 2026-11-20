@@ -1,0 +1,210 @@
+import PhotosUI
+import SwiftUI
+import UIKit
+import Vision
+import VisionKit
+
+struct LevelQRScannerView: UIViewControllerRepresentable {
+    let onCode: (String) -> Void
+
+    func makeUIViewController(context: Context) -> DataScannerViewController {
+        let scanner = DataScannerViewController(
+            recognizedDataTypes: [.barcode(symbologies: [.qr])],
+            qualityLevel: .balanced,
+            recognizesMultipleItems: false,
+            isHighFrameRateTrackingEnabled: false,
+            isPinchToZoomEnabled: true,
+            isGuidanceEnabled: true,
+            isHighlightingEnabled: true
+        )
+
+        scanner.delegate = context.coordinator
+
+        DispatchQueue.main.async {
+            try? scanner.startScanning()
+        }
+        return scanner
+    }
+
+    func updateUIViewController(
+        _ controller: DataScannerViewController,
+        context: Context
+    ) {}
+
+    static func dismantleUIViewController(
+        _ controller: DataScannerViewController,
+        coordinator: Coordinator
+    ) {
+        controller.stopScanning()
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onCode: onCode)
+    }
+
+    final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        let onCode: (String) -> Void
+        private var hasScanned = false
+
+        init(onCode: @escaping (String) -> Void) {
+            self.onCode = onCode
+        }
+
+        func dataScanner(
+            _ dataScanner: DataScannerViewController,
+            didTapOn item: RecognizedItem
+        ) {
+            guard !hasScanned,
+                  case .barcode(let barcode) = item,
+                  let text = barcode.payloadStringValue else {
+                return
+            }
+
+            hasScanned = true
+            onCode(text)
+        }
+    }
+}
+
+struct LevelImportView: View {
+    let library: CustomLevelLibrary
+    let onImported: (SavedCustomLevel) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var inputCode = ""
+    @State private var selectedPhoto: PhotosPickerItem?
+    @State private var showingCamera = false
+    @State private var status = "Scan a QR, select a screenshot, or paste a shared code."
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 16) {
+                    Image(systemName: "qrcode.viewfinder")
+                        .font(.system(size: 45))
+                        .foregroundStyle(.blue)
+
+                    Text(status)
+                        .font(.subheadline)
+                        .multilineTextAlignment(.center)
+
+                    HStack(spacing: 12) {
+                        if DataScannerViewController.isSupported,
+                           DataScannerViewController.isAvailable {
+                            Button("Scan Camera") {
+                                showingCamera = true
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+
+                        PhotosPicker(
+                            selection: $selectedPhoto,
+                            matching: .images
+                        ) {
+                            Label("Choose QR Image", systemImage: "photo")
+                        }
+                        .buttonStyle(.bordered)
+                    }
+
+                    TextField("Paste a PNM1 sharing code", text: $inputCode)
+                        .textFieldStyle(.roundedBorder)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .frame(maxWidth: 500)
+
+                    HStack {
+                        Button("Paste") {
+                            inputCode = UIPasteboard.general.string ?? ""
+                        }
+
+                        Button("Import Code") {
+                            importCode(inputCode)
+                        }
+                        .disabled(inputCode.isEmpty)
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity)
+            }
+            .navigationTitle("Import QR Level")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Close") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $showingCamera) {
+            NavigationStack {
+                LevelQRScannerView { code in
+                    showingCamera = false
+                    importCode(code)
+                }
+                .navigationTitle("Tap a QR Code")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Cancel") {
+                            showingCamera = false
+                        }
+                    }
+                }
+            }
+        }
+        .onChange(of: selectedPhoto) { _, item in
+            guard let item else { return }
+
+            Task {
+                await scanPhoto(item)
+            }
+        }
+    }
+
+    @MainActor
+    private func scanPhoto(_ item: PhotosPickerItem) async {
+        guard let data = try? await item.loadTransferable(type: Data.self) else {
+            status = "Unable to load the selected image."
+            return
+        }
+
+        let request = VNDetectBarcodesRequest()
+        request.symbologies = [.qr]
+
+        do {
+            let handler = VNImageRequestHandler(data: data, options: [:])
+            try handler.perform([request])
+
+            guard let text = request.results?
+                .compactMap(\.payloadStringValue)
+                .first else {
+                status = "No QR code found in this image."
+                return
+            }
+
+            importCode(text)
+        } catch {
+            status = "Unable to read a QR code from this image."
+        }
+    }
+
+    private func importCode(_ code: String) {
+        do {
+            let decoded = try LevelShareCodec.decode(code)
+
+            guard let saved = library.importShared(decoded) else {
+                status = "This level could not be saved."
+                return
+            }
+
+            onImported(saved)
+        } catch LevelShareError.unsupportedVersion {
+            status = "This QR code uses a newer level format."
+        } catch {
+            status = "This isn't a valid Push N' Move code, or it was damaged."
+        }
+    }
+}
