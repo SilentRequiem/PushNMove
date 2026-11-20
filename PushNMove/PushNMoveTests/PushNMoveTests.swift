@@ -2047,4 +2047,277 @@ struct PushNMoveTests {
         #expect(imported.isValid)
     }
 
+
+    @Test
+    func hapticOptionsAreOffByDefault() {
+        let suite = "PushNMove.HapticDefaults.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let keys = [
+            HapticOptionKey.blockLimit,
+            HapticOptionKey.movement,
+            HapticOptionKey.menus,
+            HapticOptionKey.editor,
+            HapticOptionKey.completion
+        ]
+
+        for key in keys {
+            #expect(defaults.object(forKey: key) == nil)
+            #expect(defaults.bool(forKey: key) == false)
+        }
+    }
+
+    @Test
+    func blockLimitDetectsPullToMaximumDepth() {
+        var before = LevelEditorDraft().level
+        before.setCell(x: 0, y: 1, cell: .block(colorIndex: 2, pullDepth: 2))
+
+        var after = before
+        after.setCell(x: 0, y: 1, cell: .block(colorIndex: 2, pullDepth: 3))
+
+        let event = BlockLimitDetector.event(
+            for: .pull,
+            before: before,
+            after: after,
+            target: GridCellPosition(x: 0, y: 1)
+        )
+
+        #expect(event == .fullyExtended)
+    }
+
+    @Test
+    func blockLimitDetectsPushFullyIn() {
+        var before = LevelEditorDraft().level
+        before.setCell(x: 0, y: 1, cell: .block(colorIndex: 2, pullDepth: 1))
+
+        var after = before
+        after.setCell(x: 0, y: 1, cell: .block(colorIndex: 2, pullDepth: 0))
+
+        let event = BlockLimitDetector.event(
+            for: .push,
+            before: before,
+            after: after,
+            target: GridCellPosition(x: 0, y: 1)
+        )
+
+        #expect(event == .fullyPushedIn)
+    }
+
+    @Test
+    func blockLimitDoesNotTriggerOnPartialOrFailedActions() {
+        var before = LevelEditorDraft().level
+        before.setCell(x: 0, y: 1, cell: .block(colorIndex: 2, pullDepth: 1))
+
+        var after = before
+        after.setCell(x: 0, y: 1, cell: .block(colorIndex: 2, pullDepth: 2))
+
+        let target = GridCellPosition(x: 0, y: 1)
+
+        #expect(BlockLimitDetector.event(
+            for: .pull, before: before, after: after, target: target
+        ) == nil)
+        #expect(BlockLimitDetector.event(
+            for: .pull, before: before, after: before, target: target
+        ) == nil)
+        #expect(BlockLimitDetector.event(
+            for: .undo, before: before, after: after, target: target
+        ) == nil)
+        #expect(BlockLimitDetector.event(
+            for: .pull, before: before, after: after, target: nil
+        ) == nil)
+    }
+
+    @Test
+    func legacySavedLevelsGetSafeMetadataDefaults() throws {
+        struct OldSaved: Encodable {
+            let id: UUID
+            let name: String
+            let level: Level
+            let goalColumn: Int
+            let savedAt: Date
+        }
+
+        let old = OldSaved(
+            id: UUID(),
+            name: "Before Metadata",
+            level: LevelEditorDraft().level,
+            goalColumn: 2,
+            savedAt: Date()
+        )
+
+        let data = try JSONEncoder().encode(old)
+        let decoded = try JSONDecoder().decode(SavedCustomLevel.self, from: data)
+
+        #expect(decoded.isValid)
+        #expect(decoded.name == old.name)
+        #expect(decoded.author == "Anonymous")
+        #expect(decoded.difficulty == 3)
+        #expect(decoded.allowsRemix)
+        #expect(!decoded.isImported)
+    }
+
+    @Test
+    func savedMetadataSurvivesAppRestart() {
+        let suite = "PushNMove.Metadata.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let library = CustomLevelLibrary(defaults: defaults)
+        let entry = library.save(
+            named: "My Puzzle",
+            draft: LevelEditorDraft(),
+            author: "Creator",
+            difficulty: 5,
+            allowsRemix: false
+        )
+
+        #expect(entry != nil)
+        let reopened = CustomLevelLibrary(defaults: defaults)
+        #expect(reopened.savedLevels.count == 1)
+        #expect(reopened.savedLevels.first?.author == "Creator")
+        #expect(reopened.savedLevels.first?.difficulty == 5)
+        #expect(reopened.savedLevels.first?.allowsRemix == false)
+        #expect(reopened.savedLevels.first?.canEdit == true)
+    }
+
+    @Test
+    func qrMetadataRoundTripPreservesRemixPreference() throws {
+        let original = SavedCustomLevel(
+            id: UUID(),
+            name: "Created Puzzle",
+            level: LevelEditorDraft().level,
+            goalColumn: 2,
+            savedAt: Date(),
+            author: "Star Builder",
+            difficulty: 4,
+            allowsRemix: false
+        )
+
+        let code = try LevelShareCodec.encode(original)
+        #expect(code.hasPrefix(LevelShareCodec.extendedPrefix))
+
+        let decoded = try LevelShareCodec.decode(code)
+        #expect(decoded.name == original.name)
+        #expect(decoded.author == "Star Builder")
+        #expect(decoded.difficulty == 4)
+        #expect(!decoded.allowsRemix)
+        #expect(decoded.level == original.level)
+    }
+
+    @Test
+    func legacyQRRemainsReadableWithDefaultMetadata() throws {
+        let original = SavedCustomLevel(
+            id: UUID(),
+            name: "Old Puzzle",
+            level: LevelEditorDraft().level,
+            goalColumn: 2,
+            savedAt: Date()
+        )
+
+        let code = try LevelShareCodec.encode(original)
+        #expect(code.hasPrefix(LevelShareCodec.prefix))
+        let decoded = try LevelShareCodec.decode(code)
+        #expect(decoded.author == "Anonymous")
+        #expect(decoded.difficulty == 3)
+        #expect(decoded.allowsRemix)
+    }
+
+    @Test
+    func deepLinkAcceptsMetadataQR() throws {
+        let original = SavedCustomLevel(
+            id: UUID(),
+            name: "Shared Puzzle",
+            level: LevelEditorDraft().level,
+            goalColumn: 2,
+            savedAt: Date(),
+            author: "Builder",
+            difficulty: 5,
+            allowsRemix: false
+        )
+
+        let code = try LevelShareCodec.encode(original)
+        guard let link = LevelDeepLink.makeURL(for: code) else {
+            Issue.record("Could not create metadata QR link")
+            return
+        }
+
+        let decodedText = LevelDeepLink.code(from: link.absoluteString)
+        #expect(decodedText == code)
+        let received = try LevelShareCodec.decode(decodedText ?? "")
+        #expect(received.author == "Builder")
+        #expect(!received.allowsRemix)
+    }
+
+    @Test
+    func importedLevelRespectsCreatorsNoRemixPreference() {
+        let suite = "PushNMove.NoRemix.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let source = SavedCustomLevel(
+            id: UUID(),
+            name: "View Only",
+            level: LevelEditorDraft().level,
+            goalColumn: 2,
+            savedAt: Date(),
+            author: "Creator",
+            difficulty: 3,
+            allowsRemix: false
+        )
+
+        let library = CustomLevelLibrary(defaults: defaults)
+        let imported = library.importShared(source)
+
+        #expect(imported != nil)
+        #expect(imported?.id != source.id)
+        #expect(imported?.isImported == true)
+        #expect(imported?.canEdit == false)
+        #expect(imported?.allowsRemix == false)
+        #expect(imported?.makeGame().goal?.column == 2)
+    }
+
+    @Test
+    func importedRemixAllowedLevelCanBeEdited() {
+        let suite = "PushNMove.RemixAllowed.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let source = SavedCustomLevel(
+            id: UUID(),
+            name: "Remix Allowed",
+            level: LevelEditorDraft().level,
+            goalColumn: 2,
+            savedAt: Date(),
+            author: "Creator",
+            difficulty: 2,
+            allowsRemix: true
+        )
+
+        let library = CustomLevelLibrary(defaults: defaults)
+        let imported = library.importShared(source)
+        #expect(imported?.canEdit == true)
+        #expect(imported?.difficulty == 2)
+    }
+
+    @Test
+    func invalidDifficultyOrAuthorIsRejected() {
+        let suite = "PushNMove.BadMetadata.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let library = CustomLevelLibrary(defaults: defaults)
+        let draft = LevelEditorDraft()
+        #expect(library.save(
+            named: "Test", draft: draft, author: " ", difficulty: 3
+        ) == nil)
+        #expect(library.save(
+            named: "Test", draft: draft, author: "Creator", difficulty: 0
+        ) == nil)
+        #expect(library.save(
+            named: "Test", draft: draft, author: "Creator", difficulty: 6
+        ) == nil)
+        #expect(library.savedLevels.isEmpty)
+    }
+
 }
