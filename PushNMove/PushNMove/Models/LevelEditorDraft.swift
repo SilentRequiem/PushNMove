@@ -41,6 +41,11 @@ enum EditorBrush: String, CaseIterable, Identifiable {
 
 /// Editable working copy of a custom level.
 struct LevelEditorDraft: Equatable {
+    static let minWidth = 3
+    static let maxWidth = 16
+    static let minHeight = 2
+    static let maxHeight = 16
+
     private(set) var level: Level
     private(set) var goalColumn: Int
 
@@ -53,6 +58,47 @@ struct LevelEditorDraft: Equatable {
     init(level: Level, goalColumn: Int) {
         self.level = level
         self.goalColumn = goalColumn
+    }
+
+    /// Keep existing artwork aligned to the floor when resizing.
+    @discardableResult
+    mutating func resize(width newWidth: Int, height newHeight: Int) -> Bool {
+        guard (Self.minWidth...Self.maxWidth).contains(newWidth),
+              (Self.minHeight...Self.maxHeight).contains(newHeight) else {
+            return false
+        }
+
+        guard newWidth != level.width || newHeight != level.height else {
+            return false
+        }
+
+        let oldHeight = level.height
+        var resized = Level(width: newWidth, height: newHeight)
+        let copiedWidth = min(newWidth, level.width)
+        let copiedHeight = min(newHeight, oldHeight)
+
+        for fromBottom in 0..<copiedHeight {
+            let oldY = oldHeight - 1 - fromBottom
+            let newY = newHeight - 1 - fromBottom
+
+            for x in 0..<copiedWidth {
+                if let cell = level.cell(x: x, y: oldY) {
+                    resized.setCell(x: x, y: newY, cell: cell)
+                }
+            }
+        }
+
+        goalColumn = min(goalColumn, newWidth - 1)
+
+        if resized.cell(x: goalColumn, y: 0)?.isOccupied != true {
+            resized.setCell(
+                x: goalColumn, y: 0,
+                cell: .block(colorIndex: 4)
+            )
+        }
+
+        level = resized
+        return true
     }
 
     mutating func apply(_ brush: EditorBrush, x: Int, y: Int) {
@@ -164,8 +210,10 @@ struct LevelEditorDraft: Equatable {
 
     /// Basic structural checks, not a full puzzle solver.
     var canPlaytest: Bool {
-        guard level.width == 5,
-              level.height == 2,
+        guard (Self.minWidth...Self.maxWidth).contains(level.width),
+              (Self.minHeight...Self.maxHeight).contains(level.height),
+              level.cells.count == level.width * level.height,
+              (0..<level.width).contains(goalColumn),
               level.cell(x: goalColumn, y: 0)?.isOccupied == true else {
             return false
         }
@@ -179,7 +227,7 @@ struct LevelEditorDraft: Equatable {
         GameState(
             level: level,
             start: PlayerState(
-                column: 2,
+                column: level.width / 2,
                 depth: 2,
                 elevation: 0,
                 facing: .up
