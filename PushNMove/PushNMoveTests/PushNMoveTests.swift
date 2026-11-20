@@ -1655,7 +1655,9 @@ struct PushNMoveTests {
             draft.level.cell(x: $0, y: 1)
         }
 
-        #expect(draft.resize(width: 7, height: 4))
+        let resizeResult1 = draft.resize(width: 7, height: 4)
+
+        #expect(resizeResult1)
         #expect(draft.level.width == 7)
         #expect(draft.level.height == 4)
 
@@ -1673,7 +1675,9 @@ struct PushNMoveTests {
         var draft = LevelEditorDraft()
         draft.apply(.goal, x: 4, y: 0)
 
-        #expect(draft.resize(width: 3, height: 2))
+        let resizeResult2 = draft.resize(width: 3, height: 2)
+
+        #expect(resizeResult2)
         #expect(draft.goalColumn == 2)
         #expect(draft.canPlaytest)
     }
@@ -1683,17 +1687,23 @@ struct PushNMoveTests {
         var draft = LevelEditorDraft()
         let original = draft
 
-        #expect(!draft.resize(width: 17, height: 2))
-        #expect(!draft.resize(width: 2, height: 2))
-        #expect(!draft.resize(width: 5, height: 1))
-        #expect(!draft.resize(width: 5, height: 17))
+        let resizeResult3 = draft.resize(width: 17, height: 2)
+
+        #expect(!resizeResult3)
+        let resizeResult4 = draft.resize(width: 2, height: 2)
+        #expect(!resizeResult4)
+        let resizeResult5 = draft.resize(width: 5, height: 1)
+        #expect(!resizeResult5)
+        let resizeResult6 = draft.resize(width: 5, height: 17)
+        #expect(!resizeResult6)
         #expect(draft == original)
     }
 
     @Test
     func largeCustomGameUsesCenteredStartPosition() {
         var draft = LevelEditorDraft()
-        #expect(draft.resize(width: 15, height: 9))
+        let resizeResult7 = draft.resize(width: 15, height: 9)
+        #expect(resizeResult7)
         let game = draft.makeGame()
 
         #expect(game.level.width == 15)
@@ -1709,7 +1719,8 @@ struct PushNMoveTests {
         defer { defaults.removePersistentDomain(forName: name) }
 
         var draft = LevelEditorDraft()
-        #expect(draft.resize(width: 16, height: 16))
+        let resizeResult8 = draft.resize(width: 16, height: 16)
+        #expect(resizeResult8)
         draft.apply(.blue, x: 15, y: 15)
 
         let library = CustomLevelLibrary(defaults: defaults)
@@ -1751,7 +1762,8 @@ struct PushNMoveTests {
     @Test
     func qrCodeRoundTripPreservesMaximumGrid() throws {
         var draft = LevelEditorDraft()
-        #expect(draft.resize(width: 16, height: 16))
+        let resizeResult9 = draft.resize(width: 16, height: 16)
+        #expect(resizeResult9)
 
         for y in 0..<16 {
             for x in 0..<16 {
@@ -1895,7 +1907,8 @@ struct PushNMoveTests {
         let original = draft
 
         history.beginStroke(current: draft)
-        #expect(draft.resize(width: 9, height: 6))
+        let resizeResult10 = draft.resize(width: 9, height: 6)
+        #expect(resizeResult10)
         history.endStroke(current: draft)
 
         #expect(history.undoCount == 1)
