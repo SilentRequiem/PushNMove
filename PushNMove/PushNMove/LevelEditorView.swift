@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct LevelEditorView: View {
+    @AppStorage("PushNMove.haptics.enabled") private var hapticsEnabled = true
     @Binding var draft: LevelEditorDraft
     let library: CustomLevelLibrary
     let onPlaytest: (LevelEditorDraft) -> Void
@@ -12,11 +13,15 @@ struct LevelEditorView: View {
     @State private var changeHistory = EditorChangeHistory()
     @State private var strokeBrush: EditorBrush?
     @State private var lastStrokeCell: GridCellPosition?
+    @State private var editorStrokeStart = LevelEditorDraft()
     @State private var zoom: CGFloat = 1.0
 
     @State private var showingSaveAlert = false
     @State private var showingLoadSheet = false
     @State private var levelName = "My Level"
+    @State private var authorName = "Anonymous"
+    @State private var difficulty = 3
+    @State private var allowsRemix = true
     @State private var notice: String?
 
     private let cellGap: CGFloat = 3
@@ -131,6 +136,7 @@ struct LevelEditorView: View {
                             ForEach(EditorBrush.allCases) { brush in
                                 Button {
                                     selectedBrush = brush
+                                    HapticFeedback.selection(enabled: hapticsEnabled)
                                     if brush.colorIndex != nil {
                                         paintColor = brush
                                     }
@@ -179,6 +185,33 @@ struct LevelEditorView: View {
                                 .foregroundStyle(.blue)
                         }
 
+                        Divider()
+                            .padding(.top, 2)
+
+                        Text("Level Details")
+                            .font(.headline)
+
+                        HStack(spacing: 8) {
+                            Text("Author")
+                                .font(.caption)
+                            TextField("Creator name", text: $authorName)
+                                .textFieldStyle(.roundedBorder)
+                        }
+
+                        Picker("Difficulty", selection: $difficulty) {
+                            ForEach(1...5, id: \.self) { stars in
+                                Text("\(stars) / 5 stars").tag(stars)
+                            }
+                        }
+                        .pickerStyle(.menu)
+
+                        Toggle("Allow others to remix", isOn: $allowsRemix)
+                            .font(.caption)
+
+                        Text("Difficulty is set by the creator. Remixing is a preference, not copy protection.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+
                         if !draft.canPlaytest {
                             Text("Add at least one lower block before saving or playtesting.")
                                 .font(.caption)
@@ -220,10 +253,18 @@ struct LevelEditorView: View {
             TextField("Level name", text: $levelName)
 
             Button("Save") {
-                if library.save(named: levelName, draft: draft) != nil {
+                if library.save(
+                    named: levelName,
+                    draft: draft,
+                    author: authorName,
+                    difficulty: difficulty,
+                    allowsRemix: allowsRemix
+                ) != nil {
                     notice = "Saved to this device."
+                    HapticFeedback.success(enabled: hapticsEnabled)
                 } else {
-                    notice = "Enter a level name (60 characters or fewer)."
+                    notice = "Check the title (1–60 characters), author (1–40 characters), and level layout."
+                    HapticFeedback.warning(enabled: hapticsEnabled)
                 }
             }
 
@@ -238,7 +279,11 @@ struct LevelEditorView: View {
             ) { saved in
                 draft = saved.makeDraft()
                 levelName = saved.name
+                authorName = saved.author
+                difficulty = saved.difficulty
+                allowsRemix = saved.allowsRemix
                 notice = "Loaded \(saved.name)."
+                HapticFeedback.selection(enabled: hapticsEnabled)
                 changeHistory.clear()
                 zoom = 1.0
                 strokeBrush = nil
@@ -349,6 +394,7 @@ struct LevelEditorView: View {
     private func touch(at location: CGPoint) {
         if strokeBrush == nil {
             strokeBrush = selectedBrush
+            editorStrokeStart = draft
             changeHistory.beginStroke(current: draft)
         }
 
@@ -421,7 +467,12 @@ struct LevelEditorView: View {
     }
 
     private func finishStroke() {
+        let hadChange = draft != editorStrokeStart
         changeHistory.endStroke(current: draft)
+        if hadChange {
+            HapticFeedback.action(enabled: hapticsEnabled)
+        }
+        editorStrokeStart = draft
         strokeBrush = nil
         lastStrokeCell = nil
     }
@@ -432,12 +483,14 @@ struct LevelEditorView: View {
         changeHistory.endStroke(current: draft)
         if changed {
             notice = nil
+            HapticFeedback.selection(enabled: hapticsEnabled)
         }
     }
 
     private func undoEdit() {
         if let previous = changeHistory.undo(current: draft) {
             draft = previous
+            HapticFeedback.selection(enabled: hapticsEnabled)
         }
         notice = nil
     }
@@ -445,6 +498,7 @@ struct LevelEditorView: View {
     private func redoEdit() {
         if let next = changeHistory.redo(current: draft) {
             draft = next
+            HapticFeedback.selection(enabled: hapticsEnabled)
         }
         notice = nil
     }
