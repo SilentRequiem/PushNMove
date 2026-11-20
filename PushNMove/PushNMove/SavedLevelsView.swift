@@ -52,7 +52,7 @@ struct SavedLevelsView: View {
                                             .font(.subheadline)
                                             .foregroundStyle(
                                                 actionLabel == "Load" && !saved.canEdit
-                                                    ? .secondary : .blue
+                                                    ? Color.secondary : Color.blue
                                             )
                                     }
                                 }
