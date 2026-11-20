@@ -220,7 +220,7 @@ struct LevelEditorDraft: Equatable {
         }
 
         return (0..<level.width).contains {
-            level.cell(x: $0, y: 1)?.isOccupied == true
+            level.cell(x: $0, y: level.height - 1)?.isOccupied == true
         }
     }
 
@@ -236,7 +236,7 @@ struct LevelEditorDraft: Equatable {
             goal: LevelGoal(
                 column: goalColumn,
                 depth: 1,
-                elevation: 2
+                elevation: level.height
             )
         )
     }
