@@ -110,9 +110,17 @@ struct ContentView: View {
                 content.add(board)
 
                 let camera = PerspectiveCamera()
+                let horizontalSpan = Float(gameState.level.width)
+                    * (BoardRenderer.blockSize + BoardRenderer.blockGap)
+                let verticalSpan = Float(gameState.level.height)
+                    * (BoardRenderer.blockSize + BoardRenderer.blockGap)
+                let distance = max(
+                    1.05,
+                    max(horizontalSpan * 1.25, verticalSpan * 1.7)
+                )
                 camera.look(
                     at: [0, -0.05, 0.05],
-                    from: [0.22, 0.15, 1.05],
+                    from: [0.22, 0.15, distance],
                     relativeTo: nil
                 )
                 content.add(camera)
