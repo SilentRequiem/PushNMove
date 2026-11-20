@@ -21,6 +21,7 @@ struct ContentView: View {
     @State private var showingEditor = false
     @State private var editorDraft = LevelEditorDraft()
     @State private var showingSavedLevels = false
+    @State private var showingQRImport = false
     @State private var customLevelLibrary = CustomLevelLibrary()
     @State private var customLevelTitle = "Custom Level: Playtest"
     @State private var boardSceneRevision = 0
@@ -243,6 +244,12 @@ struct ContentView: View {
 
                     Menu {
                         Button {
+                            showingQRImport = true
+                        } label: {
+                            Label("Import QR Level", systemImage: "qrcode.viewfinder")
+                        }
+
+                        Button {
                             showingDebugHUD.toggle()
                         } label: {
                             Label(
@@ -462,6 +469,12 @@ struct ContentView: View {
                 actionLabel: "Play"
             ) { saved in
                 playSavedLevel(saved)
+            }
+        }
+        .sheet(isPresented: $showingQRImport) {
+            LevelImportView(library: customLevelLibrary) { saved in
+                playSavedLevel(saved)
+                showingQRImport = false
             }
         }
         .onChange(of: gameState.isComplete) { _, completed in
