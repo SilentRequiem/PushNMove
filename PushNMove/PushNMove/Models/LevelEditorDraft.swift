@@ -2,7 +2,7 @@ import Foundation
 
 enum EditorBrush: String, CaseIterable, Identifiable {
     case red, blue, green, yellow, gray
-    case erase, goal, bucket, eyedropper
+    case erase, goal, bucket, eyedropper, hand
 
     var id: String { rawValue }
 
@@ -17,6 +17,7 @@ enum EditorBrush: String, CaseIterable, Identifiable {
         case .goal: "Goal"
         case .bucket: "Fill"
         case .eyedropper: "Pick Color"
+        case .hand: "Pan"
         }
     }
 
@@ -27,14 +28,14 @@ enum EditorBrush: String, CaseIterable, Identifiable {
         case .green: 3
         case .yellow: 4
         case .gray: 0
-        case .erase, .goal, .bucket, .eyedropper: nil
+        case .erase, .goal, .bucket, .eyedropper, .hand: nil
         }
     }
 
     var supportsDragging: Bool {
         switch self {
         case .red, .blue, .green, .yellow, .gray, .erase: true
-        case .goal, .bucket, .eyedropper: false
+        case .goal, .bucket, .eyedropper, .hand: false
         }
     }
 }
@@ -125,7 +126,7 @@ struct LevelEditorDraft: Equatable {
             }
             level.setCell(x: x, y: y, cell: .empty)
 
-        case .bucket, .eyedropper:
+        case .bucket, .eyedropper, .hand:
             // The editor handles these using fill and sample methods.
             break
 
