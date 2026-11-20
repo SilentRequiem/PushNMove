@@ -133,7 +133,7 @@ struct LevelImportView: View {
                         .buttonStyle(.bordered)
                     }
 
-                    TextField("Paste a PNM1 sharing code", text: $inputCode)
+                    TextField("Paste a Push N' Move sharing code", text: $inputCode)
                         .textFieldStyle(.roundedBorder)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
