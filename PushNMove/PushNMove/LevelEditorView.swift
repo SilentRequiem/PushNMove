@@ -229,21 +229,25 @@ struct LevelEditorView: View {
             .toolbar {
                 ToolbarItemGroup(placement: .topBarLeading) {
                     Button("Close") {
+                        HapticFeedback.selection(enabled: menuFeedback)
                         dismiss()
                     }
 
                     Button("Load") {
+                        HapticFeedback.selection(enabled: menuFeedback)
                         showingLoadSheet = true
                     }
                 }
 
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button("Save") {
+                        HapticFeedback.selection(enabled: menuFeedback)
                         showingSaveAlert = true
                     }
                     .disabled(!draft.canPlaytest)
 
                     Button("Playtest") {
+                        HapticFeedback.selection(enabled: menuFeedback)
                         onPlaytest(draft)
                     }
                     .disabled(!draft.canPlaytest)
