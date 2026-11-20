@@ -63,7 +63,11 @@ struct LevelShareView: View {
                         Text(saved.name)
                             .font(.title3.bold())
 
-                        Text("\(saved.level.width) × \(saved.level.height)")
+                        Text("\(saved.level.width) × \(saved.level.height) · By \(saved.author)")
+                            .foregroundStyle(.secondary)
+
+                        Text("\(saved.difficultyStars) · \(saved.allowsRemix ? "Remixes allowed" : "Remixes discouraged")")
+                            .font(.caption)
                             .foregroundStyle(.secondary)
 
                         Image(uiImage: qr)
