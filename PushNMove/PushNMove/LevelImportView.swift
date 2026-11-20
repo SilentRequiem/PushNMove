@@ -189,6 +189,8 @@ struct LevelImportView: View {
 
     @MainActor
     private func scanPhoto(_ item: PhotosPickerItem) async {
+        defer { selectedPhoto = nil }
+
         guard let data = try? await item.loadTransferable(type: Data.self) else {
             status = "Unable to load the selected image."
             return
