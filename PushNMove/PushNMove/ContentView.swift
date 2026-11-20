@@ -21,6 +21,7 @@ struct ContentView: View {
     @State private var showingEditor = false
     @State private var editorDraft = LevelEditorDraft()
     @State private var showingSavedLevels = false
+    @State private var showingQRImport = false
     @State private var customLevelLibrary = CustomLevelLibrary()
     @State private var customLevelTitle = "Custom Level: Playtest"
     @State private var boardSceneRevision = 0
@@ -110,9 +111,17 @@ struct ContentView: View {
                 content.add(board)
 
                 let camera = PerspectiveCamera()
+                let horizontalSpan = Float(gameState.level.width)
+                    * (BoardRenderer.blockSize + BoardRenderer.blockGap)
+                let verticalSpan = Float(gameState.level.height)
+                    * (BoardRenderer.blockSize + BoardRenderer.blockGap)
+                let distance = max(
+                    1.05,
+                    max(horizontalSpan * 1.25, verticalSpan * 1.7)
+                )
                 camera.look(
                     at: [0, -0.05, 0.05],
-                    from: [0.22, 0.15, 1.05],
+                    from: [0.22, 0.15, distance],
                     relativeTo: nil
                 )
                 content.add(camera)
@@ -234,6 +243,12 @@ struct ContentView: View {
                         .foregroundStyle(.mint)
 
                     Menu {
+                        Button {
+                            showingQRImport = true
+                        } label: {
+                            Label("Import QR Level", systemImage: "qrcode.viewfinder")
+                        }
+
                         Button {
                             showingDebugHUD.toggle()
                         } label: {
@@ -454,6 +469,12 @@ struct ContentView: View {
                 actionLabel: "Play"
             ) { saved in
                 playSavedLevel(saved)
+            }
+        }
+        .sheet(isPresented: $showingQRImport) {
+            LevelImportView(library: customLevelLibrary) { saved in
+                playSavedLevel(saved)
+                showingQRImport = false
             }
         }
         .onChange(of: gameState.isComplete) { _, completed in

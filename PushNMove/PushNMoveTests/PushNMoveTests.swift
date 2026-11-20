@@ -1647,4 +1647,289 @@ struct PushNMoveTests {
         #expect(!EditorBrush.goal.supportsDragging)
     }
 
+
+    @Test
+    func resizeKeepsExistingBlocksAtBottom() {
+        var draft = LevelEditorDraft()
+        let originalBottom = (0..<5).map {
+            draft.level.cell(x: $0, y: 1)
+        }
+
+        #expect(draft.resize(width: 7, height: 4))
+        #expect(draft.level.width == 7)
+        #expect(draft.level.height == 4)
+
+        for x in 0..<5 {
+            #expect(draft.level.cell(x: x, y: 3) == originalBottom[x])
+        }
+
+        #expect(draft.goalColumn == 2)
+        #expect(draft.level.cell(x: 2, y: 0)?.isOccupied == true)
+        #expect(draft.canPlaytest)
+    }
+
+    @Test
+    func resizeClampsGoalAfterShrinkingWidth() {
+        var draft = LevelEditorDraft()
+        draft.apply(.goal, x: 4, y: 0)
+
+        #expect(draft.resize(width: 3, height: 2))
+        #expect(draft.goalColumn == 2)
+        #expect(draft.canPlaytest)
+    }
+
+    @Test
+    func editorRejectsSizesBeyondAllowedRange() {
+        var draft = LevelEditorDraft()
+        let original = draft
+
+        #expect(!draft.resize(width: 17, height: 2))
+        #expect(!draft.resize(width: 2, height: 2))
+        #expect(!draft.resize(width: 5, height: 1))
+        #expect(!draft.resize(width: 5, height: 17))
+        #expect(draft == original)
+    }
+
+    @Test
+    func largeCustomGameUsesCenteredStartPosition() {
+        var draft = LevelEditorDraft()
+        #expect(draft.resize(width: 15, height: 9))
+        let game = draft.makeGame()
+
+        #expect(game.level.width == 15)
+        #expect(game.level.height == 9)
+        #expect(game.player.column == 7)
+        #expect(game.goal?.elevation == 9)
+    }
+
+    @Test
+    func largeSavedLevelReopensWithCorrectSize() {
+        let name = "PushNMove.Resizable.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+
+        var draft = LevelEditorDraft()
+        #expect(draft.resize(width: 16, height: 16))
+        draft.apply(.blue, x: 15, y: 15)
+
+        let library = CustomLevelLibrary(defaults: defaults)
+        #expect(library.save(named: "Big Wall", draft: draft) != nil)
+
+        let reopened = CustomLevelLibrary(defaults: defaults)
+        #expect(reopened.savedLevels.count == 1)
+        #expect(reopened.savedLevels[0].level.width == 16)
+        #expect(reopened.savedLevels[0].level.height == 16)
+        #expect(reopened.savedLevels[0].level.cell(x: 15, y: 15)?.colorIndex == 2)
+    }
+
+    @Test
+    func qrCodeRoundTripPreservesSmallPuzzle() throws {
+        var draft = LevelEditorDraft()
+        draft.apply(.gray, x: 0, y: 1)
+        draft.apply(.erase, x: 4, y: 1)
+        draft.apply(.goal, x: 3, y: 0)
+
+        let saved = SavedCustomLevel(
+            id: UUID(),
+            name: "My First QR",
+            level: draft.level,
+            goalColumn: draft.goalColumn,
+            savedAt: Date()
+        )
+
+        let code = try LevelShareCodec.encode(saved)
+        #expect(code.hasPrefix(LevelShareCodec.prefix))
+
+        let decoded = try LevelShareCodec.decode(code)
+        #expect(decoded.name == saved.name)
+        #expect(decoded.level == saved.level)
+        #expect(decoded.goalColumn == saved.goalColumn)
+        #expect(decoded.id != saved.id)
+        #expect(decoded.isValid)
+    }
+
+    @Test
+    func qrCodeRoundTripPreservesMaximumGrid() throws {
+        var draft = LevelEditorDraft()
+        #expect(draft.resize(width: 16, height: 16))
+
+        for y in 0..<16 {
+            for x in 0..<16 {
+                let brushes: [EditorBrush] = [
+                    .gray, .red, .blue, .green, .yellow
+                ]
+                draft.apply(brushes[(x + y) % brushes.count], x: x, y: y)
+            }
+        }
+        draft.apply(.erase, x: 1, y: 0)
+
+        let saved = SavedCustomLevel(
+            id: UUID(),
+            name: "16 by 16",
+            level: draft.level,
+            goalColumn: draft.goalColumn,
+            savedAt: Date()
+        )
+
+        let code = try LevelShareCodec.encode(saved)
+        let decoded = try LevelShareCodec.decode(code)
+
+        #expect(decoded.level.width == 16)
+        #expect(decoded.level.height == 16)
+        #expect(decoded.level == saved.level)
+    }
+
+    @Test
+    func qrCodeRejectsOtherApplicationsAndBadText() {
+        #expect(throws: LevelShareError.invalidCode) {
+            _ = try LevelShareCodec.decode("https://example.com")
+        }
+        #expect(throws: LevelShareError.invalidCode) {
+            _ = try LevelShareCodec.decode("PNM1:not-valid-base64!")
+        }
+    }
+
+    @Test
+    func qrCodeRejectsAlteredChecksum() throws {
+        let saved = SavedCustomLevel(
+            id: UUID(),
+            name: "Checksum",
+            level: LevelEditorDraft().level,
+            goalColumn: 2,
+            savedAt: Date()
+        )
+
+        let code = try LevelShareCodec.encode(saved)
+        let encoded = String(code.dropFirst(LevelShareCodec.prefix.count))
+        var base64 = encoded.replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+
+        while base64.count % 4 != 0 { base64.append("=") }
+
+        var data = Array(Data(base64Encoded: base64)!)
+        data[6] ^= 1
+
+        let badEncoded = Data(data).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+
+        #expect(throws: LevelShareError.corruptedCode) {
+            _ = try LevelShareCodec.decode(LevelShareCodec.prefix + badEncoded)
+        }
+    }
+
+    @Test
+    func qrCodeRejectsUnsupportedVersion() throws {
+        let saved = SavedCustomLevel(
+            id: UUID(),
+            name: "Version",
+            level: LevelEditorDraft().level,
+            goalColumn: 2,
+            savedAt: Date()
+        )
+
+        let code = try LevelShareCodec.encode(saved)
+        var encoded = String(code.dropFirst(LevelShareCodec.prefix.count))
+        encoded.replaceSubrange(encoded.startIndex...encoded.startIndex, with: "C")
+
+        #expect(throws: LevelShareError.unsupportedVersion) {
+            _ = try LevelShareCodec.decode(LevelShareCodec.prefix + encoded)
+        }
+    }
+
+    @Test
+    func importedQRIsSavedAsIndependentLocalLevel() throws {
+        let name = "PushNMove.QRImport.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+
+        let original = SavedCustomLevel(
+            id: UUID(),
+            name: "Friend's Puzzle",
+            level: LevelEditorDraft().level,
+            goalColumn: 2,
+            savedAt: Date()
+        )
+
+        let decoded = try LevelShareCodec.decode(
+            LevelShareCodec.encode(original)
+        )
+
+        let library = CustomLevelLibrary(defaults: defaults)
+        let imported = library.importShared(decoded)
+        #expect(imported != nil)
+        #expect(imported?.id != original.id)
+        #expect(imported?.level == original.level)
+
+        let reloaded = CustomLevelLibrary(defaults: defaults)
+        #expect(reloaded.savedLevels.count == 1)
+        #expect(reloaded.savedLevels.first?.name == "Friend's Puzzle")
+    }
+
+    @Test
+    func qrExportRejectsPulledBlocks() {
+        var level = LevelEditorDraft().level
+        level.setCell(
+            x: 2, y: 1,
+            cell: .block(colorIndex: 2, pullDepth: 2)
+        )
+
+        let saved = SavedCustomLevel(
+            id: UUID(),
+            name: "Invalid",
+            level: level,
+            goalColumn: 2,
+            savedAt: Date()
+        )
+
+        #expect(throws: LevelShareError.invalidLevel) {
+            _ = try LevelShareCodec.encode(saved)
+        }
+    }
+
+    @Test
+    func resizingCanBeUndoneInOneStep() {
+        var draft = LevelEditorDraft()
+        var history = EditorChangeHistory()
+        let original = draft
+
+        history.beginStroke(current: draft)
+        #expect(draft.resize(width: 9, height: 6))
+        history.endStroke(current: draft)
+
+        #expect(history.undoCount == 1)
+
+        if let previous = history.undo(current: draft) {
+            draft = previous
+        }
+
+        #expect(draft == original)
+    }
+
+    @Test
+    func qrImportDoesNotOverwriteTrainingProgress() throws {
+        let name = "PushNMove.QRProgress.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+
+        let progress = LevelProgress(defaults: defaults)
+        progress.recordCompletion(levelID: 1, moves: 7)
+
+        let saved = SavedCustomLevel(
+            id: UUID(),
+            name: "Imported",
+            level: LevelEditorDraft().level,
+            goalColumn: 2,
+            savedAt: Date()
+        )
+        let decoded = try LevelShareCodec.decode(LevelShareCodec.encode(saved))
+        let library = CustomLevelLibrary(defaults: defaults)
+        library.importShared(decoded)
+
+        let reopened = LevelProgress(defaults: defaults)
+        #expect(reopened.isComplete(1))
+        #expect(reopened.bestMoves(for: 1) == 7)
+    }
+
 }

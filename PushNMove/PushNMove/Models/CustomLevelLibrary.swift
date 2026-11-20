@@ -9,10 +9,10 @@ struct SavedCustomLevel: Codable, Equatable, Identifiable {
     let savedAt: Date
 
     var isValid: Bool {
-        guard level.width == 5,
-              level.height == 2,
-              level.cells.count == 10,
-              (0..<5).contains(goalColumn) else {
+        guard (LevelEditorDraft.minWidth...LevelEditorDraft.maxWidth).contains(level.width),
+              (LevelEditorDraft.minHeight...LevelEditorDraft.maxHeight).contains(level.height),
+              level.cells.count == level.width * level.height,
+              (0..<level.width).contains(goalColumn) else {
             return false
         }
 
@@ -70,6 +70,29 @@ final class CustomLevelLibrary {
         savedLevels.insert(entry, at: 0)
         persist()
         return entry
+    }
+
+    /// Imports a decoded level as a new local copy with its own ID.
+    @discardableResult
+    func importShared(_ shared: SavedCustomLevel) -> SavedCustomLevel? {
+        guard shared.isValid,
+              !shared.name.isEmpty,
+              shared.name.count <= 60,
+              shared.name.utf8.count <= 90 else {
+            return nil
+        }
+
+        let imported = SavedCustomLevel(
+            id: UUID(),
+            name: shared.name,
+            level: shared.level,
+            goalColumn: shared.goalColumn,
+            savedAt: Date()
+        )
+
+        savedLevels.insert(imported, at: 0)
+        persist()
+        return imported
     }
 
     func remove(id: UUID) {

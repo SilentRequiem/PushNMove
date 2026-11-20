@@ -12,14 +12,21 @@ struct LevelEditorView: View {
     @State private var changeHistory = EditorChangeHistory()
     @State private var strokeBrush: EditorBrush?
     @State private var lastStrokeCell: GridCellPosition?
+    @State private var zoom: CGFloat = 1.0
 
     @State private var showingSaveAlert = false
     @State private var showingLoadSheet = false
     @State private var levelName = "My Level"
     @State private var notice: String?
 
-    private let cellSize: CGFloat = 46
-    private let cellGap: CGFloat = 4
+    private let cellGap: CGFloat = 3
+
+    private var cellSize: CGFloat {
+        let fitWidth = 320.0 / CGFloat(draft.level.width)
+        let fitHeight = 270.0 / CGFloat(draft.level.height)
+        let base = max(17, min(46, min(fitWidth, fitHeight)))
+        return base * zoom
+    }
 
     var body: some View {
         NavigationStack {
@@ -48,9 +55,53 @@ struct LevelEditorView: View {
                         }
                         .font(.caption)
 
-                        editorCanvas
+                        HStack(spacing: 12) {
+                            Stepper(
+                                "Width: \(draft.level.width)",
+                                onIncrement: {
+                                    resize(width: draft.level.width + 1, height: draft.level.height)
+                                },
+                                onDecrement: {
+                                    resize(width: draft.level.width - 1, height: draft.level.height)
+                                }
+                            )
 
-                        Text("Start: column 3, on the floor")
+                            Stepper(
+                                "Height: \(draft.level.height)",
+                                onIncrement: {
+                                    resize(width: draft.level.width, height: draft.level.height + 1)
+                                },
+                                onDecrement: {
+                                    resize(width: draft.level.width, height: draft.level.height - 1)
+                                }
+                            )
+                        }
+                        .font(.caption)
+
+                        HStack(spacing: 8) {
+                            Text("Zoom")
+                                .font(.caption)
+
+                            Slider(value: $zoom, in: 0.75...1.8, step: 0.05)
+                                .accessibilityLabel("Canvas zoom")
+
+                            Button("Fit") {
+                                zoom = 1.0
+                            }
+                            .font(.caption)
+                        }
+
+                        ScrollView([.horizontal, .vertical]) {
+                            editorCanvas
+                        }
+                        .scrollDisabled(selectedBrush != .hand)
+                        .frame(width: 340, height: 285)
+                        .background(
+                            Color.gray.opacity(0.08),
+                            in: RoundedRectangle(cornerRadius: 10)
+                        )
+
+                        Text("Start: column \(draft.level.width / 2 + 1), on the floor")
                             .font(.caption)
                             .foregroundStyle(.secondary)
 
@@ -64,7 +115,7 @@ struct LevelEditorView: View {
                                 .foregroundStyle(.green)
                         }
                     }
-                    .frame(width: 272)
+                    .frame(width: 355)
 
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Brush")
@@ -118,7 +169,7 @@ struct LevelEditorView: View {
                             }
                         }
 
-                        Text("Drag to paint. Choose a color, then Fill to recolor a connected area. Pick Color samples a block.")
+                        Text("Drag to paint. Use Pan to scroll a zoomed canvas. Fill and Pick Color work as before.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
 
@@ -189,6 +240,7 @@ struct LevelEditorView: View {
                 levelName = saved.name
                 notice = "Loaded \(saved.name)."
                 changeHistory.clear()
+                zoom = 1.0
                 strokeBrush = nil
                 lastStrokeCell = nil
                 showingLoadSheet = false
@@ -196,31 +248,43 @@ struct LevelEditorView: View {
         }
     }
 
+    @ViewBuilder
     private var editorCanvas: some View {
+        if selectedBrush == .hand {
+            gridContent
+                .accessibilityLabel("Scrollable puzzle wall")
+        } else {
+            gridContent
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { gesture in
+                            touch(at: gesture.location)
+                        }
+                        .onEnded { _ in
+                            finishStroke()
+                        }
+                )
+                .accessibilityLabel("Editable puzzle wall")
+        }
+    }
+
+    private var gridContent: some View {
         VStack(spacing: cellGap) {
-            ForEach(0..<2, id: \.self) { y in
+            ForEach(0..<draft.level.height, id: \.self) { y in
                 HStack(spacing: cellGap) {
-                    ForEach(0..<5, id: \.self) { x in
+                    ForEach(0..<draft.level.width, id: \.self) { x in
                         cellView(x: x, y: y)
                     }
                 }
             }
         }
         .frame(
-            width: 5 * cellSize + 4 * cellGap,
-            height: 2 * cellSize + cellGap
+            width: CGFloat(draft.level.width) * cellSize
+                + CGFloat(draft.level.width - 1) * cellGap,
+            height: CGFloat(draft.level.height) * cellSize
+                + CGFloat(draft.level.height - 1) * cellGap
         )
         .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { gesture in
-                    touch(at: gesture.location)
-                }
-                .onEnded { _ in
-                    finishStroke()
-                }
-        )
-        .accessibilityLabel("Editable puzzle wall")
     }
 
     private func cellView(x: Int, y: Int) -> some View {
@@ -260,8 +324,10 @@ struct LevelEditorView: View {
 
     private func cell(at point: CGPoint) -> GridCellPosition? {
         let stride = cellSize + cellGap
-        let width = 5 * cellSize + 4 * cellGap
-        let height = 2 * cellSize + cellGap
+        let width = CGFloat(draft.level.width) * cellSize
+            + CGFloat(draft.level.width - 1) * cellGap
+        let height = CGFloat(draft.level.height) * cellSize
+            + CGFloat(draft.level.height - 1) * cellGap
 
         guard point.x >= 0, point.y >= 0,
               point.x < width, point.y < height else {
@@ -271,7 +337,7 @@ struct LevelEditorView: View {
         let x = Int(point.x / stride)
         let y = Int(point.y / stride)
 
-        guard x < 5, y < 2,
+        guard x < draft.level.width, y < draft.level.height,
               point.x - CGFloat(x) * stride <= cellSize,
               point.y - CGFloat(y) * stride <= cellSize else {
             return nil
@@ -360,6 +426,15 @@ struct LevelEditorView: View {
         lastStrokeCell = nil
     }
 
+    private func resize(width: Int, height: Int) {
+        changeHistory.beginStroke(current: draft)
+        let changed = draft.resize(width: width, height: height)
+        changeHistory.endStroke(current: draft)
+        if changed {
+            notice = nil
+        }
+    }
+
     private func undoEdit() {
         if let previous = changeHistory.undo(current: draft) {
             draft = previous
@@ -399,6 +474,7 @@ struct LevelEditorView: View {
         case .goal: return .mint
         case .bucket: return color(for: paintColor)
         case .eyedropper: return .purple
+        case .hand: return .gray
         }
     }
 }
