@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct SavedLevelsView: View {
+    @AppStorage(HapticOptionKey.menus) private var menuFeedback = false
+
     let library: CustomLevelLibrary
     let actionLabel: String
     let onSelect: (SavedCustomLevel) -> Void
@@ -22,6 +24,7 @@ struct SavedLevelsView: View {
                         ForEach(library.savedLevels) { saved in
                             HStack(spacing: 12) {
                                 Button {
+                                    HapticFeedback.selection(enabled: menuFeedback)
                                     onSelect(saved)
                                 } label: {
                                     HStack(spacing: 12) {
@@ -60,6 +63,7 @@ struct SavedLevelsView: View {
                                 .disabled(actionLabel == "Load" && !saved.canEdit)
 
                                 Button {
+                                    HapticFeedback.selection(enabled: menuFeedback)
                                     sharingLevel = saved
                                 } label: {
                                     Image(systemName: "qrcode")
@@ -79,6 +83,7 @@ struct SavedLevelsView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Close") {
+                        HapticFeedback.selection(enabled: menuFeedback)
                         dismiss()
                     }
                 }
