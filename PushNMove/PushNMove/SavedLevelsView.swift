@@ -6,6 +6,7 @@ struct SavedLevelsView: View {
     let onSelect: (SavedCustomLevel) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @State private var sharingLevel: SavedCustomLevel?
 
     var body: some View {
         NavigationStack {
@@ -19,27 +20,41 @@ struct SavedLevelsView: View {
                 } else {
                     List {
                         ForEach(library.savedLevels) { saved in
-                            Button {
-                                onSelect(saved)
-                            } label: {
-                                HStack(spacing: 12) {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(saved.name)
-                                            .font(.headline)
+                            HStack(spacing: 12) {
+                                Button {
+                                    onSelect(saved)
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(saved.name)
+                                                .font(.headline)
 
-                                        Text("\(saved.level.width) × \(saved.level.height) wall · Goal at column \(saved.goalColumn + 1)")
+                                            Text(
+                                                "\(saved.level.width) × \(saved.level.height) wall · Goal at column \(saved.goalColumn + 1)"
+                                            )
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
+                                        }
+
+                                        Spacer()
+
+                                        Text(actionLabel)
+                                            .font(.subheadline)
+                                            .foregroundStyle(.blue)
                                     }
-
-                                    Spacer()
-
-                                    Text(actionLabel)
-                                        .font(.subheadline)
-                                        .foregroundStyle(.blue)
                                 }
-                                .padding(.vertical, 5)
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    sharingLevel = saved
+                                } label: {
+                                    Image(systemName: "qrcode")
+                                        .font(.title3)
+                                }
+                                .buttonStyle(.bordered)
+                                .accessibilityLabel("Share \(saved.name) as QR")
                             }
+                            .padding(.vertical, 5)
                         }
                         .onDelete(perform: delete)
                     }
@@ -54,6 +69,9 @@ struct SavedLevelsView: View {
                     }
                 }
             }
+        }
+        .sheet(item: $sharingLevel) { saved in
+            LevelShareView(saved: saved)
         }
     }
 
