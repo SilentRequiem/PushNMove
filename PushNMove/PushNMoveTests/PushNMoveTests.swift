@@ -1551,7 +1551,7 @@ struct PushNMoveTests {
         var history = EditorChangeHistory()
 
         history.beginStroke(current: draft)
-        draft.apply(.red, x: 0, y: 0)
+        draft.apply(.green, x: 0, y: 0)
         history.endStroke(current: draft)
 
         if let previous = history.undo(current: draft) {
@@ -1561,7 +1561,7 @@ struct PushNMoveTests {
         #expect(history.canRedo)
 
         history.beginStroke(current: draft)
-        draft.apply(.green, x: 0, y: 0)
+        draft.apply(.blue, x: 0, y: 0)
         history.endStroke(current: draft)
 
         #expect(!history.canRedo)
@@ -1728,9 +1728,9 @@ struct PushNMoveTests {
 
         let reopened = CustomLevelLibrary(defaults: defaults)
         #expect(reopened.savedLevels.count == 1)
-        #expect(reopened.savedLevels[0].level.width == 16)
-        #expect(reopened.savedLevels[0].level.height == 16)
-        #expect(reopened.savedLevels[0].level.cell(x: 15, y: 15)?.colorIndex == 2)
+        #expect(reopened.savedLevels.first?.level.width == 16)
+        #expect(reopened.savedLevels.first?.level.height == 16)
+        #expect(reopened.savedLevels.first?.level.cell(x: 15, y: 15)?.colorIndex == 2)
     }
 
     @Test
