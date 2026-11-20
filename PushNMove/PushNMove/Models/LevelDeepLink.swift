@@ -24,7 +24,7 @@ enum LevelDeepLink {
     static func code(from text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        if trimmed.hasPrefix(LevelShareCodec.prefix) {
+        if LevelShareCodec.acceptsPrefix(trimmed) {
             return trimmed
         }
 
@@ -40,7 +40,7 @@ enum LevelDeepLink {
               items.count == 1,
               items[0].name == "code",
               let code = items[0].value,
-              code.hasPrefix(LevelShareCodec.prefix) else {
+              LevelShareCodec.acceptsPrefix(code) else {
             return nil
         }
 
