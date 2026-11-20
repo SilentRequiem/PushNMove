@@ -30,9 +30,22 @@
 		E964762330965AED00D1E837 /* PushNMoveUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PushNMoveUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		E916531E30B0C6A40050DDBA /* Exceptions for "PushNMove" folder in "PushNMove" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = E964760B30965AEB00D1E837 /* PushNMove */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		E964760E30965AEB00D1E837 /* PushNMove */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				E916531E30B0C6A40050DDBA /* Exceptions for "PushNMove" folder in "PushNMove" target */,
+			);
 			path = PushNMove;
 			sourceTree = "<group>";
 		};
@@ -374,6 +387,7 @@
 				DEVELOPMENT_TEAM = 3BYS669SWN;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = PushNMove/Info.plist;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Scan Push N' Move QR codes to import shared levels.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -406,6 +420,7 @@
 				DEVELOPMENT_TEAM = 3BYS669SWN;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = PushNMove/Info.plist;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Scan Push N' Move QR codes to import shared levels.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
