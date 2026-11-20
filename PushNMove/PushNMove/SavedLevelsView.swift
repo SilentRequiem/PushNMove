@@ -27,7 +27,7 @@ struct SavedLevelsView: View {
                                         Text(saved.name)
                                             .font(.headline)
 
-                                        Text("5 × 2 wall · Goal at column \(saved.goalColumn + 1)")
+                                        Text("\(saved.level.width) × \(saved.level.height) wall · Goal at column \(saved.goalColumn + 1)")
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                     }
