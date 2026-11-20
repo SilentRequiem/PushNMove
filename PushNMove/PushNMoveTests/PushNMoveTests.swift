@@ -1987,7 +1987,8 @@ struct PushNMoveTests {
         let importedCode = LevelDeepLink.code(from: legacyCode)
 
         #expect(importedCode == legacyCode)
-        #expect(try LevelShareCodec.decode(legacyCode).name == "Old QR")
+        let decoded = try LevelShareCodec.decode(legacyCode)
+        #expect(decoded.name == "Old QR")
     }
 
     @Test
