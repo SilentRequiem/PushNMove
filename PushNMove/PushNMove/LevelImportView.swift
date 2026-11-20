@@ -1,3 +1,4 @@
+import AVFoundation
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -90,10 +91,9 @@ struct LevelImportView: View {
                         .multilineTextAlignment(.center)
 
                     HStack(spacing: 12) {
-                        if DataScannerViewController.isSupported,
-                           DataScannerViewController.isAvailable {
+                        if DataScannerViewController.isSupported {
                             Button("Scan Camera") {
-                                showingCamera = true
+                                requestCameraAccess()
                             }
                             .buttonStyle(.borderedProminent)
                         }
@@ -160,6 +160,29 @@ struct LevelImportView: View {
 
             Task {
                 await scanPhoto(item)
+            }
+        }
+    }
+
+    private func requestCameraAccess() {
+        Task { @MainActor in
+            let permitted: Bool
+
+            switch AVCaptureDevice.authorizationStatus(for: .video) {
+            case .authorized:
+                permitted = true
+            case .notDetermined:
+                permitted = await AVCaptureDevice.requestAccess(for: .video)
+            case .denied, .restricted:
+                permitted = false
+            @unknown default:
+                permitted = false
+            }
+
+            if permitted && DataScannerViewController.isAvailable {
+                showingCamera = true
+            } else {
+                status = "Camera scanning is unavailable. Try a QR image or pasted code."
             }
         }
     }
