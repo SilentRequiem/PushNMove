@@ -84,6 +84,7 @@ Imported levels are added as independent local copies. Existing levels are not o
 - **Checkpoint 23:** Invisible split-screen touch controls: left drag to move, right tap to jump, right hold to grab
 - Playable 3D character; walk, jump, grab, push, pull, land, and fall animations
 - Smooth block movement, a modeled goal flag, vibrant environments, lighting, audio, and haptics
+- **Perspective / Camera View button:** Switch from the default frontal view to a depth-revealing angled perspective, then return to default. Preserve character position and the same movement rules, keep the wall visible, and offer a clear reset-view action.
 - Animated virtual joystick and buttons; alternate tap-to-move controls; selectable options
 - Remaining Pushmo-inspired mechanics: switches, reset pads, paired/inverted manholes, diagonal jumping, clearer collision/footing behavior, and rewind
 - Improved Studio: block-group previews, more colors and tools, accessories, creator/difficulty/remix permissions, level-revision tracking, and clear-before-sharing
