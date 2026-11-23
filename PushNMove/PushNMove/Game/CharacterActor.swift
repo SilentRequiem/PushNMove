@@ -11,9 +11,16 @@ enum CharacterActor {
     private static let fallbackName = "FallbackHeroVisual"
     private static let statePrefix = "CharacterPose_"
     private static let variantClips = [
-        "Idle", "Walk", "Jump", "PickUp", "Walk_Carry",
-        "StandUp", "Victory"
+        "Idle", "Walk", "Jump", "PickUp", "Shoot_OneHanded",
+        "Walk_Carry", "StandUp", "Victory"
     ]
+
+    /// A single reference transform is reused by every animation variant.
+    /// Per-clip visual bounds are not stable for skeletal animation.
+    private struct VisualCalibration {
+        let scale: Float
+        let offset: SIMD3<Float>
+    }
 
     static func make(for player: PlayerState, in level: Level) -> Entity {
         let root = Entity()
@@ -25,12 +32,13 @@ enum CharacterActor {
         if Bundle.main.url(forResource: assetName, withExtension: "usdz") != nil,
            let imported = try? Entity.load(named: assetName, in: .main) {
             imported.name = importedName
-            resizeAndGround(imported)
+            let calibration = makeCalibration(from: imported)
+            applyCalibration(calibration, to: imported)
             root.addChild(imported)
         } else {
             // Blender currently exports one clip per USDZ. Export the selected
             // Quaternius actions separately and show the active variant.
-            var loadedAny = false
+            var variants: [Entity] = []
             for clip in variantClips {
                 let filename = assetName + "_" + clip
                 guard Bundle.main.url(
@@ -41,13 +49,19 @@ enum CharacterActor {
                 }
 
                 variant.name = variantPrefix + clip
-                resizeAndGround(variant)
                 variant.isEnabled = false
-                root.addChild(variant)
-                loadedAny = true
+                variants.append(variant)
             }
 
-            if !loadedAny {
+            if let reference = variants.first(where: {
+                $0.name == variantPrefix + "Idle"
+            }) ?? variants.first {
+                let calibration = makeCalibration(from: reference)
+                for variant in variants {
+                    applyCalibration(calibration, to: variant)
+                    root.addChild(variant)
+                }
+            } else {
                 root.addChild(makeFallback())
             }
         }
@@ -97,19 +111,40 @@ enum CharacterActor {
         return simd_quatf(angle: angle, axis: [0, 1, 0])
     }
 
-    private static func resizeAndGround(_ imported: Entity) {
-        let bounds = imported.visualBounds(recursive: true, relativeTo: imported)
-        let height = max(bounds.extents.y, 0.0001)
-        let scale = Float(BoardRenderer.blockSize * 0.85) / height
-        imported.scale = SIMD3<Float>(repeating: scale)
+    private static func makeCalibration(
+        from reference: Entity
+    ) -> VisualCalibration {
+        let bounds = reference.visualBounds(
+            recursive: true,
+            relativeTo: reference
+        )
+        let scale = CharacterSizing.scale(
+            referenceHeight: bounds.extents.y,
+            blockSize: BoardRenderer.blockSize
+        )
 
-        // PlayerMarker is based on the previous orange sphere's center.
-        // Align the mesh's lowest point to the same floor contact surface.
-        imported.position = [
-            -bounds.center.x * scale,
-            -(bounds.min.y * scale) - BoardRenderer.blockSize * 0.34,
-            -bounds.center.z * scale
-        ]
+        // The logical position is the center of the old sphere marker.
+        // Anchor the model's feet at the same floor contact point.
+        // Use this SAME reference offset for all separate USDZ clips.
+        let centerX = bounds.center.x.isFinite ? bounds.center.x : 0
+        let centerZ = bounds.center.z.isFinite ? bounds.center.z : 0
+        let floorY = bounds.min.y.isFinite ? bounds.min.y : 0
+        return VisualCalibration(
+            scale: scale,
+            offset: [
+                -centerX * scale,
+                -floorY * scale - BoardRenderer.blockSize * 0.34,
+                -centerZ * scale
+            ]
+        )
+    }
+
+    private static func applyCalibration(
+        _ calibration: VisualCalibration,
+        to imported: Entity
+    ) {
+        imported.scale = SIMD3<Float>(repeating: calibration.scale)
+        imported.position = calibration.offset
     }
 
     private static func applyPose(_ pose: CharacterPose, to root: Entity) {
@@ -143,7 +178,7 @@ enum CharacterActor {
         case .idle: return "Idle"
         case .walk: return "Walk"
         case .jump, .fall: return "Jump"
-        case .grab: return "PickUp"
+        case .grab: return "Shoot_OneHanded"
         case .push, .pull: return "Walk_Carry"
         case .land: return "StandUp"
         case .celebrate: return "Victory"
@@ -155,9 +190,13 @@ enum CharacterActor {
         in root: Entity
     ) {
         let wanted = variantPrefix + variantClip(for: pose)
-        let fallback = variantPrefix + "Idle"
+        let pickUp = pose == .grab
+            ? root.findEntity(named: variantPrefix + "PickUp")
+            : nil
+        let fallback = root.findEntity(named: variantPrefix + "Idle")
         guard let selected = root.findEntity(named: wanted)
-            ?? root.findEntity(named: fallback) else {
+            ?? pickUp
+            ?? fallback else {
             return
         }
 
