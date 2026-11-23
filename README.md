@@ -4,7 +4,7 @@
 
 This started as a **CSC 395: Advanced Swift App Development** project at Hampton University. The goal is to turn a tested gameplay prototype into a complete, accessible mobile puzzle game with its own character, visuals, levels, editor, and controls.
 
-The original Nintendo 3DS game *Pushmo* is a **gameplay research reference**, not a source of code or assets shipped in this app. Push N Move is an independent project, not an official Nintendo or Intelligent Systems product.
+Push N Move is an independently developed puzzle game with its own implementation and a combination of original and openly licensed visual assets.
 
 ## Current features
 
@@ -88,9 +88,9 @@ Imported levels are added as independent local copies. Existing levels are not o
 - **Checkpoint 24 (in progress):** Quaternius `Casual2_Male` USDZ character, action-based animation state and local fallback; see [Character Assets](Docs/Character-Assets.md)
 - Smooth block movement, a modeled goal flag, vibrant environments, lighting, audio, and haptics
 - **Perspective / Camera View button:** Switch from the default frontal view to a depth-revealing angled perspective, then return to default. Preserve character position and the same movement rules, keep the wall visible, and offer a clear reset-view action.
-- **360-degree character movement:** Let the character turn and move freely around the play area with continuous directional input, while retaining reliable block interaction, ledge collision, jump targeting, and support checks. Treat analog movement and facing separately from the current four-direction grid rules, and verify how diagonal/free movement should work against the original game reference before changing gameplay.
+- **360-degree character movement:** Let the character turn and move freely around the play area with continuous directional input, while retaining reliable block interaction, ledge collision, jump targeting, and support checks. Treat analog movement and facing separately from the current four-direction grid rules, and verify diagonal/free movement through dedicated gameplay tests before changing the current rules.
 - Animated virtual joystick and buttons; alternate tap-to-move controls; selectable options
-- Remaining Pushmo-inspired mechanics: switches, reset pads, paired/inverted manholes, diagonal jumping, clearer collision/footing behavior, and rewind
+- Future puzzle mechanics: switches, reset pads, transport portals, diagonal jumping, improved collision/footing behavior, and rewind
 - Improved Studio: block-group previews, more colors and tools, accessories, creator/difficulty/remix permissions, level-revision tracking, and clear-before-sharing
 - Larger campaign with tutorials, progression, accessibility options, and more puzzles
 
@@ -102,6 +102,4 @@ The user verified **137/137 Swift Testing tests and invisible two-finger control
 
 ## Credits and scope
 
-Developed for learning and as an original game project. The mechanics of *Pushmo / Pullblox* are studied through publicly documented rules and separately held, user-owned research notes. **No Nintendo ROM, console keys, saves, extracted copyrighted assets, or generated decompilation source are included in this application.**
-
-The `pRecomp` research workspace is separate from this repository. Push N Move's assets and implementation should remain independently developed.
+Developed as an original game project for learning and continued development. The character assets selected for Checkpoint 24 come from Quaternius's CC0-licensed Ultimate Animated Character Pack. The project credits creators of openly licensed assets in its documentation.
