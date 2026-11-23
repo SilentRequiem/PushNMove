@@ -2404,4 +2404,93 @@ struct PushNMoveTests {
             try LevelFileCodec.read(from: url)
         }
     }
+
+    // MARK: - Checkpoint 23: invisible split-screen touch interpretation
+
+    @Test
+    func touchRegionsStaySplitAtTheScreenMidpoint() {
+        #expect(InvisibleTouchRules.region(for: 0, width: 400) == .movement)
+        #expect(InvisibleTouchRules.region(for: 199, width: 400) == .movement)
+        #expect(InvisibleTouchRules.region(for: 200, width: 400) == .action)
+        #expect(InvisibleTouchRules.region(for: 399, width: 400) == .action)
+    }
+
+    @Test
+    func touchMovementRequiresDeadZone() {
+        #expect(InvisibleTouchRules.direction(
+            for: CGSize(width: 0, height: 0)
+        ) == nil)
+        #expect(InvisibleTouchRules.direction(
+            for: CGSize(width: 17, height: -17)
+        ) == nil)
+        #expect(InvisibleTouchRules.direction(
+            for: CGSize(width: 0, height: -18)
+        ) == .up)
+    }
+
+    @Test
+    func touchVerticalDragsMapToTowardAndAway() {
+        #expect(InvisibleTouchRules.direction(
+            for: CGSize(width: 5, height: -55)
+        ) == .up)
+        #expect(InvisibleTouchRules.direction(
+            for: CGSize(width: -4, height: 50)
+        ) == .down)
+    }
+
+    @Test
+    func touchHorizontalDragsMapToLeftAndRight() {
+        #expect(InvisibleTouchRules.direction(
+            for: CGSize(width: -80, height: 2)
+        ) == .left)
+        #expect(InvisibleTouchRules.direction(
+            for: CGSize(width: 76, height: -8)
+        ) == .right)
+    }
+
+    @Test
+    func touchDiagonalDragsChooseDominantAxis() {
+        #expect(InvisibleTouchRules.direction(
+            for: CGSize(width: -45, height: -22)
+        ) == .left)
+        #expect(InvisibleTouchRules.direction(
+            for: CGSize(width: 20, height: 42)
+        ) == .down)
+        #expect(InvisibleTouchRules.direction(
+            for: CGSize(width: 35, height: -35)
+        ) == .up)
+    }
+
+    @Test
+    func touchQuickRightTapQualifiesAsJump() {
+        #expect(InvisibleTouchRules.isTap(duration: 0.1, travel: 0))
+        #expect(InvisibleTouchRules.isTap(duration: 0.2, travel: 28))
+        #expect(!InvisibleTouchRules.isTap(duration: 0.1, travel: 29))
+    }
+
+    @Test
+    func touchLongRightPressIsNotMistakenForTap() {
+        let threshold = InvisibleTouchRules.holdDuration
+        #expect(!InvisibleTouchRules.isHold(duration: threshold - 0.01))
+        #expect(InvisibleTouchRules.isHold(duration: threshold))
+        #expect(!InvisibleTouchRules.isTap(duration: threshold, travel: 0))
+    }
+
+    @Test
+    func touchRepeatingMovementRespectsCadence() {
+        let repeatAt = InvisibleTouchRules.moveRepeatInterval
+        #expect(!InvisibleTouchRules.shouldRepeat(
+            last: 10, now: 10 + repeatAt - 0.01
+        ))
+        #expect(InvisibleTouchRules.shouldRepeat(
+            last: 10, now: 10 + repeatAt + 0.01
+        ))
+    }
+
+    @Test
+    func controlModesKeepClassicButtonsAsFallback() {
+        #expect(GameControlMode.allCases.count == 2)
+        #expect(GameControlMode.invisible.rawValue == "invisible")
+        #expect(GameControlMode.buttons.rawValue == "buttons")
+    }
 }
