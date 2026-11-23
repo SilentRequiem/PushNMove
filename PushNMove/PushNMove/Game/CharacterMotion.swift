@@ -1,5 +1,26 @@
 import Foundation
 
+/// Normalize every Quaternius animation against the Idle character.
+/// USDZ skeletal bounds can under-report the visible mesh's full height.
+enum CharacterSizing {
+    // Tuned against the 0.10 meter wall blocks on-device. The measured
+    // static bounds under-report animated mesh extent, so use 0.40 here.
+    static let targetHeightInBlocks: Float = 0.40
+    static let referenceSourceHeight: Float = 3.20
+
+    static func scale(referenceHeight: Float, blockSize: Float) -> Float {
+        let validHeight: Float
+        if referenceHeight.isFinite &&
+            referenceHeight > 0.01 &&
+            referenceHeight < 50 {
+            validHeight = referenceHeight
+        } else {
+            validHeight = referenceSourceHeight
+        }
+        return blockSize * targetHeightInBlocks / validHeight
+    }
+}
+
 /// What the character should look like after a game action.
 /// This is presentation state; GameState remains the source of truth.
 enum CharacterPose: String, Equatable {
@@ -34,7 +55,9 @@ enum CharacterPose: String, Equatable {
         case .jump:
             return ["jump"]
         case .grab:
-            return ["pickup", "pick", "idle"]
+            // Source glTF animation #11 (one-based) is Shoot_OneHanded.
+            // It is preferred over PickUp for the grabbing gesture.
+            return ["shootonehanded", "pickup", "pick", "idle"]
         case .push, .pull:
             return [
                 "walkwhilecarrying", "walkcarrying", "walkcarry",
