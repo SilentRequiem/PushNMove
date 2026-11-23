@@ -15,6 +15,7 @@ enum PlayerAction {
     case push
     case jump
     case grab
+    case releaseGrab
     case undo
     case reset
 }

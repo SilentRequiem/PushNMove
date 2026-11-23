@@ -51,12 +51,14 @@ struct LevelShareView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showingShare = false
     @State private var copied = false
+    @State private var copiedLink = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 if let code = try? LevelShareCodec.encode(saved),
-                   let qr = LevelQRImage.make(text: code) {
+                   let link = LevelDeepLink.makeURL(for: code),
+                   let qr = LevelQRImage.make(text: link.absoluteString) {
                     VStack(spacing: 12) {
                         Text(saved.name)
                             .font(.title3.bold())
@@ -79,6 +81,12 @@ struct LevelShareView: View {
                             }
                             .buttonStyle(.borderedProminent)
 
+                            Button(copiedLink ? "Link Copied" : "Copy Link") {
+                                UIPasteboard.general.url = link
+                                copiedLink = true
+                            }
+                            .buttonStyle(.bordered)
+
                             Button(copied ? "Copied" : "Copy Code") {
                                 UIPasteboard.general.string = code
                                 copied = true
@@ -86,14 +94,14 @@ struct LevelShareView: View {
                             .buttonStyle(.bordered)
                         }
 
-                        Text("Share the QR image or copy the code. Only Push N' Move can import this format.")
+                        Text("Scan this QR with the iPhone Camera to open Push N' Move, or use Scan QR inside the app. Copy Code also works with older versions.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity)
                     .padding()
                     .sheet(isPresented: $showingShare) {
-                        LevelActivitySheet(items: [qr, code])
+                        LevelActivitySheet(items: [qr, link.absoluteString])
                     }
                 } else {
                     ContentUnavailableView(

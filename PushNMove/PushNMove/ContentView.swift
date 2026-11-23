@@ -22,6 +22,7 @@ struct ContentView: View {
     @State private var editorDraft = LevelEditorDraft()
     @State private var showingSavedLevels = false
     @State private var showingQRImport = false
+    @State private var incomingSharedCode = ""
     @State private var customLevelLibrary = CustomLevelLibrary()
     @State private var customLevelTitle = "Custom Level: Playtest"
     @State private var boardSceneRevision = 0
@@ -236,6 +237,15 @@ struct ContentView: View {
                     }
                     .buttonStyle(.bordered)
 
+                    Button {
+                        incomingSharedCode = ""
+                        showingQRImport = true
+                    } label: {
+                        Image(systemName: "qrcode.viewfinder")
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel("Scan QR Level")
+
                     Spacer()
 
                     Text("\(levelProgress.completedCount)/\(LevelCatalog.levels.count) cleared")
@@ -244,6 +254,7 @@ struct ContentView: View {
 
                     Menu {
                         Button {
+                            incomingSharedCode = ""
                             showingQRImport = true
                         } label: {
                             Label("Import QR Level", systemImage: "qrcode.viewfinder")
@@ -324,11 +335,12 @@ struct ContentView: View {
                         .font(.caption)
                         .foregroundStyle(.white)
 
-                        if showingDebugHUD {
-                            Text(gameState.statusText)
-                                .font(.caption)
-                                .foregroundStyle(.white)
+                        Text(gameState.statusText)
+                            .font(.caption)
+                            .foregroundStyle(gameState.isGrabbing ? .mint : .white)
+                            .accessibilityLabel(gameState.statusText)
 
+                        if showingDebugHUD {
                             Text(
                                 gameState.targetPullDepth.map {
                                     "Target: \(gameState.targetGroupCount) blocks | Depth: \($0) / 3"
@@ -343,15 +355,12 @@ struct ContentView: View {
                         }
 
                         HStack(spacing: 8) {
-                            Button("Push") {
-                                gameState.handle(.push)
+                            Button(gameState.isGrabbing ? "Release" : "Grab") {
+                                gameState.handle(
+                                    gameState.isGrabbing ? .releaseGrab : .grab
+                                )
                             }
-                            .disabled(!gameState.canPush)
-
-                            Button("Pull") {
-                                gameState.handle(.pull)
-                            }
-                            .disabled(!gameState.canPull)
+                            .disabled(!gameState.isGrabbing && !gameState.canGrab)
 
                             Button("Jump") {
                                 gameState.handle(.jump)
@@ -367,6 +376,23 @@ struct ContentView: View {
                             }
                         }
                         .buttonStyle(.borderedProminent)
+
+                        // Temporary direct buttons for comparing old and new
+                        // mechanics. Normal play uses Grab plus movement arrows.
+                        if showingDebugHUD {
+                            HStack(spacing: 8) {
+                                Button("Push (debug)") {
+                                    gameState.handle(.push)
+                                }
+                                .disabled(!gameState.canPush)
+
+                                Button("Pull (debug)") {
+                                    gameState.handle(.pull)
+                                }
+                                .disabled(!gameState.canPull)
+                            }
+                            .buttonStyle(.bordered)
+                        }
                     }
                     .padding(12)
                     .background(
@@ -472,10 +498,22 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $showingQRImport) {
-            LevelImportView(library: customLevelLibrary) { saved in
+            LevelImportView(
+                library: customLevelLibrary,
+                initialCode: incomingSharedCode
+            ) { saved in
                 playSavedLevel(saved)
                 showingQRImport = false
+                incomingSharedCode = ""
             }
+        }
+        .onOpenURL { url in
+            guard let code = LevelDeepLink.code(from: url.absoluteString) else {
+                return
+            }
+
+            incomingSharedCode = code
+            showingQRImport = true
         }
         .onChange(of: gameState.isComplete) { _, completed in
             if completed {

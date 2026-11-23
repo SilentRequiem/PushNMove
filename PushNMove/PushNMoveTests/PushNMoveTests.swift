@@ -1945,4 +1945,291 @@ struct PushNMoveTests {
         #expect(reopened.bestMoves(for: 1) == 7)
     }
 
+
+    @Test
+    func deepLinkQRRoundTripPreservesLevel() throws {
+        let saved = SavedCustomLevel(
+            id: UUID(),
+            name: "Camera QR Test",
+            level: LevelEditorDraft().level,
+            goalColumn: 2,
+            savedAt: Date()
+        )
+
+        let code = try LevelShareCodec.encode(saved)
+        let link = LevelDeepLink.makeURL(for: code)
+
+        #expect(link?.scheme == "pushnmove")
+        #expect(link?.host == "import")
+        #expect(link != nil)
+
+        guard let link,
+              let extractedCode = LevelDeepLink.code(from: link.absoluteString)
+        else { return }
+
+        #expect(extractedCode == code)
+        let decoded = try LevelShareCodec.decode(extractedCode)
+        #expect(decoded.level == saved.level)
+        #expect(decoded.name == saved.name)
+    }
+
+    @Test
+    func legacyQRPayloadStillWorksWithoutDeepLink() throws {
+        let saved = SavedCustomLevel(
+            id: UUID(),
+            name: "Old QR",
+            level: LevelEditorDraft().level,
+            goalColumn: 2,
+            savedAt: Date()
+        )
+
+        let legacyCode = try LevelShareCodec.encode(saved)
+        let importedCode = LevelDeepLink.code(from: legacyCode)
+
+        #expect(importedCode == legacyCode)
+        let decoded = try LevelShareCodec.decode(legacyCode)
+        #expect(decoded.name == "Old QR")
+    }
+
+    @Test
+    func deepLinkRejectsOtherSchemesAndRoutes() throws {
+        let saved = SavedCustomLevel(
+            id: UUID(),
+            name: "Reject Link",
+            level: LevelEditorDraft().level,
+            goalColumn: 2,
+            savedAt: Date()
+        )
+        let code = try LevelShareCodec.encode(saved)
+        let encoded = code.addingPercentEncoding(
+            withAllowedCharacters: .urlQueryAllowed
+        ) ?? code
+
+        #expect(LevelDeepLink.code(from: "https://example.com/?code=\(encoded)") == nil)
+        #expect(LevelDeepLink.code(from: "pushnmove://wrong?code=\(encoded)") == nil)
+        #expect(LevelDeepLink.code(from: "pushnmove://import/other?code=\(encoded)") == nil)
+        #expect(LevelDeepLink.code(from: "pushnmove://import?code=\(encoded)&extra=1") == nil)
+    }
+
+    @Test
+    func deepLinkRejectsInvalidLevelPayload() {
+        #expect(LevelDeepLink.makeURL(for: "PNM1:broken") == nil)
+        #expect(LevelDeepLink.code(from: "not a qr code") == nil)
+        #expect(LevelDeepLink.code(from: "https://openai.com") == nil)
+    }
+
+    @Test
+    func deepLinkSharesQRWithoutAccounts() throws {
+        var draft = LevelEditorDraft()
+        let didResize = draft.resize(width: 12, height: 8)
+        #expect(didResize)
+
+        let saved = SavedCustomLevel(
+            id: UUID(),
+            name: "Offline QR Level",
+            level: draft.level,
+            goalColumn: draft.goalColumn,
+            savedAt: Date()
+        )
+
+        let compactCode = try LevelShareCodec.encode(saved)
+        guard let url = LevelDeepLink.makeURL(for: compactCode),
+              let code = LevelDeepLink.code(from: url.absoluteString)
+        else {
+            Issue.record("Cannot produce shareable link")
+            return
+        }
+
+        let imported = try LevelShareCodec.decode(code)
+        #expect(imported.level.width == 12)
+        #expect(imported.level.height == 8)
+        #expect(imported.level == saved.level)
+        #expect(imported.isValid)
+    }
+
+
+    // MARK: - Checkpoint 21: grab interaction and movement feedback
+
+    @Test
+    func grabbingThenMovingPullsAndPushesWithoutTurning() {
+        let game = GameState()
+        game.handle(.move(.up))
+        let beforeGrabHistory = game.historyCount
+
+        game.handle(.grab)
+        #expect(game.isGrabbing)
+        #expect(game.historyCount == beforeGrabHistory)
+
+        game.handle(.move(.down))
+        #expect(game.level.cell(x: 2, y: 4)?.pullDepth == 1)
+        #expect(game.player.depth == 2)
+        #expect(game.player.facing == .up)
+        #expect(game.isGrabbing)
+
+        game.handle(.move(.up))
+        #expect(game.level.cell(x: 2, y: 4)?.pullDepth == 0)
+        #expect(game.player.depth == 1)
+
+        game.handle(.releaseGrab)
+        #expect(!game.isGrabbing)
+    }
+
+    @Test
+    func grabbingOutOfReachDoesNotMoveOrRecordHistory() {
+        let game = GameState()
+        let player = game.player
+
+        game.handle(.grab)
+
+        #expect(!game.isGrabbing)
+        #expect(game.player == player)
+        #expect(game.historyCount == 0)
+        #expect(game.statusText.contains("Move into reach"))
+    }
+
+    @Test
+    func grabbingPreventsUnintendedJumpOrSidewaysMotion() {
+        let game = GameState()
+        game.handle(.move(.up))
+        game.handle(.grab)
+        let player = game.player
+
+        game.handle(.jump)
+        #expect(game.player == player)
+        #expect(game.statusText.contains("Release the block"))
+
+        game.handle(.move(.right))
+        #expect(game.player == player)
+        #expect(game.isGrabbing)
+        #expect(game.statusText.contains("Release the block"))
+    }
+
+    @Test
+    func grabbedBlockReportsBothDepthLimits() {
+        let game = GameState()
+        game.handle(.move(.up))
+        game.handle(.grab)
+
+        game.handle(.move(.up))
+        #expect(game.statusText.contains("fully pushed in"))
+        #expect(game.isGrabbing)
+
+        for _ in 0..<3 {
+            game.handle(.move(.down))
+        }
+
+        #expect(game.level.cell(x: 2, y: 4)?.pullDepth == 3)
+
+        game.handle(.move(.down))
+        #expect(game.level.cell(x: 2, y: 4)?.pullDepth == 3)
+        #expect(game.statusText.contains("fully pulled out"))
+    }
+
+    @Test
+    func sidePullExplainsWhenFootingWouldBeLost() {
+        let game = GameState()
+        game.level.setCell(
+            x: 1, y: 4,
+            cell: .block(colorIndex: 1, pullDepth: 1)
+        )
+        game.level.setCell(
+            x: 2, y: 3,
+            cell: .block(colorIndex: 2, pullDepth: 1)
+        )
+        game.player = PlayerState(
+            column: 1, depth: 1, elevation: 1, facing: .right
+        )
+        game.handle(.grab)
+        #expect(game.isGrabbing)
+
+        game.handle(.move(.down))
+        #expect(game.statusText.contains("lose your footing"))
+        #expect(game.player.depth == 1)
+        #expect(game.level.cell(x: 2, y: 3)?.pullDepth == 1)
+    }
+
+    @Test
+    func sidePushExplainsPlayerClearanceObstruction() {
+        let game = GameState()
+        game.level.setCell(
+            x: 1, y: 4,
+            cell: .block(colorIndex: 1, pullDepth: 1)
+        )
+        game.level.setCell(
+            x: 2, y: 4,
+            cell: .block(colorIndex: 2, pullDepth: 2)
+        )
+        game.player = PlayerState(
+            column: 1, depth: 2, elevation: 0, facing: .right
+        )
+        game.handle(.grab)
+        #expect(game.isGrabbing)
+
+        game.handle(.move(.up))
+        #expect(game.statusText.contains("Another block is in your way"))
+        #expect(game.player.depth == 2)
+        #expect(game.level.cell(x: 2, y: 4)?.pullDepth == 2)
+    }
+
+    @Test
+    func playerCannotMoveTheirOwnSupportingGroup() {
+        var board = Level(width: 4, height: 2)
+        board.setCell(
+            x: 1, y: 1,
+            cell: .block(colorIndex: 2, pullDepth: 1)
+        )
+        board.setCell(
+            x: 2, y: 1,
+            cell: .block(colorIndex: 2, pullDepth: 1)
+        )
+        board.setCell(
+            x: 2, y: 0,
+            cell: .block(colorIndex: 2, pullDepth: 1)
+        )
+
+        let player = PlayerState(
+            column: 1, depth: 1, elevation: 1, facing: .right
+        )
+        let game = GameState(level: board, start: player)
+        game.handle(.grab)
+        #expect(game.isGrabbing)
+
+        game.handle(.move(.down))
+        #expect(game.level == board)
+        #expect(game.player == player)
+        #expect(game.statusText.contains("standing on"))
+    }
+
+    @Test
+    func sideGripReleasesWhenPushingFaceFlush() {
+        let game = GameState()
+        game.level.setCell(x: 1, y: 4, cell: .empty)
+        game.level.setCell(
+            x: 2, y: 4,
+            cell: .block(colorIndex: 2, pullDepth: 1)
+        )
+        game.player = PlayerState(
+            column: 1, depth: 1, elevation: 0, facing: .right
+        )
+        game.handle(.grab)
+        #expect(game.isGrabbing)
+
+        game.handle(.move(.up))
+        #expect(game.level.cell(x: 2, y: 4)?.pullDepth == 0)
+        #expect(game.player.depth == 0)
+        #expect(!game.isGrabbing)
+        #expect(game.statusText.contains("Grip released"))
+    }
+
+    @Test
+    func resetReleasesHeldBlock() {
+        let game = GameState()
+        game.handle(.move(.up))
+        game.handle(.grab)
+        #expect(game.isGrabbing)
+
+        game.handle(.reset)
+        #expect(!game.isGrabbing)
+        #expect(game.player.depth == 2)
+    }
 }
