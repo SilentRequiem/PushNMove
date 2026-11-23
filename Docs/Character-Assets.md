@@ -13,8 +13,6 @@ The uploaded ZIP has `glTF/Casual2_Male.gltf`, `FBX/Casual2_Male.fbx`, `Blends/C
 - The glTF has its binary data embedded, so a single `.gltf` can be imported into Blender without additional buffer files.
 - Its license file declares **CC0 1.0 Universal**, allowing use and adaptation in the published app. Credit is optional, but we will credit Quaternius.
 
-No models, textures, animations, or code from the privately recompiled Pushmo project are shipped. `pRecomp/Pushmo-Converted/Models/RealityComposerPro` may be inspected privately only to check behavior when necessary.
-
 ## How RealityKit uses this character
 
 The Swift gameplay remains grid based. `CharacterMotion.swift` chooses an appropriate visual pose from successful actions. `CharacterActor.swift` places, orients, scales and animates the model. Character animations never decide whether an action is allowed.
@@ -78,7 +76,7 @@ See Apple [RealityKit animation resources](https://developer.apple.com/documenta
 - [ ] Try a failed move; verify it does not play a walking/pushing success pose.
 - [ ] Level reset/undo restores the correct position and character orientation.
 - [ ] Winning switches to the celebration pose.
-- [ ] Confirm no Unity/Blender conversion files or extracted Nintendo files are accidentally bundled.
+- [ ] Confirm only selected licensed runtime assets are included in the app bundle.
 
 ## Future movement and camera plans
 
