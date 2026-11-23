@@ -2628,4 +2628,54 @@ struct PushNMoveTests {
             for: .land, from: ["Stand_Up"]
         ) == "Stand_Up")
     }
+
+    // MARK: - Checkpoint 25: perspective camera controls
+
+    @Test
+    func cameraModesCycleWithoutChangingPuzzleInputs() {
+        #expect(GameCameraMode.allCases.count == 3)
+        #expect(GameCameraMode.front.next == .left)
+        #expect(GameCameraMode.left.next == .right)
+        #expect(GameCameraMode.right.next == .front)
+    }
+
+    @Test
+    func cameraAnglesInspectBothSidesOfThePuzzle() {
+        let level = Level(width: 5, height: 2)
+        let front = GameCamera.eye(for: .front, level: level)
+        let left = GameCamera.eye(for: .left, level: level)
+        let right = GameCamera.eye(for: .right, level: level)
+
+        #expect(left.x < 0)
+        #expect(right.x > 0)
+        #expect(abs(left.x + right.x) < 0.0001)
+        #expect(front.z > 0)
+        #expect(left.z > 0 && right.z > 0)
+        #expect(left.y > front.y && right.y > front.y)
+    }
+
+    @Test
+    func cameraDistanceAccommodatesLargerBoards() {
+        let small = Level(width: 5, height: 2)
+        let large = Level(width: 16, height: 16)
+        #expect(GameCamera.distance(for: small) >= 1.05)
+        #expect(GameCamera.distance(for: large) > GameCamera.distance(for: small))
+    }
+
+    @Test
+    func changingCameraPoseDoesNotChangeGameState() {
+        let game = LevelCatalog.makeGame(for: 1)
+        let player = game.player
+        let board = game.level
+        let count = game.moveCount
+
+        for mode in GameCameraMode.allCases {
+            _ = GameCamera.eye(for: mode, level: board)
+            _ = GameCamera.focus(for: board)
+        }
+
+        #expect(game.player == player)
+        #expect(game.level == board)
+        #expect(game.moveCount == count)
+    }
 }
