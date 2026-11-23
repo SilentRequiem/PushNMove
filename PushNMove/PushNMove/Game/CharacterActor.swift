@@ -7,8 +7,13 @@ enum CharacterActor {
     static let rootName = "PlayerMarker"
     static let assetName = "QuaterniusHero"
     private static let importedName = "QuaterniusHeroVisual"
+    private static let variantPrefix = "QuaterniusClip_"
     private static let fallbackName = "FallbackHeroVisual"
     private static let statePrefix = "CharacterPose_"
+    private static let variantClips = [
+        "Idle", "Walk", "Jump", "PickUp", "Walk_Carry",
+        "StandUp", "Victory"
+    ]
 
     static func make(for player: PlayerState, in level: Level) -> Entity {
         let root = Entity()
@@ -16,12 +21,35 @@ enum CharacterActor {
         root.position = BoardRenderer.playerPosition(for: player, in: level)
         root.orientation = orientation(for: player.facing)
 
-        if let imported = try? Entity.load(named: assetName, in: .main) {
+        // Prefer the optional all-in-one USDZ with multiple named clips.
+        if Bundle.main.url(forResource: assetName, withExtension: "usdz") != nil,
+           let imported = try? Entity.load(named: assetName, in: .main) {
             imported.name = importedName
             resizeAndGround(imported)
             root.addChild(imported)
         } else {
-            root.addChild(makeFallback())
+            // Blender currently exports one clip per USDZ. Export the selected
+            // Quaternius actions separately and show the active variant.
+            var loadedAny = false
+            for clip in variantClips {
+                let filename = assetName + "_" + clip
+                guard Bundle.main.url(
+                    forResource: filename, withExtension: "usdz"
+                ) != nil,
+                let variant = try? Entity.load(named: filename, in: .main) else {
+                    continue
+                }
+
+                variant.name = variantPrefix + clip
+                resizeAndGround(variant)
+                variant.isEnabled = false
+                root.addChild(variant)
+                loadedAny = true
+            }
+
+            if !loadedAny {
+                root.addChild(makeFallback())
+            }
         }
 
         applyPose(.idle, to: root)
@@ -101,15 +129,61 @@ enum CharacterActor {
 
         if let imported = root.findEntity(named: importedName) {
             playImportedAnimation(for: pose, on: imported)
+        } else if root.children.contains(where: {
+            $0.name.hasPrefix(variantPrefix)
+        }) {
+            showVariant(for: pose, in: root)
         } else if let fallback = root.findEntity(named: fallbackName) {
             poseFallback(fallback, pose: pose)
         }
     }
 
-    private static func playImportedAnimation(
+    private static func variantClip(for pose: CharacterPose) -> String {
+        switch pose {
+        case .idle: return "Idle"
+        case .walk: return "Walk"
+        case .jump, .fall: return "Jump"
+        case .grab: return "PickUp"
+        case .push, .pull: return "Walk_Carry"
+        case .land: return "StandUp"
+        case .celebrate: return "Victory"
+        }
+    }
+
+    private static func showVariant(
         for pose: CharacterPose,
-        on imported: Entity
+        in root: Entity
     ) {
+        let wanted = variantPrefix + variantClip(for: pose)
+        let fallback = variantPrefix + "Idle"
+        guard let selected = root.findEntity(named: wanted)
+            ?? root.findEntity(named: fallback) else {
+            return
+        }
+
+        for child in root.children where child.name.hasPrefix(variantPrefix) {
+            if child !== selected {
+                child.stopAllAnimations(recursive: true)
+            }
+            child.isEnabled = child === selected
+        }
+
+        let options = collectAnimations(from: selected)
+        guard let first = options.first else { return }
+        selected.stopAllAnimations(recursive: true)
+        let animation = (pose.loops || pose == .push || pose == .pull)
+            ? first.clip.repeat(duration: 3_600)
+            : first.clip
+        first.entity.playAnimation(
+            animation,
+            transitionDuration: 0.1,
+            startsPaused: false
+        )
+    }
+
+    private static func collectAnimations(
+        from root: Entity
+    ) -> [(entity: Entity, clip: AnimationResource)] {
         var options: [(entity: Entity, clip: AnimationResource)] = []
 
         func collect(_ node: Entity) {
@@ -121,7 +195,15 @@ enum CharacterActor {
             }
         }
 
-        collect(imported)
+        collect(root)
+        return options
+    }
+
+    private static func playImportedAnimation(
+        for pose: CharacterPose,
+        on imported: Entity
+    ) {
+        let options = collectAnimations(from: imported)
         let names = options.map { $0.clip.name ?? "" }
         guard let selected = CharacterMotion.preferredClipName(
             for: pose, from: names
