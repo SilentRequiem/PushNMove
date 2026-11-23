@@ -14,7 +14,7 @@ import re
 import sys
 from pathlib import Path
 
-CLIPS = ["Idle", "Walk", "Run", "Jump", "PickUp", "Walk_Carry", "Run_Carry", "StandUp", "Victory"]
+CLIPS = ["Idle", "Walk", "Run", "Jump", "PickUp", "Shoot_OneHanded", "Walk_Carry", "Run_Carry", "StandUp", "Victory"]
 
 if "--" not in sys.argv:
     raise SystemExit("Pass -- input.gltf output_directory")
