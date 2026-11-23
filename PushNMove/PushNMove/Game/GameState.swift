@@ -29,6 +29,64 @@ final class GameState {
 
     private var undoStack: [Snapshot] = []
 
+    /// The block held by the player. Grabbing is an input state, not a move.
+    private(set) var grabbedTarget: GridCellPosition?
+
+    var isGrabbing: Bool {
+        grabbedTarget != nil
+    }
+
+    var canGrab: Bool {
+        targetBlock != nil
+            && hasSupport(player, in: level)
+            && !isBlocked(player, in: level)
+    }
+
+    /// Specific reasons a block cannot move, shared by input and UI feedback.
+    private enum BlockMoveFailure: Error {
+        case noTarget
+        case noFooting
+        case playerObstructed
+        case groupDepthMismatch
+        case supportingGroup
+        case fullyExtended
+        case fullyRetracted
+        case outOfBounds
+        case clearanceBlocked
+        case wouldLoseFooting
+
+        var message: String {
+            switch self {
+            case .noTarget:
+                return "No reachable block to move."
+            case .noFooting:
+                return "You need solid footing to move a block."
+            case .playerObstructed:
+                return "You cannot move while inside another block."
+            case .groupDepthMismatch:
+                return "Connected blocks must be at the same depth."
+            case .supportingGroup:
+                return "You cannot move the block you are standing on."
+            case .fullyExtended:
+                return "The block is fully pulled out (3/3)."
+            case .fullyRetracted:
+                return "The block is fully pushed in (0/3)."
+            case .outOfBounds:
+                return "There is not enough room to move with the block."
+            case .clearanceBlocked:
+                return "Another block is in your way."
+            case .wouldLoseFooting:
+                return "You would lose your footing."
+            }
+        }
+    }
+
+    private struct BlockMoveCandidate {
+        let level: Level
+        let player: PlayerState
+        let groupCount: Int
+    }
+
     var canUndo: Bool {
         !undoStack.isEmpty
     }
@@ -153,11 +211,17 @@ final class GameState {
 
     
     var canPull: Bool {
-        candidate(forPull: true) != nil
+        if case .success = candidate(forPull: true) {
+            return true
+        }
+        return false
     }
 
     var canPush: Bool {
-        candidate(forPull: false) != nil
+        if case .success = candidate(forPull: false) {
+            return true
+        }
+        return false
     }
 
 
@@ -179,7 +243,7 @@ final class GameState {
         // After winning, only Undo and Reset remain available.
         if isComplete {
             switch action {
-            case .undo, .reset:
+            case .undo, .reset, .releaseGrab:
                 break
 
             default:
@@ -197,10 +261,18 @@ final class GameState {
 
         switch action {
         case .move(let direction):
-            move(direction)
+            if isGrabbing {
+                moveWhileGrabbing(direction)
+            } else {
+                move(direction)
+            }
 
         case .jump:
-            jump()
+            if isGrabbing {
+                statusText = "Release the block before jumping."
+            } else {
+                jump()
+            }
 
         case .pull:
             changeBlock(pulling: true)
@@ -209,7 +281,10 @@ final class GameState {
             changeBlock(pulling: false)
 
         case .grab:
-            statusText = "Grab controls come after basic climbing."
+            grab()
+
+        case .releaseGrab:
+            releaseGrab()
 
         case .undo:
             undo()
@@ -265,12 +340,56 @@ final class GameState {
         level = initialLevel
         player = initialPlayer
         moveCount = 0
+        grabbedTarget = nil
 
         undoStack.removeAll()
         statusText = "Level restarted."
     }
 
 
+
+    /// Grabbing locks a reachable face until the player lets go.
+    private func grab() {
+        guard canGrab, let target = targetBlock else {
+            statusText = "Move into reach of a block before grabbing."
+            return
+        }
+
+        grabbedTarget = GridCellPosition(x: target.x, y: target.y)
+        let blockWord = targetGroupCount == 1 ? "block" : "blocks"
+        statusText = "Grabbed \(targetGroupCount) \(blockWord). Toward wall: push. Away: pull."
+    }
+
+    private func releaseGrab() {
+        guard isGrabbing else {
+            statusText = "You are not holding a block."
+            return
+        }
+
+        grabbedTarget = nil
+        statusText = "Released the block."
+    }
+
+    /// While holding a block, inward/outward movement changes its depth.
+    /// Sideways movement waits until the player releases the grip.
+    private func moveWhileGrabbing(_ direction: GridDirection) {
+        guard let grabbedTarget,
+              let target = targetBlock,
+              GridCellPosition(x: target.x, y: target.y) == grabbedTarget else {
+            self.grabbedTarget = nil
+            statusText = "Grip released: the block is no longer in reach."
+            return
+        }
+
+        switch direction {
+        case .up:
+            changeBlock(pulling: false)
+        case .down:
+            changeBlock(pulling: true)
+        case .left, .right:
+            statusText = "Release the block before moving sideways."
+        }
+    }
 
     /// Calculates one grid step in the chosen direction.
     private func stepped(
@@ -421,99 +540,115 @@ final class GameState {
 
     
     
-    /// Checks whether an entire block group can move safely.
+    /// Checks the entire group before changing the board or player's position.
+    /// The same result drives button availability and clear failure messages.
     private func candidate(
         forPull pulling: Bool
-    ) -> (
-        level: Level,
-        player: PlayerState,
-        groupCount: Int
-    )? {
-
+    ) -> Result<BlockMoveCandidate, BlockMoveFailure> {
         guard let target = targetBlock,
-              let targetCell = level.cell(
-                x: target.x,
-                y: target.y
-              ) else {
-            return nil
+              let targetCell = level.cell(x: target.x, y: target.y) else {
+            return .failure(.noTarget)
         }
 
-        let group = level.connectedGroup(
-            atX: target.x,
-            y: target.y
-        )
-
-        guard !group.isEmpty,
-              hasSupport(player, in: level),
-              !isBlocked(player, in: level) else {
-            return nil
+        let group = level.connectedGroup(atX: target.x, y: target.y)
+        guard !group.isEmpty else {
+            return .failure(.noTarget)
         }
 
-        // All blocks in a group must start at the same depth.
+        guard hasSupport(player, in: level) else {
+            return .failure(.noFooting)
+        }
+
+        guard !isBlocked(player, in: level) else {
+            return .failure(.playerObstructed)
+        }
+
         guard group.allSatisfy({ position in
-            level.cell(
-                x: position.x,
-                y: position.y
-            )?.pullDepth == targetCell.pullDepth
+            level.cell(x: position.x, y: position.y)?.pullDepth
+                == targetCell.pullDepth
         }) else {
-            return nil
+            return .failure(.groupDepthMismatch)
         }
 
-        let change = pulling ? 1 : -1
-        let newDepth = Int(targetCell.pullDepth) + change
+        // A vertical connected shape might include the current foothold.
+        // Moving that shape manually would move the surface under the player.
+        if player.elevation > 0 {
+            let supportCell = GridCellPosition(
+                x: player.column,
+                y: level.height - player.elevation
+            )
+            if group.contains(supportCell) {
+                return .failure(.supportingGroup)
+            }
+        }
 
-        // One member reaching the limit stops the whole group.
+        let newDepth = Int(targetCell.pullDepth) + (pulling ? 1 : -1)
         guard (0...Int(Self.maxPullDepth)).contains(newDepth) else {
-            return nil
+            return .failure(pulling ? .fullyExtended : .fullyRetracted)
         }
 
         var nextLevel = level
-
-        // Apply changes to a copy, not the live board.
         for position in group {
             guard var block = nextLevel.cell(
                 x: position.x,
                 y: position.y
             ) else {
-                return nil
+                return .failure(.noTarget)
             }
 
             block.pullDepth = UInt8(newDepth)
-
-            nextLevel.setCell(
-                x: position.x,
-                y: position.y,
-                cell: block
-            )
+            nextLevel.setCell(x: position.x, y: position.y, cell: block)
         }
 
         var nextPlayer = player
-        nextPlayer.depth += change
+        nextPlayer.depth += pulling ? 1 : -1
 
-        // The player must remain clear and supported afterward.
-        guard inBounds(nextPlayer),
-              !isBlocked(nextPlayer, in: nextLevel),
-              hasSupport(nextPlayer, in: nextLevel) else {
-            return nil
+        guard inBounds(nextPlayer) else {
+            return .failure(.outOfBounds)
         }
 
-        return (nextLevel, nextPlayer, group.count)
+        guard !isBlocked(nextPlayer, in: nextLevel) else {
+            return .failure(.clearanceBlocked)
+        }
+
+        guard hasSupport(nextPlayer, in: nextLevel) else {
+            return .failure(.wouldLoseFooting)
+        }
+
+        return .success(
+            BlockMoveCandidate(
+                level: nextLevel,
+                player: nextPlayer,
+                groupCount: group.count
+            )
+        )
     }
 
-    /// Moves the entire group or leaves everything unchanged.
+    /// Moves the whole group at once, or reports exactly why it cannot move.
     private func changeBlock(pulling: Bool) {
-        guard let next = candidate(forPull: pulling) else {
-            statusText = "The group needs room and solid footing."
-            return
+        switch candidate(forPull: pulling) {
+        case .failure(let reason):
+            statusText = reason.message
+
+        case .success(let next):
+            level = next.level
+            player = next.player
+
+            let action = pulling ? "Pulled" : "Pushed"
+            let blockWord = next.groupCount == 1 ? "block" : "blocks"
+            statusText = "\(action) \(next.groupCount) \(blockWord) one step."
+
+            // A side grip cannot remain attached once the face is flush.
+            if let grabbedTarget {
+                let currentTarget = targetBlock.map {
+                    GridCellPosition(x: $0.x, y: $0.y)
+                }
+                if currentTarget != grabbedTarget {
+                    self.grabbedTarget = nil
+                    statusText += " Grip released."
+                }
+            }
         }
-
-        level = next.level
-        player = next.player
-
-        let action = pulling ? "Pulled" : "Pushed"
-        let blockWord = next.groupCount == 1 ? "block" : "blocks"
-
-        statusText = "\(action) \(next.groupCount) \(blockWord) one step."
     }
 
 
