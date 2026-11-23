@@ -23,6 +23,7 @@ struct ContentView: View {
     @State private var showingSavedLevels = false
     @State private var showingQRImport = false
     @State private var incomingSharedCode = ""
+    @State private var incomingLevelFileData: Data?
     @State private var customLevelLibrary = CustomLevelLibrary()
     @State private var customLevelTitle = "Custom Level: Playtest"
     @State private var boardSceneRevision = 0
@@ -500,18 +501,48 @@ struct ContentView: View {
         .sheet(isPresented: $showingQRImport) {
             LevelImportView(
                 library: customLevelLibrary,
-                initialCode: incomingSharedCode
+                initialCode: incomingSharedCode,
+                initialFileData: incomingLevelFileData
             ) { saved in
                 playSavedLevel(saved)
                 showingQRImport = false
                 incomingSharedCode = ""
+                incomingLevelFileData = nil
             }
         }
         .onOpenURL { url in
+            if url.isFileURL && url.pathExtension.lowercased() == "pnm" {
+                let hasAccess = url.startAccessingSecurityScopedResource()
+                defer {
+                    if hasAccess {
+                        url.stopAccessingSecurityScopedResource()
+                    }
+                }
+
+                // Read before the security scope ends. Large files are
+                // rejected by the importer instead of being fully loaded.
+                let size = (try? url.resourceValues(
+                    forKeys: [.fileSizeKey]
+                ).fileSize) ?? 0
+
+                if size > LevelFileCodec.maxFileBytes {
+                    incomingLevelFileData = Data(
+                        repeating: 0,
+                        count: LevelFileCodec.maxFileBytes + 1
+                    )
+                } else {
+                    incomingLevelFileData = (try? Data(contentsOf: url)) ?? Data()
+                }
+                incomingSharedCode = ""
+                showingQRImport = true
+                return
+            }
+
             guard let code = LevelDeepLink.code(from: url.absoluteString) else {
                 return
             }
 
+            incomingLevelFileData = nil
             incomingSharedCode = code
             showingQRImport = true
         }

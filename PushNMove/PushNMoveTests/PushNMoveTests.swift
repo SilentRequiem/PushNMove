@@ -2237,4 +2237,171 @@ struct PushNMoveTests {
         #expect(!game.isGrabbing)
         #expect(game.player.depth == 2)
     }
+
+    // MARK: - Checkpoint 22: AirDrop and native .pnm level files
+
+    @Test
+    func nativeFileRoundTripPreservesEntireBoard() throws {
+        var board = Level(width: 16, height: 16)
+        board.setCell(x: 0, y: 15, cell: .block(colorIndex: 1))
+        board.setCell(x: 3, y: 0, cell: .block(colorIndex: 4))
+        board.setCell(
+            x: 6, y: 8,
+            cell: .block(colorIndex: 2, pullDepth: 2, groupID: 7)
+        )
+        let original = SavedCustomLevel(
+            id: UUID(),
+            name: "AirDrop Test",
+            level: board,
+            goalColumn: 3,
+            savedAt: Date.distantPast
+        )
+
+        let data = try LevelFileCodec.encode(original)
+        let received = try LevelFileCodec.decode(data)
+
+        #expect(received.name == original.name)
+        #expect(received.level == original.level)
+        #expect(received.goalColumn == original.goalColumn)
+        #expect(received.id != original.id)
+        #expect(received.level.cell(x: 6, y: 8)?.groupID == 7)
+        #expect(received.level.cell(x: 6, y: 8)?.pullDepth == 2)
+    }
+
+    @Test
+    func nativeFileRejectsUnsupportedVersion() throws {
+        let saved = SavedCustomLevel(
+            id: UUID(),
+            name: "Version Test",
+            level: LevelEditorDraft().level,
+            goalColumn: LevelEditorDraft().goalColumn,
+            savedAt: Date()
+        )
+        let data = try LevelFileCodec.encode(saved)
+        guard var json = try JSONSerialization.jsonObject(with: data)
+            as? [String: Any] else {
+            Issue.record("Couldn't read encoded JSON")
+            return
+        }
+        json["version"] = 999
+        let changed = try JSONSerialization.data(withJSONObject: json)
+
+        #expect(throws: LevelFileError.unsupportedVersion) {
+            try LevelFileCodec.decode(changed)
+        }
+    }
+
+    @Test
+    func nativeFileRejectsDamagedAndOversizedPayloads() {
+        #expect(throws: LevelFileError.invalidFile) {
+            try LevelFileCodec.decode(Data("not a level".utf8))
+        }
+
+        #expect(throws: LevelFileError.fileTooLarge) {
+            try LevelFileCodec.decode(
+                Data(repeating: 0, count: LevelFileCodec.maxFileBytes + 1)
+            )
+        }
+    }
+
+    @Test
+    func nativeFileRejectsInvalidGoalAndWrongSignature() throws {
+        let draft = LevelEditorDraft()
+        let saved = SavedCustomLevel(
+            id: UUID(), name: "Tampering",
+            level: draft.level, goalColumn: draft.goalColumn,
+            savedAt: Date()
+        )
+        let data = try LevelFileCodec.encode(saved)
+        guard var json = try JSONSerialization.jsonObject(with: data)
+            as? [String: Any] else {
+            Issue.record("Couldn't read encoded JSON")
+            return
+        }
+
+        json["goalColumn"] = 500
+        let wrongGoal = try JSONSerialization.data(withJSONObject: json)
+        #expect(throws: LevelFileError.invalidFile) {
+            try LevelFileCodec.decode(wrongGoal)
+        }
+
+        json["goalColumn"] = draft.goalColumn
+        json["format"] = "NotPushNMove"
+        let wrongSignature = try JSONSerialization.data(withJSONObject: json)
+        #expect(throws: LevelFileError.invalidFile) {
+            try LevelFileCodec.decode(wrongSignature)
+        }
+    }
+
+    @Test
+    func nativeFileRejectsUnsupportedCellData() {
+        var level = LevelEditorDraft().level
+        level.setCell(
+            x: 0, y: 1,
+            cell: .block(colorIndex: 200, pullDepth: 4)
+        )
+        let levelWithInvalidCell = SavedCustomLevel(
+            id: UUID(), name: "Invalid Cell",
+            level: level, goalColumn: 2, savedAt: Date()
+        )
+        #expect(throws: LevelFileError.invalidLevel) {
+            try LevelFileCodec.encode(levelWithInvalidCell)
+        }
+    }
+
+    @Test
+    func nativeFileImportCreatesIndependentSavedCopy() throws {
+        let suite = "PushNMove.NativeImport.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let library = CustomLevelLibrary(defaults: defaults)
+        guard let original = library.save(
+            named: "Import Test", draft: LevelEditorDraft()
+        ) else {
+            Issue.record("Could not save test level")
+            return
+        }
+
+        let received = try LevelFileCodec.decode(
+            LevelFileCodec.encode(original)
+        )
+        guard let imported = library.importShared(received) else {
+            Issue.record("Could not import test file")
+            return
+        }
+
+        #expect(library.savedLevels.count == 2)
+        #expect(imported.id != original.id)
+        #expect(imported.level == original.level)
+        #expect(imported.goalColumn == original.goalColumn)
+    }
+
+    @Test
+    func nativeFileExportCreatesReadablePNMFile() throws {
+        let draft = LevelEditorDraft()
+        let saved = SavedCustomLevel(
+            id: UUID(), name: "Level / With : Slashes",
+            level: draft.level, goalColumn: draft.goalColumn,
+            savedAt: Date()
+        )
+
+        let url = try LevelFileCodec.makeTemporaryShareURL(for: saved)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        #expect(url.pathExtension == "pnm")
+        #expect(!url.lastPathComponent.contains("/"))
+        let received = try LevelFileCodec.read(from: url)
+        #expect(received.level == saved.level)
+        #expect(received.name == saved.name)
+    }
+
+    @Test
+    func nativeFileReadRejectsIncorrectExtension() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("not-a-level.txt")
+        #expect(throws: LevelFileError.invalidFile) {
+            try LevelFileCodec.read(from: url)
+        }
+    }
 }

@@ -52,6 +52,9 @@ struct LevelShareView: View {
     @State private var showingShare = false
     @State private var copied = false
     @State private var copiedLink = false
+    @State private var showingFileShare = false
+    @State private var fileShareURL: URL?
+    @State private var fileShareError: String?
 
     var body: some View {
         NavigationStack {
@@ -110,6 +113,37 @@ struct LevelShareView: View {
                         description: Text("Check the level and its name.")
                     )
                 }
+
+                VStack(spacing: 10) {
+                    Divider()
+                    Label("Native Level File", systemImage: "square.and.arrow.up")
+                        .font(.headline)
+
+                    Button {
+                        shareNativeFile()
+                    } label: {
+                        Label("Share .pnm File", systemImage: "square.and.arrow.up")
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    Text("Use AirDrop, Messages, or Save to Files. The .pnm file keeps the complete level board and can be imported on another device.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+
+                    if let fileShareError {
+                        Text(fileShareError)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding()
+            }
+            .sheet(isPresented: $showingFileShare) {
+                if let fileShareURL {
+                    LevelActivitySheet(items: [fileShareURL])
+                }
             }
             .navigationTitle("Share Level")
             .navigationBarTitleDisplayMode(.inline)
@@ -120,6 +154,18 @@ struct LevelShareView: View {
                     }
                 }
             }
+        }
+    }
+
+    private func shareNativeFile() {
+        do {
+            fileShareURL = try LevelFileCodec.makeTemporaryShareURL(for: saved)
+            fileShareError = nil
+            showingFileShare = true
+        } catch let error as LevelFileError {
+            fileShareError = error.message
+        } catch {
+            fileShareError = "Unable to prepare the level file for sharing."
         }
     }
 }
