@@ -15,7 +15,7 @@ enum GameControlMode: String, CaseIterable, Identifiable {
     }
 }
 
-enum TouchRegion {
+enum TouchRegion: Equatable {
     case movement
     case action
 }
