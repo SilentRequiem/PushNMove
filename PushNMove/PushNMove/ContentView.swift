@@ -27,6 +27,8 @@ struct ContentView: View {
     @State private var customLevelLibrary = CustomLevelLibrary()
     @State private var customLevelTitle = "Custom Level: Playtest"
     @State private var boardSceneRevision = 0
+    @State private var characterPose: CharacterPose = .idle
+    @State private var characterMotionToken = 0
     @AppStorage("PushNMove.controlMode.v1")
     private var controlModeRaw = GameControlMode.invisible.rawValue
 
@@ -51,26 +53,14 @@ struct ContentView: View {
                     from: gameState.level
                 )
 
-                // Temporary character marker.
-                let player = ModelEntity(
-                    mesh: .generateSphere(
-                        radius: BoardRenderer.blockSize * 0.34
-                    ),
-                    materials: [
-                        SimpleMaterial(
-                            color: .systemOrange,
-                            roughness: 0.7,
-                            isMetallic: false
-                        )
-                    ]
+                // Prefer the Quaternius USDZ character; fall back to
+                // an original, code-generated humanoid until it is bundled.
+                board.addChild(
+                    CharacterActor.make(
+                        for: gameState.player,
+                        in: gameState.level
+                    )
                 )
-
-                player.name = "PlayerMarker"
-                player.position = BoardRenderer.playerPosition(
-                    for: gameState.player,
-                    in: gameState.level
-                )
-                board.addChild(player)
 
                 // Shows the block currently being targeted.
                 let targetMarker = ModelEntity(
@@ -158,12 +148,14 @@ struct ContentView: View {
                 )
 
 
-                if let player = board.findEntity(
-                    named: "PlayerMarker"
+                if let actor = board.findEntity(
+                    named: CharacterActor.rootName
                 ) {
-                    player.position = BoardRenderer.playerPosition(
+                    CharacterActor.update(
+                        actor,
                         for: playerState,
-                        in: level
+                        in: level,
+                        pose: characterPose
                     )
                 }
 
@@ -232,7 +224,7 @@ struct ContentView: View {
             if usingInvisibleControls {
                 InvisibleTouchSurface(
                     enabled: canReceiveTouchInput,
-                    onAction: { gameState.handle($0) },
+                    onAction: { performAction($0) },
                     isGrabbing: { gameState.isGrabbing }
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -392,24 +384,24 @@ struct ContentView: View {
                         HStack(spacing: 8) {
                             if !usingInvisibleControls {
                                 Button(gameState.isGrabbing ? "Release" : "Grab") {
-                                    gameState.handle(
+                                    performAction(
                                         gameState.isGrabbing ? .releaseGrab : .grab
                                     )
                                 }
                                 .disabled(!gameState.isGrabbing && !gameState.canGrab)
 
                                 Button("Jump") {
-                                    gameState.handle(.jump)
+                                    performAction(.jump)
                                 }
                             }
 
                             Button("Undo") {
-                                gameState.handle(.undo)
+                                performAction(.undo)
                             }
                             .disabled(!gameState.canUndo)
 
                             Button("Reset") {
-                                gameState.handle(.reset)
+                                performAction(.reset)
                             }
                         }
                         .buttonStyle(.borderedProminent)
@@ -419,12 +411,12 @@ struct ContentView: View {
                         if showingDebugHUD {
                             HStack(spacing: 8) {
                                 Button("Push (debug)") {
-                                    gameState.handle(.push)
+                                    performAction(.push)
                                 }
                                 .disabled(!gameState.canPush)
 
                                 Button("Pull (debug)") {
-                                    gameState.handle(.pull)
+                                    performAction(.pull)
                                 }
                                 .disabled(!gameState.canPull)
                             }
@@ -584,6 +576,19 @@ struct ContentView: View {
             incomingSharedCode = code
             showingQRImport = true
         }
+        .task(id: characterMotionToken) {
+            // Return one-shot poses to idle/grab without a permanent timer.
+            // Repeated walking actions restart this delay.
+            let token = characterMotionToken
+            try? await Task.sleep(for: .milliseconds(320))
+            guard !Task.isCancelled && characterMotionToken == token else {
+                return
+            }
+            characterPose = CharacterMotion.restingPose(
+                isGrabbing: gameState.isGrabbing,
+                isComplete: gameState.isComplete
+            )
+        }
         .onChange(of: gameState.isComplete) { _, completed in
             if completed {
                 levelProgress.recordCompletion(
@@ -598,6 +603,8 @@ struct ContentView: View {
     private func loadLevel(_ id: Int) {
         selectedLevelID = id
         gameState = LevelCatalog.makeGame(for: id)
+        characterPose = .idle
+        characterMotionToken += 1
         boardSceneRevision += 1
     }
 
@@ -605,6 +612,8 @@ struct ContentView: View {
         customLevelTitle = "Custom Level: Playtest"
         selectedLevelID = 0
         gameState = draft.makeGame()
+        characterPose = .idle
+        characterMotionToken += 1
         boardSceneRevision += 1
         showingEditor = false
     }
@@ -613,8 +622,28 @@ struct ContentView: View {
         customLevelTitle = saved.name
         selectedLevelID = 0
         gameState = saved.makeGame()
+        characterPose = .idle
+        characterMotionToken += 1
         boardSceneRevision += 1
         showingSavedLevels = false
+    }
+
+    private func performAction(_ action: PlayerAction) {
+        let before = gameState.player
+        let beforeLevel = gameState.level
+        let heldBefore = gameState.isGrabbing
+        gameState.handle(action)
+
+        characterPose = CharacterMotion.pose(
+            for: action,
+            before: before,
+            after: gameState.player,
+            levelChanged: beforeLevel != gameState.level,
+            wasGrabbing: heldBefore,
+            isGrabbing: gameState.isGrabbing,
+            isComplete: gameState.isComplete
+        )
+        characterMotionToken += 1
     }
 
     private func moveButton(
@@ -623,7 +652,7 @@ struct ContentView: View {
         label: String
     ) -> some View {
         Button {
-            gameState.handle(.move(direction))
+            performAction(.move(direction))
         } label: {
             Image(systemName: symbol)
                 .frame(width: 40, height: 34)

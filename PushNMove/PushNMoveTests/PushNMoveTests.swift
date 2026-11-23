@@ -2493,4 +2493,139 @@ struct PushNMoveTests {
         #expect(GameControlMode.invisible.rawValue == "invisible")
         #expect(GameControlMode.buttons.rawValue == "buttons")
     }
+
+    // MARK: - Checkpoint 24: Quaternius character animation states
+
+    @Test
+    func characterPoseRestingStatesFollowGrabAndLevelCompletion() {
+        #expect(CharacterMotion.restingPose(isGrabbing: false, isComplete: false) == .idle)
+        #expect(CharacterMotion.restingPose(isGrabbing: true, isComplete: false) == .grab)
+        #expect(CharacterMotion.restingPose(isGrabbing: true, isComplete: true) == .celebrate)
+    }
+
+    @Test
+    func characterWalkingRequiresActualMovement() {
+        let before = PlayerState(column: 2, depth: 2, elevation: 0, facing: .up)
+        var next = before
+        next.column = 3
+        #expect(CharacterMotion.pose(
+            for: .move(.right), before: before, after: next,
+            levelChanged: false, wasGrabbing: false,
+            isGrabbing: false, isComplete: false
+        ) == .walk)
+        #expect(CharacterMotion.pose(
+            for: .move(.left), before: before, after: before,
+            levelChanged: false, wasGrabbing: false,
+            isGrabbing: false, isComplete: false
+        ) == .idle)
+    }
+
+    @Test
+    func characterDistinguishesJumpAndFallFromElevation() {
+        let before = PlayerState(column: 2, depth: 2, elevation: 0, facing: .up)
+        var jumped = before
+        jumped.elevation = 1
+        var fell = before
+        fell.elevation = -1
+        #expect(CharacterMotion.pose(
+            for: .jump, before: before, after: jumped,
+            levelChanged: false, wasGrabbing: false,
+            isGrabbing: false, isComplete: false
+        ) == .jump)
+        #expect(CharacterMotion.pose(
+            for: .move(.right), before: jumped, after: before,
+            levelChanged: false, wasGrabbing: false,
+            isGrabbing: false, isComplete: false
+        ) == .fall)
+    }
+
+    @Test
+    func characterGripChangesPoseWithoutChangingGrid() {
+        let player = PlayerState(column: 2, depth: 2, elevation: 0, facing: .up)
+        #expect(CharacterMotion.pose(
+            for: .grab, before: player, after: player,
+            levelChanged: false, wasGrabbing: false,
+            isGrabbing: true, isComplete: false
+        ) == .grab)
+        #expect(CharacterMotion.pose(
+            for: .releaseGrab, before: player, after: player,
+            levelChanged: false, wasGrabbing: true,
+            isGrabbing: false, isComplete: false
+        ) == .idle)
+    }
+
+    @Test
+    func characterShowsPushAndPullWhileHoldingBlock() {
+        let player = PlayerState(column: 2, depth: 2, elevation: 0, facing: .up)
+        #expect(CharacterMotion.pose(
+            for: .move(.up), before: player, after: player,
+            levelChanged: true, wasGrabbing: true,
+            isGrabbing: true, isComplete: false
+        ) == .push)
+        #expect(CharacterMotion.pose(
+            for: .move(.down), before: player, after: player,
+            levelChanged: true, wasGrabbing: true,
+            isGrabbing: true, isComplete: false
+        ) == .pull)
+    }
+
+    @Test
+    func characterFailedBlockMovementKeepsGrabPose() {
+        let player = PlayerState(column: 2, depth: 2, elevation: 0, facing: .up)
+        #expect(CharacterMotion.pose(
+            for: .move(.up), before: player, after: player,
+            levelChanged: false, wasGrabbing: true,
+            isGrabbing: true, isComplete: false
+        ) == .grab)
+    }
+
+    @Test
+    func characterWinTakesPriorityOverOtherAnimation() {
+        let player = PlayerState(column: 2, depth: 2, elevation: 0, facing: .up)
+        #expect(CharacterMotion.pose(
+            for: .jump, before: player, after: player,
+            levelChanged: false, wasGrabbing: false,
+            isGrabbing: false, isComplete: true
+        ) == .celebrate)
+    }
+
+    @Test
+    func quaterniusClipAliasesMatchActualEmbeddedNames() {
+        let packClips = [
+            "Death", "Defeat", "Idle", "Jump", "PickUp", "Punch",
+            "RecieveHit", "Roll", "Run", "Run_Carry", "SitDown",
+            "StandUp", "Victory", "Walk", "Walk_Carry"
+        ]
+        #expect(CharacterMotion.preferredClipName(
+            for: .idle, from: packClips
+        ) == "Idle")
+        #expect(CharacterMotion.preferredClipName(
+            for: .walk, from: packClips
+        ) == "Walk")
+        #expect(CharacterMotion.preferredClipName(
+            for: .grab, from: packClips
+        ) == "PickUp")
+        #expect(CharacterMotion.preferredClipName(
+            for: .push, from: packClips
+        ) == "Walk_Carry")
+        #expect(CharacterMotion.preferredClipName(
+            for: .jump, from: packClips
+        ) == "Jump")
+        #expect(CharacterMotion.preferredClipName(
+            for: .celebrate, from: packClips
+        ) == "Victory")
+    }
+
+    @Test
+    func quaterniusAliasesHandleMissingOrPrefixedClips() {
+        #expect(CharacterMotion.preferredClipName(
+            for: .idle, from: []
+        ) == nil)
+        #expect(CharacterMotion.preferredClipName(
+            for: .walk, from: ["Character_Walk"]
+        ) == "Character_Walk")
+        #expect(CharacterMotion.preferredClipName(
+            for: .land, from: ["Stand_Up"]
+        ) == "Stand_Up")
+    }
 }
