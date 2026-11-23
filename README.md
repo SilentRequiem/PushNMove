@@ -86,7 +86,8 @@ Imported levels are added as independent local copies. Existing levels are not o
 - **Checkpoint 22:** AirDrop / `.pnm` native sharing and import
 - **Checkpoint 23:** Invisible split-screen touch controls: left drag to move, right tap to jump, right hold to grab
 - **Checkpoint 24 (in progress):** Quaternius `Casual2_Male` USDZ character, action-based animation state and local fallback; see [Character Assets](Docs/Character-Assets.md)
-- Smooth block movement, a modeled goal flag, vibrant environments, lighting, audio, and haptics
+- **Checkpoint 26 (in progress):** smooth push/pull block motion and an original outdoor toy-garden stage; see [Stage and Block Motion](Docs/Outdoor-Stage-and-Block-Motion.md)
+- Future polish: modeled goal flag, richer lighting, audio, and haptics
 - **Perspective / Camera View button:** Switch from the default frontal view to a depth-revealing angled perspective, then return to default. Preserve character position and the same movement rules, keep the wall visible, and offer a clear reset-view action.
 - **360-degree character movement:** Let the character turn and move freely around the play area with continuous directional input, while retaining reliable block interaction, ledge collision, jump targeting, and support checks. Treat analog movement and facing separately from the current four-direction grid rules, and verify how diagonal/free movement should work against the original game reference before changing gameplay.
 - Animated virtual joystick and buttons; alternate tap-to-move controls; selectable options
