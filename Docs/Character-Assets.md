@@ -25,6 +25,8 @@ The Swift gameplay remains grid based. `CharacterMotion.swift` chooses an approp
 
 The individually exported USDZ variants are a prototype integration technique. They load separate meshes/skeletons, so they cost more memory than a single shared character rig. We can optimize with a Reality Composer Pro animation library after the animation set works on-device.
 
+**Sizing correction:** Every variant now uses one shared visual scale and offset calculated from the Idle model. This keeps the actor's size and feet-to-ground alignment consistent when switching between clips. The target rendered size is intentionally smaller than the early Checkpoint 24 build; verify the final scale and footing visually on-device.
+
 **Temporary visual mapping:**
 
 | Game pose | Quaternius clip |
@@ -32,7 +34,7 @@ The individually exported USDZ variants are a prototype integration technique. T
 | Idle | Idle |
 | Walk | Walk |
 | Jump and Fall | Jump |
-| Grab | PickUp |
+| Grab | Shoot_OneHanded (fallback: PickUp) |
 | Push and Pull | Walk_Carry |
 | Land | StandUp |
 | Win | Victory |
@@ -67,7 +69,9 @@ fi
 
 **Avoid running the relative `tools/` path from `~`.** Blender interprets it relative to your current working directory, not the Xcode project. The sample above uses `$PWD` for absolute paths. Replace `BLENDER` with your installation's path if needed.
 
-6. The exporter should create `QuaterniusHero_Idle.usdz`, `QuaterniusHero_Walk.usdz`, `QuaterniusHero_Jump.usdz`, `QuaterniusHero_PickUp.usdz`, `QuaterniusHero_Walk_Carry.usdz`, `QuaterniusHero_Run.usdz`, `QuaterniusHero_Run_Carry.usdz`, `QuaterniusHero_StandUp.usdz`, and `QuaterniusHero_Victory.usdz` in the app source folder.
+6. The exporter should create `QuaterniusHero_Idle.usdz`, `QuaterniusHero_Walk.usdz`, `QuaterniusHero_Jump.usdz`, `QuaterniusHero_PickUp.usdz`, **`QuaterniusHero_Shoot_OneHanded.usdz`**, `QuaterniusHero_Walk_Carry.usdz`, `QuaterniusHero_Run.usdz`, `QuaterniusHero_Run_Carry.usdz`, `QuaterniusHero_StandUp.usdz`, and `QuaterniusHero_Victory.usdz` in the app source folder.
+
+   **Already exported the other clips?** Pull the updated `tools/export_quaternius_blender.py` and rerun the same command. The exporter will overwrite those variants and create the new `QuaterniusHero_Shoot_OneHanded.usdz` file. You don't need to download the character pack again.
 7. Open `PushNMove/PushNMove.xcodeproj` and check that the generated USDZ files appear in the app target and are included in **Build Phases → Copy Bundle Resources**.
 8. Press **Cmd + B**, then run the app on your iPhone. The code-generated fallback will be used if the USDZ assets aren't found.
 9. Inspect the export in **Reality Composer Pro** if the character is invisible, incorrectly oriented, distorted, or missing animation. USD skeleton export compatibility varies with Blender and Xcode versions.
