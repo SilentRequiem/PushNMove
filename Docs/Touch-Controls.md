@@ -22,7 +22,7 @@ The left and right fingers are tracked independently, even when one finger cross
 
 The left control has an 18-point dead zone to reject accidental motion. The repeat interval is 0.17 seconds while held outside that zone. Short right taps allow up to 28 points of travel and must end before the 0.28-second hold threshold.
 
-These are **prototype tuning values** and can be adjusted after device testing.
+These are **prototype tuning values** that can be adjusted after device testing.
 
 ## Classic fallback
 
@@ -55,6 +55,6 @@ See Apple's [multitouch UIKit guide](https://developer.apple.com/documentation/u
 
 This checkpoint does not implement tap-to-move pathfinding, an animated visible stick, on-screen button animations, 3D character animation, controller remapping, or accessibility switches. Those remain in the project roadmap.
 
-A later checkpoint will add a **Perspective / Camera View** button to make block depth and character placement easier to inspect. It should switch from the usual view to an angled view and back without changing the puzzle state or touch direction mapping.
+Checkpoint 25 added a **Perspective / Camera View** button to inspect block depth from the front, left, or right. It switches viewpoints without changing the puzzle state or touch direction mapping.
 
 **Known testing limit:** Unit tests cover touch direction classification, thresholds, and timing decisions. The true multi-finger interaction and UIKit/SwiftUI hit testing need a physical-device check.
