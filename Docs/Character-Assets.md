@@ -74,7 +74,7 @@ fi
 
 The generated USDZ files can be committed to this independent repo under the pack's CC0 terms after verifying the files on the iPhone. Check file sizes before committing. Don't commit the original 74 MB ZIP just to use one character.
 
-**Important:** This Blender script has not been executed in our current environment, which has no Blender, Xcode, or RealityKit. It's a conversion helper and must be validated on macOS. A successful USDZ export does not guarantee its skeleton animation works in RealityKit.
+**Conversion status (November 23, 2026):** The Blender export was successfully run on macOS with Blender 5.2.3, and the resulting USDZ files were placed in the local Xcode project. Rendering, skeletal playback, target membership, and on-device performance still need verification. A successful USDZ export alone does not guarantee animations work in RealityKit.
 
 See Apple [RealityKit animation resources](https://developer.apple.com/documentation/realitykit/animationresource), [Loading entities from a file](https://developer.apple.com/documentation/realitykit/loading-entities-from-a-file), and [Creating USD files for Apple devices](https://developer.apple.com/documentation/usd/creating-usd-files-for-apple-devices).
 
