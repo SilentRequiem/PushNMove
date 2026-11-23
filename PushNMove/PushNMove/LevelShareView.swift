@@ -132,8 +132,7 @@ struct LevelShareView: View {
 
                     if let fileShareURL {
                         ShareLink(
-                            item: NativeLevelShareItem(url: fileShareURL),
-                            preview: SharePreview(saved.name)
+                            item: NativeLevelShareItem(url: fileShareURL)
                         ) {
                             Label("Share .pnm File", systemImage: "square.and.arrow.up")
                         }
