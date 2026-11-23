@@ -49,6 +49,7 @@ enum BoardRenderer {
         // The garden is visual scenery only. Keep the puzzle's original
         // collision and level geometry completely separate.
         boardRoot.addChild(StageEnvironment.make(for: level))
+        boardRoot.addChild(StageLighting.make())
 
         boardRoot.addChild(
             GroupRenderer.makeLayer(from: level)
