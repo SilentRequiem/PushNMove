@@ -16,6 +16,12 @@ enum GroupRenderer {
     private static let edgeDepth: Float = 0.003
     private static let depthMarkerPrefix = "RenderedDepth_"
     private static let transitionDuration: TimeInterval = 0.14
+    private static let sparkleName = "BlockMoveSparkles"
+    static let sparkleCount = 5
+
+    static func sparkleFrontOffset(for depth: UInt8) -> Float {
+        blockLength(for: depth) / 2 + 0.008
+    }
 
     static func blockLength(for depth: UInt8) -> Float {
         BoardRenderer.blockSize + Float(depth) * BoardRenderer.depthStep
@@ -138,6 +144,63 @@ enum GroupRenderer {
             duration: transitionDuration,
             timingFunction: .easeInOut
         )
+        pulseSparkles(on: shape, at: region.pullDepth)
+    }
+
+    /// A brief reusable, geometry-only gleam for successful depth changes.
+    /// Once faded to near zero size it costs no new persistent entities.
+    private static func pulseSparkles(on shape: Entity, at depth: UInt8) {
+        let root: Entity
+        if let existing = shape.children.first(where: {
+            $0.name == sparkleName
+        }) {
+            root = existing
+        } else {
+            let created = Entity()
+            created.name = sparkleName
+            let colors: [UIColor] = [
+                .white, .systemYellow, .systemMint
+            ]
+            for index in 0..<sparkleCount {
+                let dot = ModelEntity(
+                    mesh: .generateSphere(radius: 0.004),
+                    materials: [
+                        UnlitMaterial(color: colors[index % colors.count])
+                    ]
+                )
+                dot.name = "Sparkle_\(index)"
+                created.addChild(dot)
+            }
+            shape.addChild(created)
+            root = created
+        }
+
+        root.position.z = sparkleFrontOffset(for: depth)
+        root.isEnabled = true
+        let count = Float(sparkleCount)
+        for (index, dot) in root.children.enumerated() {
+            dot.stopAllAnimations(recursive: false)
+            var start = dot.transform
+            start.translation = [0, 0, 0]
+            start.scale = SIMD3<Float>(repeating: 1)
+            dot.transform = start
+
+            let angle = Float(index) * (Float.pi * 2 / count)
+            var destination = start
+            destination.translation = [
+                cos(angle) * 0.034,
+                sin(angle) * 0.034,
+                0.005
+            ]
+            destination.scale = SIMD3<Float>(repeating: 0.02)
+
+            dot.move(
+                to: destination,
+                relativeTo: root,
+                duration: 0.28,
+                timingFunction: .easeOut
+            )
+        }
     }
 
     private static func makeShape(
