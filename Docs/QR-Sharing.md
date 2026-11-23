@@ -1,6 +1,6 @@
 # Push N' Move QR sharing (PNM1)
 
-This project uses an original, offline QR payload. It does **not** use the Nintendo Pushmo / Pushmo World QR format.
+This project uses its own offline QR payload, identified by the `PNM1:` prefix.
 
 ## Supported level data
 - Canvas width: 3–16 columns
