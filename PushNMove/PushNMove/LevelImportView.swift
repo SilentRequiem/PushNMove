@@ -53,11 +53,26 @@ struct LevelQRScannerView: UIViewControllerRepresentable {
 
         func dataScanner(
             _ dataScanner: DataScannerViewController,
+            didAdd addedItems: [RecognizedItem],
+            allItems: [RecognizedItem]
+        ) {
+            for item in addedItems {
+                accept(item)
+            }
+        }
+
+        func dataScanner(
+            _ dataScanner: DataScannerViewController,
             didTapOn item: RecognizedItem
         ) {
+            accept(item)
+        }
+
+        private func accept(_ item: RecognizedItem) {
             guard !hasScanned,
                   case .barcode(let barcode) = item,
-                  let text = barcode.payloadStringValue else {
+                  let text = barcode.payloadStringValue,
+                  LevelDeepLink.code(from: text) != nil else {
                 return
             }
 
@@ -69,7 +84,18 @@ struct LevelQRScannerView: UIViewControllerRepresentable {
 
 struct LevelImportView: View {
     let library: CustomLevelLibrary
+    let initialCode: String
     let onImported: (SavedCustomLevel) -> Void
+
+    init(
+        library: CustomLevelLibrary,
+        initialCode: String = "",
+        onImported: @escaping (SavedCustomLevel) -> Void
+    ) {
+        self.library = library
+        self.initialCode = initialCode
+        self.onImported = onImported
+    }
 
     @Environment(\.dismiss) private var dismiss
 
@@ -144,7 +170,7 @@ struct LevelImportView: View {
                     showingCamera = false
                     importCode(code)
                 }
-                .navigationTitle("Tap a QR Code")
+                .navigationTitle("Scan a QR Code")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -154,6 +180,15 @@ struct LevelImportView: View {
                     }
                 }
             }
+        }
+        .onAppear {
+            inputCode = initialCode
+            if !initialCode.isEmpty {
+                status = "Shared level link received. Tap Import Code to save it."
+            }
+        }
+        .onChange(of: initialCode) { _, newCode in
+            inputCode = newCode
         }
         .onChange(of: selectedPhoto) { _, item in
             guard let item else { return }
@@ -218,7 +253,12 @@ struct LevelImportView: View {
 
     private func importCode(_ code: String) {
         do {
-            let decoded = try LevelShareCodec.decode(code)
+            guard let payload = LevelDeepLink.code(from: code) else {
+                status = "This is not a Push N' Move QR code."
+                return
+            }
+
+            let decoded = try LevelShareCodec.decode(payload)
 
             guard let saved = library.importShared(decoded) else {
                 status = "This level could not be saved."

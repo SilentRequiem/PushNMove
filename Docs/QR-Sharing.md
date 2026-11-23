@@ -27,15 +27,27 @@ A QR encodes the ASCII prefix `PNM1:` and URL-safe, unpadded Base64 of:
 The checksum detects accidental corruption, not malicious tampering. Decode rejects invalid sizes, lengths, colors, goal positions, checksum mismatches, unsupported versions, and structurally invalid levels.
 
 ## Export
-Open **My Levels**, tap the QR button beside a saved level, then choose **Share QR** or **Copy Code**. The iOS share sheet can save or send the QR image and its accompanying text.
+Open **My Levels**, tap the QR button beside a saved level, then choose **Share QR**, **Copy Link**, or **Copy Code**. New QR images contain `pushnmove://import?code=PNM1%3A...`, so the iPhone Camera can offer to open the app when the URL scheme is registered. **Copy Code** keeps the original compact `PNM1:` payload for older builds.
 
-## Import
-Open the **Options** menu, choose **Import QR Level**, and:
-- Scan a QR with the camera on supported iPhone or iPad hardware
-- Choose an image containing a QR from Photos (usable in the simulator)
-- Paste a previously copied `PNM1:` code
+## Import within Push N' Move
+Tap the QR-scan icon beside **My Levels**, or open **Options → Import QR Level**. You can:
+- Select **Scan Camera** and point the camera at a QR. Supported codes are recognized automatically, with no tap on the detected code required
+- Choose a QR screenshot from Photos (works in the simulator)
+- Paste a legacy `PNM1:` code or a new `pushnmove://` link
 
-A valid code is saved as a new entry in My Levels and opened for play. No internet connection or server is needed for encoding/decoding.
+A valid code is saved as a new entry in My Levels and opened for play. Unrelated QR codes are ignored by the live scanner; malformed data is rejected when importing.
+
+## Open directly from the iPhone Camera
+This **requires a one-time app URL scheme registration in Xcode** because the existing app target uses an automatically generated Info.plist:
+
+1. Select the **PushNMove** target in Xcode, then **Info → URL Types → +**.
+2. Set **Identifier** to `com.pushnmove.level-import` and **URL Schemes** to `pushnmove`. Leave the Role as Editor.
+3. Build and reinstall Push N' Move on the iPhone. Codes made by an older build should be regenerated, since old QR images only contain `PNM1:` data rather than a link.
+4. Display a new QR image on another device and scan it using the iPhone Camera. Choose to open it in Push N' Move. The app opens its import screen with the code prefilled; tap **Import Code** to save and play it.
+
+No website, account, or server is required. This is a custom scheme, not an HTTPS Universal Link; another app could register the same scheme, so always verify imported level contents. If Camera doesn't offer to open the app, use the **Scan QR** button inside Push N' Move, or screenshot import.
+
+**Caution:** Changing only the Swift code does not register the scheme. Both Debug and Release builds should use the same URL Type after adding it in Xcode.
 
 ## Validation checklist
 1. Resize a draft to 16×16, paint several blocks, and save it.

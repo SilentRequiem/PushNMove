@@ -22,6 +22,7 @@ struct ContentView: View {
     @State private var editorDraft = LevelEditorDraft()
     @State private var showingSavedLevels = false
     @State private var showingQRImport = false
+    @State private var incomingSharedCode = ""
     @State private var customLevelLibrary = CustomLevelLibrary()
     @State private var customLevelTitle = "Custom Level: Playtest"
     @State private var boardSceneRevision = 0
@@ -236,6 +237,15 @@ struct ContentView: View {
                     }
                     .buttonStyle(.bordered)
 
+                    Button {
+                        incomingSharedCode = ""
+                        showingQRImport = true
+                    } label: {
+                        Image(systemName: "qrcode.viewfinder")
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel("Scan QR Level")
+
                     Spacer()
 
                     Text("\(levelProgress.completedCount)/\(LevelCatalog.levels.count) cleared")
@@ -244,6 +254,7 @@ struct ContentView: View {
 
                     Menu {
                         Button {
+                            incomingSharedCode = ""
                             showingQRImport = true
                         } label: {
                             Label("Import QR Level", systemImage: "qrcode.viewfinder")
@@ -472,10 +483,22 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $showingQRImport) {
-            LevelImportView(library: customLevelLibrary) { saved in
+            LevelImportView(
+                library: customLevelLibrary,
+                initialCode: incomingSharedCode
+            ) { saved in
                 playSavedLevel(saved)
                 showingQRImport = false
+                incomingSharedCode = ""
             }
+        }
+        .onOpenURL { url in
+            guard let code = LevelDeepLink.code(from: url.absoluteString) else {
+                return
+            }
+
+            incomingSharedCode = code
+            showingQRImport = true
         }
         .onChange(of: gameState.isComplete) { _, completed in
             if completed {

@@ -1551,7 +1551,7 @@ struct PushNMoveTests {
         var history = EditorChangeHistory()
 
         history.beginStroke(current: draft)
-        draft.apply(.red, x: 0, y: 0)
+        draft.apply(.green, x: 0, y: 0)
         history.endStroke(current: draft)
 
         if let previous = history.undo(current: draft) {
@@ -1561,7 +1561,7 @@ struct PushNMoveTests {
         #expect(history.canRedo)
 
         history.beginStroke(current: draft)
-        draft.apply(.green, x: 0, y: 0)
+        draft.apply(.blue, x: 0, y: 0)
         history.endStroke(current: draft)
 
         #expect(!history.canRedo)
@@ -1655,7 +1655,9 @@ struct PushNMoveTests {
             draft.level.cell(x: $0, y: 1)
         }
 
-        #expect(draft.resize(width: 7, height: 4))
+        let resizeResult1 = draft.resize(width: 7, height: 4)
+
+        #expect(resizeResult1)
         #expect(draft.level.width == 7)
         #expect(draft.level.height == 4)
 
@@ -1673,7 +1675,9 @@ struct PushNMoveTests {
         var draft = LevelEditorDraft()
         draft.apply(.goal, x: 4, y: 0)
 
-        #expect(draft.resize(width: 3, height: 2))
+        let resizeResult2 = draft.resize(width: 3, height: 2)
+
+        #expect(resizeResult2)
         #expect(draft.goalColumn == 2)
         #expect(draft.canPlaytest)
     }
@@ -1683,17 +1687,23 @@ struct PushNMoveTests {
         var draft = LevelEditorDraft()
         let original = draft
 
-        #expect(!draft.resize(width: 17, height: 2))
-        #expect(!draft.resize(width: 2, height: 2))
-        #expect(!draft.resize(width: 5, height: 1))
-        #expect(!draft.resize(width: 5, height: 17))
+        let resizeResult3 = draft.resize(width: 17, height: 2)
+
+        #expect(!resizeResult3)
+        let resizeResult4 = draft.resize(width: 2, height: 2)
+        #expect(!resizeResult4)
+        let resizeResult5 = draft.resize(width: 5, height: 1)
+        #expect(!resizeResult5)
+        let resizeResult6 = draft.resize(width: 5, height: 17)
+        #expect(!resizeResult6)
         #expect(draft == original)
     }
 
     @Test
     func largeCustomGameUsesCenteredStartPosition() {
         var draft = LevelEditorDraft()
-        #expect(draft.resize(width: 15, height: 9))
+        let resizeResult7 = draft.resize(width: 15, height: 9)
+        #expect(resizeResult7)
         let game = draft.makeGame()
 
         #expect(game.level.width == 15)
@@ -1709,7 +1719,8 @@ struct PushNMoveTests {
         defer { defaults.removePersistentDomain(forName: name) }
 
         var draft = LevelEditorDraft()
-        #expect(draft.resize(width: 16, height: 16))
+        let resizeResult8 = draft.resize(width: 16, height: 16)
+        #expect(resizeResult8)
         draft.apply(.blue, x: 15, y: 15)
 
         let library = CustomLevelLibrary(defaults: defaults)
@@ -1717,9 +1728,9 @@ struct PushNMoveTests {
 
         let reopened = CustomLevelLibrary(defaults: defaults)
         #expect(reopened.savedLevels.count == 1)
-        #expect(reopened.savedLevels[0].level.width == 16)
-        #expect(reopened.savedLevels[0].level.height == 16)
-        #expect(reopened.savedLevels[0].level.cell(x: 15, y: 15)?.colorIndex == 2)
+        #expect(reopened.savedLevels.first?.level.width == 16)
+        #expect(reopened.savedLevels.first?.level.height == 16)
+        #expect(reopened.savedLevels.first?.level.cell(x: 15, y: 15)?.colorIndex == 2)
     }
 
     @Test
@@ -1751,7 +1762,8 @@ struct PushNMoveTests {
     @Test
     func qrCodeRoundTripPreservesMaximumGrid() throws {
         var draft = LevelEditorDraft()
-        #expect(draft.resize(width: 16, height: 16))
+        let resizeResult9 = draft.resize(width: 16, height: 16)
+        #expect(resizeResult9)
 
         for y in 0..<16 {
             for x in 0..<16 {
@@ -1895,7 +1907,8 @@ struct PushNMoveTests {
         let original = draft
 
         history.beginStroke(current: draft)
-        #expect(draft.resize(width: 9, height: 6))
+        let resizeResult10 = draft.resize(width: 9, height: 6)
+        #expect(resizeResult10)
         history.endStroke(current: draft)
 
         #expect(history.undoCount == 1)
@@ -1930,6 +1943,108 @@ struct PushNMoveTests {
         let reopened = LevelProgress(defaults: defaults)
         #expect(reopened.isComplete(1))
         #expect(reopened.bestMoves(for: 1) == 7)
+    }
+
+
+    @Test
+    func deepLinkQRRoundTripPreservesLevel() throws {
+        let saved = SavedCustomLevel(
+            id: UUID(),
+            name: "Camera QR Test",
+            level: LevelEditorDraft().level,
+            goalColumn: 2,
+            savedAt: Date()
+        )
+
+        let code = try LevelShareCodec.encode(saved)
+        let link = LevelDeepLink.makeURL(for: code)
+
+        #expect(link?.scheme == "pushnmove")
+        #expect(link?.host == "import")
+        #expect(link != nil)
+
+        guard let link,
+              let extractedCode = LevelDeepLink.code(from: link.absoluteString)
+        else { return }
+
+        #expect(extractedCode == code)
+        let decoded = try LevelShareCodec.decode(extractedCode)
+        #expect(decoded.level == saved.level)
+        #expect(decoded.name == saved.name)
+    }
+
+    @Test
+    func legacyQRPayloadStillWorksWithoutDeepLink() throws {
+        let saved = SavedCustomLevel(
+            id: UUID(),
+            name: "Old QR",
+            level: LevelEditorDraft().level,
+            goalColumn: 2,
+            savedAt: Date()
+        )
+
+        let legacyCode = try LevelShareCodec.encode(saved)
+        let importedCode = LevelDeepLink.code(from: legacyCode)
+
+        #expect(importedCode == legacyCode)
+        let decoded = try LevelShareCodec.decode(legacyCode)
+        #expect(decoded.name == "Old QR")
+    }
+
+    @Test
+    func deepLinkRejectsOtherSchemesAndRoutes() throws {
+        let saved = SavedCustomLevel(
+            id: UUID(),
+            name: "Reject Link",
+            level: LevelEditorDraft().level,
+            goalColumn: 2,
+            savedAt: Date()
+        )
+        let code = try LevelShareCodec.encode(saved)
+        let encoded = code.addingPercentEncoding(
+            withAllowedCharacters: .urlQueryAllowed
+        ) ?? code
+
+        #expect(LevelDeepLink.code(from: "https://example.com/?code=\(encoded)") == nil)
+        #expect(LevelDeepLink.code(from: "pushnmove://wrong?code=\(encoded)") == nil)
+        #expect(LevelDeepLink.code(from: "pushnmove://import/other?code=\(encoded)") == nil)
+        #expect(LevelDeepLink.code(from: "pushnmove://import?code=\(encoded)&extra=1") == nil)
+    }
+
+    @Test
+    func deepLinkRejectsInvalidLevelPayload() {
+        #expect(LevelDeepLink.makeURL(for: "PNM1:broken") == nil)
+        #expect(LevelDeepLink.code(from: "not a qr code") == nil)
+        #expect(LevelDeepLink.code(from: "https://openai.com") == nil)
+    }
+
+    @Test
+    func deepLinkSharesQRWithoutAccounts() throws {
+        var draft = LevelEditorDraft()
+        let didResize = draft.resize(width: 12, height: 8)
+        #expect(didResize)
+
+        let saved = SavedCustomLevel(
+            id: UUID(),
+            name: "Offline QR Level",
+            level: draft.level,
+            goalColumn: draft.goalColumn,
+            savedAt: Date()
+        )
+
+        let compactCode = try LevelShareCodec.encode(saved)
+        guard let url = LevelDeepLink.makeURL(for: compactCode),
+              let code = LevelDeepLink.code(from: url.absoluteString)
+        else {
+            Issue.record("Cannot produce shareable link")
+            return
+        }
+
+        let imported = try LevelShareCodec.decode(code)
+        #expect(imported.level.width == 12)
+        #expect(imported.level.height == 8)
+        #expect(imported.level == saved.level)
+        #expect(imported.isValid)
     }
 
 }
