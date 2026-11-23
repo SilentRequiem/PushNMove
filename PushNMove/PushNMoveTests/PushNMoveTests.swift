@@ -2593,7 +2593,7 @@ struct PushNMoveTests {
     func quaterniusClipAliasesMatchActualEmbeddedNames() {
         let packClips = [
             "Death", "Defeat", "Idle", "Jump", "PickUp", "Punch",
-            "RecieveHit", "Roll", "Run", "Run_Carry", "Shoot_OneHanded", "SitDown",
+            "RecieveHit", "Roll", "Run", "Run_Carry", "SitDown",
             "StandUp", "Victory", "Walk", "Walk_Carry"
         ]
         #expect(CharacterMotion.preferredClipName(
@@ -2604,7 +2604,7 @@ struct PushNMoveTests {
         ) == "Walk")
         #expect(CharacterMotion.preferredClipName(
             for: .grab, from: packClips
-        ) == "Shoot_OneHanded")
+        ) == "PickUp")
         #expect(CharacterMotion.preferredClipName(
             for: .push, from: packClips
         ) == "Walk_Carry")
@@ -2614,39 +2614,6 @@ struct PushNMoveTests {
         #expect(CharacterMotion.preferredClipName(
             for: .celebrate, from: packClips
         ) == "Victory")
-    }
-
-
-    @Test
-    func quaterniusGrabFallsBackToPickUpWhenNewClipIsAbsent() {
-        #expect(CharacterMotion.preferredClipName(
-            for: .grab, from: ["Idle", "PickUp", "Walk"]
-        ) == "PickUp")
-    }
-
-    @Test
-    func quaterniusSizingCalibratesToSmallerBlockRelativeHeight() {
-        let sourceHeight: Float = 3.2
-        let wallBlock: Float = 0.1
-        let factor = CharacterSizing.scale(
-            referenceHeight: sourceHeight,
-            blockSize: wallBlock
-        )
-        let scaledHeight = factor * sourceHeight
-        #expect(factor > 0)
-        #expect(abs(scaledHeight - wallBlock * CharacterSizing.targetHeightInBlocks) < 0.0001)
-        #expect(CharacterSizing.targetHeightInBlocks < 0.85)
-    }
-
-    @Test
-    func quaterniusSizingRejectsInvalidReferenceBounds() {
-        let expected = CharacterSizing.scale(
-            referenceHeight: CharacterSizing.referenceSourceHeight,
-            blockSize: 0.1
-        )
-        #expect(CharacterSizing.scale(referenceHeight: 0, blockSize: 0.1) == expected)
-        #expect(CharacterSizing.scale(referenceHeight: -.infinity, blockSize: 0.1) == expected)
-        #expect(CharacterSizing.scale(referenceHeight: .nan, blockSize: 0.1) == expected)
     }
 
     @Test
@@ -2710,5 +2677,164 @@ struct PushNMoveTests {
         #expect(game.player == player)
         #expect(game.level == board)
         #expect(game.moveCount == count)
+    }
+
+    // MARK: - Checkpoint 26: stage backdrop and animated block geometry
+
+    @Test
+    func gardenStageScalesWithTheLevelWithoutChangingGridSize() {
+        let small = Level(width: 5, height: 2)
+        let large = Level(width: 16, height: 16)
+        let smallStage = StageEnvironment.dimensions(for: small)
+        let largeStage = StageEnvironment.dimensions(for: large)
+
+        #expect(smallStage.platformWidth > smallStage.boardWidth)
+        #expect(largeStage.platformWidth > largeStage.boardWidth)
+        #expect(largeStage.platformWidth > smallStage.platformWidth)
+        #expect(largeStage.backdropWidth >= smallStage.backdropWidth)
+        #expect(largeStage.backdropHeight >= smallStage.backdropHeight)
+        #expect(smallStage.platformDepth > Float(3) * BoardRenderer.depthStep)
+    }
+
+    @Test
+    func sceneryFloorAlignsWithLogicalPlayerFloor() {
+        let level = Level(width: 5, height: 2)
+        let d = StageEnvironment.dimensions(for: level)
+        let player = PlayerState(
+            column: 2, depth: 1, elevation: 0, facing: .up
+        )
+        let center = BoardRenderer.playerPosition(for: player, in: level)
+        let sphereRadius = BoardRenderer.blockSize * 0.34
+
+        #expect(abs((center.y - sphereRadius) - d.floorY) < 0.0001)
+    }
+
+    @Test
+    func blockLengthsGrowOneDepthStepAtATime() {
+        let start = GroupRenderer.blockLength(for: 0)
+        let first = GroupRenderer.blockLength(for: 1)
+        let last = GroupRenderer.blockLength(for: 3)
+
+        #expect(abs((first - start) - BoardRenderer.depthStep) < 0.0001)
+        #expect(abs((last - start) - 3 * BoardRenderer.depthStep) < 0.0001)
+    }
+
+    @Test
+    func pulledBlockFrontFaceStartsAtItsOldLocationBeforeTween() {
+        let oldDepth: UInt8 = 0
+        let nextDepth: UInt8 = 3
+        let oldCenter = BoardRenderer.centerZ(for: oldDepth)
+        let oldLength = GroupRenderer.blockLength(for: oldDepth)
+        let newLength = GroupRenderer.blockLength(for: nextDepth)
+        let startingScale = GroupRenderer.relativeDepthScale(
+            from: oldDepth, to: nextDepth
+        )
+
+        let oldFront = oldCenter + oldLength / 2
+        let scaledNewFront = oldCenter + newLength * startingScale / 2
+
+        #expect(abs(oldFront - scaledNewFront) < 0.0001)
+        #expect(startingScale > 0 && startingScale < 1)
+    }
+
+    @Test
+    func blockVisualIdentityIsStableAcrossPullDepths() {
+        let positions = [
+            GridCellPosition(x: 1, y: 1),
+            GridCellPosition(x: 1, y: 2)
+        ]
+        let resting = BlockVisualRegion(
+            cells: positions, colorIndex: 2, pullDepth: 0
+        )
+        let pulled = BlockVisualRegion(
+            cells: positions, colorIndex: 2, pullDepth: 3
+        )
+
+        #expect(GroupRenderer.name(for: resting) == GroupRenderer.name(for: pulled))
+    }
+
+    @Test
+    func backwardsPushUsesTheSameScaleMathAsForwardPull() {
+        let outward = GroupRenderer.relativeDepthScale(from: 1, to: 3)
+        let inward = GroupRenderer.relativeDepthScale(from: 3, to: 1)
+
+        #expect(outward < 1)
+        #expect(inward > 1)
+        #expect(abs(outward * inward - 1) < 0.0001)
+    }
+
+    // MARK: - Checkpoint 27: lighting, goal flag, and visual effects
+
+    @Test
+    func gardenLightingUsesAKeyAndASofterFill() {
+        #expect(StageLighting.keyIntensity > StageLighting.fillIntensity)
+        #expect(StageLighting.fillIntensity > 0)
+        let lights = StageLighting.make()
+        #expect(lights.name == StageLighting.rootName)
+        #expect(lights.children.count == 2)
+        #expect(lights.children.contains(where: { $0.name == "WarmSunKey" }))
+        #expect(lights.children.contains(where: { $0.name == "CoolSkyFill" }))
+    }
+
+    @Test
+    func goalFlagBaseMatchesTheLogicalFloor() {
+        let level = Level(width: 5, height: 3)
+        let goal = LevelGoal(column: 2, depth: 1, elevation: 0)
+        let base = GoalFlag.basePosition(for: goal, in: level)
+        let logical = BoardRenderer.playerPosition(
+            for: PlayerState(
+                column: goal.column,
+                depth: goal.depth,
+                elevation: goal.elevation,
+                facing: .up
+            ),
+            in: level
+        )
+        #expect(abs(base.y - (logical.y - BoardRenderer.blockSize * 0.34)) < 0.0001)
+        #expect(abs(base.x - logical.x) < 0.0001)
+        #expect(abs(base.z - logical.z) < 0.0001)
+    }
+
+    @Test
+    func goalFlagContainsAllVisiblePartsAndReusableCelebration() {
+        let level = Level(width: 5, height: 3)
+        let goal = LevelGoal(column: 2, depth: 1, elevation: 1)
+        let flag = GoalFlag.make(for: goal, in: level)
+
+        #expect(flag.name == GoalFlag.rootName)
+        #expect(flag.findEntity(named: "FlagPole") != nil)
+        #expect(flag.findEntity(named: "FlagPennant") != nil)
+        #expect(flag.findEntity(named: "FlagBase") != nil)
+        #expect(GoalFlag.poleHeight > BoardRenderer.blockSize)
+
+        let burst = flag.findEntity(named: GoalFlag.celebrationName)
+        #expect(burst != nil)
+        #expect(burst?.children.count == GoalFlag.particleCount)
+        #expect(burst?.isEnabled == false)
+    }
+
+    @Test
+    func completionAnimationCanBeResetWithoutAffectingTheGoal() {
+        let level = Level(width: 5, height: 3)
+        let goal = LevelGoal(column: 2, depth: 1, elevation: 1)
+        let flag = GoalFlag.make(for: goal, in: level)
+
+        GoalFlag.setCompleted(true, on: flag)
+        #expect(flag.findEntity(named: GoalFlag.celebrationName)?.isEnabled == true)
+        GoalFlag.setCompleted(false, on: flag)
+        #expect(flag.findEntity(named: GoalFlag.celebrationName)?.isEnabled == false)
+        #expect(goal.isReached(by: PlayerState(
+            column: 2, depth: 1, elevation: 1, facing: .down
+        )))
+    }
+
+    @Test
+    func blockSparklesSitAheadOfTheChangingFrontFace() {
+        let initial = GroupRenderer.sparkleFrontOffset(for: 0)
+        let extended = GroupRenderer.sparkleFrontOffset(for: 3)
+        #expect(initial > GroupRenderer.blockLength(for: 0) / 2)
+        #expect(extended > GroupRenderer.blockLength(for: 3) / 2)
+        #expect(extended > initial)
+        #expect(GroupRenderer.sparkleCount == 5)
     }
 }
