@@ -2127,25 +2127,30 @@ struct PushNMoveTests {
 
     @Test
     func sidePullExplainsWhenFootingWouldBeLost() {
-        let game = GameState()
-        game.level.setCell(
+        // Isolate the target so adjacent prototype colors cannot create
+        // a separate group-depth failure before the footing check.
+        var board = Level(width: 5, height: 5)
+        board.setCell(
             x: 1, y: 4,
             cell: .block(colorIndex: 1, pullDepth: 1)
         )
-        game.level.setCell(
+        board.setCell(
             x: 2, y: 3,
             cell: .block(colorIndex: 2, pullDepth: 1)
         )
-        game.player = PlayerState(
+        let startingPlayer = PlayerState(
             column: 1, depth: 1, elevation: 1, facing: .right
         )
+        let game = GameState(level: board, start: startingPlayer)
+        #expect(game.targetGroupCount == 1)
+
         game.handle(.grab)
         #expect(game.isGrabbing)
 
         game.handle(.move(.down))
         #expect(game.statusText.contains("lose your footing"))
-        #expect(game.player.depth == 1)
-        #expect(game.level.cell(x: 2, y: 3)?.pullDepth == 1)
+        #expect(game.player == startingPlayer)
+        #expect(game.level == board)
     }
 
     @Test
