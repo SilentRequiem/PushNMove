@@ -37,6 +37,11 @@ struct ContentView: View {
             Color.black
                 .ignoresSafeArea()
 
+            KeyboardInputView { action in
+                perform(action)
+            }
+            .frame(width: 0, height: 0)
+
             RealityView { content in
                 content.camera = .virtual
 
