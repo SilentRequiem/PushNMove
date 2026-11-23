@@ -335,11 +335,12 @@ struct ContentView: View {
                         .font(.caption)
                         .foregroundStyle(.white)
 
-                        if showingDebugHUD {
-                            Text(gameState.statusText)
-                                .font(.caption)
-                                .foregroundStyle(.white)
+                        Text(gameState.statusText)
+                            .font(.caption)
+                            .foregroundStyle(gameState.isGrabbing ? .mint : .white)
+                            .accessibilityLabel(gameState.statusText)
 
+                        if showingDebugHUD {
                             Text(
                                 gameState.targetPullDepth.map {
                                     "Target: \(gameState.targetGroupCount) blocks | Depth: \($0) / 3"
@@ -354,15 +355,12 @@ struct ContentView: View {
                         }
 
                         HStack(spacing: 8) {
-                            Button("Push") {
-                                gameState.handle(.push)
+                            Button(gameState.isGrabbing ? "Release" : "Grab") {
+                                gameState.handle(
+                                    gameState.isGrabbing ? .releaseGrab : .grab
+                                )
                             }
-                            .disabled(!gameState.canPush)
-
-                            Button("Pull") {
-                                gameState.handle(.pull)
-                            }
-                            .disabled(!gameState.canPull)
+                            .disabled(!gameState.isGrabbing && !gameState.canGrab)
 
                             Button("Jump") {
                                 gameState.handle(.jump)
@@ -378,6 +376,23 @@ struct ContentView: View {
                             }
                         }
                         .buttonStyle(.borderedProminent)
+
+                        // Temporary direct buttons for comparing old and new
+                        // mechanics. Normal play uses Grab plus movement arrows.
+                        if showingDebugHUD {
+                            HStack(spacing: 8) {
+                                Button("Push (debug)") {
+                                    gameState.handle(.push)
+                                }
+                                .disabled(!gameState.canPush)
+
+                                Button("Pull (debug)") {
+                                    gameState.handle(.pull)
+                                }
+                                .disabled(!gameState.canPull)
+                            }
+                            .buttonStyle(.bordered)
+                        }
                     }
                     .padding(12)
                     .background(
