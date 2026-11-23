@@ -27,6 +27,7 @@ struct ContentView: View {
     @State private var customLevelLibrary = CustomLevelLibrary()
     @State private var customLevelTitle = "Custom Level: Playtest"
     @State private var boardSceneRevision = 0
+    @State private var cameraMode: GameCameraMode = .front
     @State private var characterPose: CharacterPose = .idle
     @State private var characterMotionToken = 0
     @AppStorage("PushNMove.controlMode.v1")
@@ -114,6 +115,7 @@ struct ContentView: View {
                 content.add(board)
 
                 let camera = PerspectiveCamera()
+                camera.name = GameCamera.name
                 let horizontalSpan = Float(gameState.level.width)
                     * (BoardRenderer.blockSize + BoardRenderer.blockGap)
                 let verticalSpan = Float(gameState.level.height)
@@ -138,6 +140,16 @@ struct ContentView: View {
                     where: { $0.name == "BoardRoot" }
                 ) else {
                     return
+                }
+
+                if let camera = content.entities.first(
+                    where: { $0.name == GameCamera.name }
+                ) as? PerspectiveCamera {
+                    GameCamera.apply(
+                        cameraMode,
+                        to: camera,
+                        in: level
+                    )
                 }
 
                
@@ -429,9 +441,29 @@ struct ContentView: View {
                         in: RoundedRectangle(cornerRadius: 14)
                     )
 
-                    if !usingInvisibleControls {
-                        Spacer(minLength: 12)
+                    Spacer(minLength: 12)
 
+                    Button {
+                        cameraMode = cameraMode.next
+                    } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: "view.3d")
+                                .font(.title3)
+                            Text(cameraMode.title)
+                                .font(.caption2)
+                                .lineLimit(1)
+                        }
+                        .frame(minWidth: 60, minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityLabel(
+                        "Perspective: \(cameraMode.title)"
+                    )
+                    .accessibilityHint(
+                        "Switches between front, left, and right camera views."
+                    )
+
+                    if !usingInvisibleControls {
                         VStack(spacing: 4) {
                             moveButton(
                                 .up,
@@ -603,6 +635,7 @@ struct ContentView: View {
     private func loadLevel(_ id: Int) {
         selectedLevelID = id
         gameState = LevelCatalog.makeGame(for: id)
+        cameraMode = .front
         characterPose = .idle
         characterMotionToken += 1
         boardSceneRevision += 1
@@ -612,6 +645,7 @@ struct ContentView: View {
         customLevelTitle = "Custom Level: Playtest"
         selectedLevelID = 0
         gameState = draft.makeGame()
+        cameraMode = .front
         characterPose = .idle
         characterMotionToken += 1
         boardSceneRevision += 1
@@ -622,6 +656,7 @@ struct ContentView: View {
         customLevelTitle = saved.name
         selectedLevelID = 0
         gameState = saved.makeGame()
+        cameraMode = .front
         characterPose = .idle
         characterMotionToken += 1
         boardSceneRevision += 1
