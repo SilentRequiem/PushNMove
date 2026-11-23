@@ -1,6 +1,6 @@
 # Native level files (.pnm)
 
-Checkpoint 22 adds a versioned, offline, user-created file format for **Push N Move**. It is entirely separate from Nintendo 3DS Pushmo data and separate from the compact `PNM1:` QR code format.
+Checkpoint 22 adds a versioned, offline, user-created file format for **Push N Move**. It is separate from the compact `PNM1:` QR code format.
 
 ## Share and receive
 
