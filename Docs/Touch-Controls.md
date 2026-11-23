@@ -55,4 +55,6 @@ See Apple's [multitouch UIKit guide](https://developer.apple.com/documentation/u
 
 This checkpoint does not implement tap-to-move pathfinding, an animated visible stick, on-screen button animations, 3D character animation, controller remapping, or accessibility switches. Those remain in the project roadmap.
 
+A later checkpoint will add a **Perspective / Camera View** button, inspired by the original puzzle game's need to inspect block depth. It should switch from the usual view to a useful angled view and back without changing the puzzle state or touch direction mapping. We will verify the exact camera behavior against the user's original game reference when implementing it.
+
 **Known testing limit:** Unit tests cover touch direction classification, thresholds, and timing decisions. The true multi-finger interaction and UIKit/SwiftUI hit testing need a physical-device check.
