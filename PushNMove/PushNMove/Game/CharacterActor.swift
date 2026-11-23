@@ -49,7 +49,6 @@ enum CharacterActor {
                 }
 
                 variant.name = variantPrefix + clip
-                variant.isEnabled = false
                 variants.append(variant)
             }
 
@@ -59,6 +58,7 @@ enum CharacterActor {
                 let calibration = makeCalibration(from: reference)
                 for variant in variants {
                     applyCalibration(calibration, to: variant)
+                    variant.isEnabled = false
                     root.addChild(variant)
                 }
             } else {
