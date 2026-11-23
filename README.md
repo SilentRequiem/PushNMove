@@ -19,8 +19,9 @@ The original Nintendo 3DS game *Pushmo* is a **gameplay research reference**, no
 - Offline custom-level saving, QR export/import, QR deep links, and camera/photo scanning
 - **Checkpoint 22:** native **`.pnm`** level files for sharing through AirDrop, Messages, or Files and importing back into My Levels
 - **Checkpoint 23:** invisible dual-zone touch controls, with classic buttons selectable from Options
+- **Checkpoint 24 (in progress):** character action states, initial Quaternius integration, and a small original humanoid fallback
 
-The app still uses a simple player marker. A playable 3D character, richer graphics, and two more control schemes are planned.
+The initial character system now uses a small humanoid fallback and can load Quaternius USDZ assets when they are bundled. The Quaternius animated asset conversion remains to be verified in Xcode. Richer graphics and two more control schemes are planned.
 
 ## Getting started
 
@@ -65,6 +66,8 @@ Imported levels are added as independent local copies. Existing levels are not o
 | Path | Purpose |
 | --- | --- |
 | `PushNMove/PushNMove/Game/GameState.swift` | Movement, collision, grabbing, rules, undo/reset, and level completion |
+| `PushNMove/PushNMove/Game/CharacterMotion.swift` | Maps accepted input actions to idle/walk/jump/grab/push/pull/fall poses and imported clip names |
+| `PushNMove/PushNMove/Game/CharacterActor.swift` | Creates, positions, orients and animates the Quaternius actor or original fallback |
 | `PushNMove/PushNMove/Controls/InvisibleTouchControls.swift` | Independent finger tracking, touch half selection, tap/hold input, and movement cadence |
 | `PushNMove/PushNMove/Game/BoardRenderer.swift` | World-space positioning and board materials |
 | `PushNMove/PushNMove/Game/GroupRenderer.swift` | RealityKit meshes for connected shapes |
@@ -82,7 +85,7 @@ Imported levels are added as independent local copies. Existing levels are not o
 
 - **Checkpoint 22:** AirDrop / `.pnm` native sharing and import
 - **Checkpoint 23:** Invisible split-screen touch controls: left drag to move, right tap to jump, right hold to grab
-- Playable 3D character; walk, jump, grab, push, pull, land, and fall animations
+- **Checkpoint 24 (in progress):** Quaternius `Casual2_Male` USDZ character, action-based animation state and local fallback; see [Character Assets](Docs/Character-Assets.md)
 - Smooth block movement, a modeled goal flag, vibrant environments, lighting, audio, and haptics
 - **Perspective / Camera View button:** Switch from the default frontal view to a depth-revealing angled perspective, then return to default. Preserve character position and the same movement rules, keep the wall visible, and offer a clear reset-view action.
 - **360-degree character movement:** Let the character turn and move freely around the play area with continuous directional input, while retaining reliable block interaction, ledge collision, jump targeting, and support checks. Treat analog movement and facing separately from the current four-direction grid rules, and verify how diagonal/free movement should work against the original game reference before changing gameplay.
@@ -95,7 +98,7 @@ See [QR Sharing](Docs/QR-Sharing.md) for the earlier QR checkpoint.
 
 ## Status and testing
 
-The user verified **128 Swift Testing tests** after Checkpoint 22. Checkpoint 23 adds nine touch interpretation tests, bringing the total to **137 declared tests** pending an Xcode run. Two-finger input, long press, safe-area handling, and finger cancellation must be checked on a real device. Automated tests do not replace touch and orientation verification.
+The user verified **137/137 Swift Testing tests and invisible two-finger controls** after Checkpoint 23. Checkpoint 24 adds nine animation and clip-mapping tests, bringing the total to **146 declared tests** pending an Xcode run. Actual USDZ import, skeletal animation and physical-device rendering are still unverified. Automated tests do not replace device verification.
 
 ## Credits and scope
 
