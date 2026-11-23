@@ -16,23 +16,23 @@ enum StageLighting {
         sunlight.name = "WarmSunKey"
         sunlight.light.intensity = keyIntensity
         sunlight.light.color = .white
+        root.addChild(sunlight)
         sunlight.look(
             at: [0, 0, 0],
             from: [-0.8, 1.2, 1.4],
             relativeTo: root
         )
-        root.addChild(sunlight)
 
         let fill = DirectionalLight()
         fill.name = "CoolSkyFill"
         fill.light.intensity = fillIntensity
         fill.light.color = .white
+        root.addChild(fill)
         fill.look(
             at: [0, -0.05, 0],
             from: [1.1, 0.4, 0.9],
             relativeTo: root
         )
-        root.addChild(fill)
 
         return root
     }
