@@ -73,7 +73,7 @@ enum CharacterMotion {
 
         switch action {
         case .grab:
-            return isGrabbing && !wasGrabbing ? .grab : .idle
+            return isGrabbing ? .grab : .idle
 
         case .releaseGrab, .undo, .reset:
             return .idle
