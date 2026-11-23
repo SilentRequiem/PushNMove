@@ -27,6 +27,17 @@ struct ContentView: View {
     @State private var customLevelLibrary = CustomLevelLibrary()
     @State private var customLevelTitle = "Custom Level: Playtest"
     @State private var boardSceneRevision = 0
+    @AppStorage("PushNMove.controlMode.v1")
+    private var controlModeRaw = GameControlMode.invisible.rawValue
+
+    private var usingInvisibleControls: Bool {
+        controlModeRaw != GameControlMode.buttons.rawValue
+    }
+
+    private var canReceiveTouchInput: Bool {
+        !showingLevelPicker && !showingEditor && !showingSavedLevels
+            && !showingQRImport && !gameState.isComplete
+    }
 
     var body: some View {
         ZStack {
@@ -218,6 +229,16 @@ struct ContentView: View {
             .id(boardSceneRevision)
             .ignoresSafeArea()
 
+            if usingInvisibleControls {
+                InvisibleTouchSurface(
+                    enabled: canReceiveTouchInput,
+                    onAction: { gameState.handle($0) },
+                    isGrabbing: { gameState.isGrabbing }
+                )
+                .id(boardSceneRevision)
+                .ignoresSafeArea()
+            }
+
             VStack(spacing: 8) {
                 HStack(spacing: 12) {
                     Text("Push N' Move")
@@ -254,6 +275,12 @@ struct ContentView: View {
                         .foregroundStyle(.mint)
 
                     Menu {
+                        Picker("Controls", selection: $controlModeRaw) {
+                            ForEach(GameControlMode.allCases) { mode in
+                                Text(mode.title).tag(mode.rawValue)
+                            }
+                        }
+
                         Button {
                             incomingSharedCode = ""
                             showingQRImport = true
@@ -285,6 +312,12 @@ struct ContentView: View {
                 )
                 .font(.headline)
                 .foregroundStyle(.white)
+
+                if usingInvisibleControls {
+                    Text("Left drag: Move  ·  Right tap: Jump  ·  Right hold: Grab")
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.65))
+                }
 
                 if showingDebugHUD {
                     Text(LevelCatalog.objective(for: selectedLevelID))
@@ -356,15 +389,17 @@ struct ContentView: View {
                         }
 
                         HStack(spacing: 8) {
-                            Button(gameState.isGrabbing ? "Release" : "Grab") {
-                                gameState.handle(
-                                    gameState.isGrabbing ? .releaseGrab : .grab
-                                )
-                            }
-                            .disabled(!gameState.isGrabbing && !gameState.canGrab)
+                            if !usingInvisibleControls {
+                                Button(gameState.isGrabbing ? "Release" : "Grab") {
+                                    gameState.handle(
+                                        gameState.isGrabbing ? .releaseGrab : .grab
+                                    )
+                                }
+                                .disabled(!gameState.isGrabbing && !gameState.canGrab)
 
-                            Button("Jump") {
-                                gameState.handle(.jump)
+                                Button("Jump") {
+                                    gameState.handle(.jump)
+                                }
                             }
 
                             Button("Undo") {
@@ -401,33 +436,35 @@ struct ContentView: View {
                         in: RoundedRectangle(cornerRadius: 14)
                     )
 
-                    Spacer(minLength: 12)
+                    if !usingInvisibleControls {
+                        Spacer(minLength: 12)
 
-                    VStack(spacing: 4) {
-                        moveButton(
-                            .up,
-                            symbol: "arrow.up",
-                            label: "Move toward wall"
-                        )
-
-                        HStack(spacing: 4) {
+                        VStack(spacing: 4) {
                             moveButton(
-                                .left,
-                                symbol: "arrow.left",
-                                label: "Move left"
+                                .up,
+                                symbol: "arrow.up",
+                                label: "Move toward wall"
                             )
 
-                            moveButton(
-                                .down,
-                                symbol: "arrow.down",
-                                label: "Move away from wall"
-                            )
+                            HStack(spacing: 4) {
+                                moveButton(
+                                    .left,
+                                    symbol: "arrow.left",
+                                    label: "Move left"
+                                )
 
-                            moveButton(
-                                .right,
-                                symbol: "arrow.right",
-                                label: "Move right"
-                            )
+                                moveButton(
+                                    .down,
+                                    symbol: "arrow.down",
+                                    label: "Move away from wall"
+                                )
+
+                                moveButton(
+                                    .right,
+                                    symbol: "arrow.right",
+                                    label: "Move right"
+                                )
+                            }
                         }
                     }
                 }
