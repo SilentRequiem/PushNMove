@@ -13,6 +13,11 @@ import UIKit
 
 struct ContentView: View {
 
+    @AppStorage(HapticOptionKey.blockLimit) private var blockLimitFeedback = false
+    @AppStorage(HapticOptionKey.movement) private var movementFeedback = false
+    @AppStorage(HapticOptionKey.menus) private var menuFeedback = false
+    @AppStorage(HapticOptionKey.completion) private var completionFeedback = false
+    @State private var showingOptions = false
     @State private var gameState = LevelCatalog.makeGame(for: 1)
     @State private var selectedLevelID = 1
     @State private var showingLevelPicker = false
@@ -31,6 +36,11 @@ struct ContentView: View {
         ZStack {
             Color.black
                 .ignoresSafeArea()
+
+            KeyboardInputView { action in
+                perform(action)
+            }
+            .frame(width: 0, height: 0)
 
             RealityView { content in
                 content.camera = .virtual
@@ -223,21 +233,25 @@ struct ContentView: View {
                         .font(.headline)
 
                     Button("Levels") {
+                        HapticFeedback.selection(enabled: menuFeedback)
                         showingLevelPicker = true
                     }
                     .buttonStyle(.bordered)
 
                     Button("Editor") {
+                        HapticFeedback.selection(enabled: menuFeedback)
                         showingEditor = true
                     }
                     .buttonStyle(.bordered)
 
                     Button("My Levels") {
+                        HapticFeedback.selection(enabled: menuFeedback)
                         showingSavedLevels = true
                     }
                     .buttonStyle(.bordered)
 
                     Button {
+                        HapticFeedback.selection(enabled: menuFeedback)
                         incomingSharedCode = ""
                         showingQRImport = true
                     } label: {
@@ -254,19 +268,18 @@ struct ContentView: View {
 
                     Menu {
                         Button {
+                            HapticFeedback.selection(enabled: menuFeedback)
+                            showingOptions = true
+                        } label: {
+                            Label("Options", systemImage: "gearshape")
+                        }
+
+                        Button {
+                            HapticFeedback.selection(enabled: menuFeedback)
                             incomingSharedCode = ""
                             showingQRImport = true
                         } label: {
                             Label("Import QR Level", systemImage: "qrcode.viewfinder")
-                        }
-
-                        Button {
-                            showingDebugHUD.toggle()
-                        } label: {
-                            Label(
-                                showingDebugHUD ? "Hide Debug HUD" : "Show Debug HUD",
-                                systemImage: "ladybug"
-                            )
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
@@ -309,6 +322,7 @@ struct ContentView: View {
                             after: selectedLevelID
                            ) {
                             Button("Next Level") {
+                                HapticFeedback.selection(enabled: menuFeedback)
                                 loadLevel(next)
                             }
                             .buttonStyle(.borderedProminent)
@@ -355,26 +369,26 @@ struct ContentView: View {
 
                         HStack(spacing: 8) {
                             Button("Push") {
-                                gameState.handle(.push)
+                                perform(.push)
                             }
                             .disabled(!gameState.canPush)
 
                             Button("Pull") {
-                                gameState.handle(.pull)
+                                perform(.pull)
                             }
                             .disabled(!gameState.canPull)
 
                             Button("Jump") {
-                                gameState.handle(.jump)
+                                perform(.jump)
                             }
 
                             Button("Undo") {
-                                gameState.handle(.undo)
+                                perform(.undo)
                             }
                             .disabled(!gameState.canUndo)
 
                             Button("Reset") {
-                                gameState.handle(.reset)
+                                perform(.reset)
                             }
                         }
                         .buttonStyle(.borderedProminent)
@@ -419,10 +433,14 @@ struct ContentView: View {
             }
             .padding(.horizontal, 20)
         }
+        .sheet(isPresented: $showingOptions) {
+            GameOptionsView(showingDebugHUD: $showingDebugHUD)
+        }
         .sheet(isPresented: $showingLevelPicker) {
             NavigationStack {
                 List(LevelCatalog.levels) { entry in
                     Button {
+                        HapticFeedback.selection(enabled: menuFeedback)
                         loadLevel(entry.id)
                         showingLevelPicker = false
                     } label: {
@@ -533,13 +551,43 @@ struct ContentView: View {
         showingSavedLevels = false
     }
 
+    @MainActor
+    private func perform(_ action: PlayerAction) {
+        let previousLevel = gameState.level
+        let previousPlayer = gameState.player
+        let wasComplete = gameState.isComplete
+        let target = gameState.targetBlock.map {
+            GridCellPosition(x: $0.x, y: $0.y)
+        }
+
+        gameState.handle(action)
+
+        if BlockLimitDetector.event(
+            for: action,
+            before: previousLevel,
+            after: gameState.level,
+            target: target
+        ) != nil {
+            HapticFeedback.blockLimit(enabled: blockLimitFeedback)
+        } else if !wasComplete && gameState.isComplete {
+            HapticFeedback.success(enabled: completionFeedback)
+        } else if gameState.level != previousLevel
+                    || gameState.player.column != previousPlayer.column
+                    || gameState.player.depth != previousPlayer.depth
+                    || gameState.player.elevation != previousPlayer.elevation {
+            HapticFeedback.action(enabled: movementFeedback)
+        } else if gameState.player != previousPlayer {
+            HapticFeedback.selection(enabled: movementFeedback)
+        }
+    }
+
     private func moveButton(
         _ direction: GridDirection,
         symbol: String,
         label: String
     ) -> some View {
         Button {
-            gameState.handle(.move(direction))
+            perform(.move(direction))
         } label: {
             Image(systemName: symbol)
                 .frame(width: 40, height: 34)

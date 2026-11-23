@@ -7,30 +7,52 @@ enum LevelShareError: Error, Equatable {
     case corruptedCode
 }
 
-/// Original offline QR format for Push N' Move. No server or account needed.
+/// Offline QR format. PNM1 remains readable; PNM2 adds creator details.
 enum LevelShareCodec {
     static let prefix = "PNM1:"
-    private static let version: UInt8 = 1
+    static let extendedPrefix = "PNM2:"
     private static let maxTextLength = 800
+
+    static func acceptsPrefix(_ code: String) -> Bool {
+        code.hasPrefix(prefix) || code.hasPrefix(extendedPrefix)
+    }
 
     static func encode(_ saved: SavedCustomLevel) throws -> String {
         guard saved.isValid else { throw LevelShareError.invalidLevel }
 
         let nameBytes = Array(saved.name.utf8)
-        guard !nameBytes.isEmpty, nameBytes.count <= 90 else {
+        let authorBytes = Array(saved.author.utf8)
+
+        guard !nameBytes.isEmpty, nameBytes.count <= 90,
+              !authorBytes.isEmpty, authorBytes.count <= 90 else {
             throw LevelShareError.invalidLevel
         }
 
+        let extended = saved.author != "Anonymous"
+            || saved.difficulty != 3
+            || !saved.allowsRemix
+
         var bytes: [UInt8] = [
-            version,
+            extended ? 2 : 1,
             UInt8(saved.level.width),
             UInt8(saved.level.height),
             UInt8(saved.goalColumn),
             UInt8(nameBytes.count)
         ]
+
+        if extended {
+            bytes.append(UInt8(authorBytes.count))
+            bytes.append(UInt8(saved.difficulty))
+            bytes.append(saved.allowsRemix ? 1 : 0)
+        }
+
         bytes.append(contentsOf: nameBytes)
+        if extended {
+            bytes.append(contentsOf: authorBytes)
+        }
 
         var nibbleValues: [UInt8] = []
+
         for cell in saved.level.cells {
             if !cell.isOccupied {
                 nibbleValues.append(15)
@@ -61,17 +83,21 @@ enum LevelShareCodec {
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
 
-        return prefix + encoded
+        return (extended ? extendedPrefix : prefix) + encoded
     }
 
     static func decode(_ text: String) throws -> SavedCustomLevel {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.hasPrefix(prefix),
-              trimmed.utf8.count <= maxTextLength else {
+        guard trimmed.utf8.count <= maxTextLength,
+              acceptsPrefix(trimmed) else {
             throw LevelShareError.invalidCode
         }
 
-        var base64 = String(trimmed.dropFirst(prefix.count))
+        let extended = trimmed.hasPrefix(extendedPrefix)
+        let expectedVersion: UInt8 = extended ? 2 : 1
+        let textPrefix = extended ? extendedPrefix : prefix
+
+        var base64 = String(trimmed.dropFirst(textPrefix.count))
             .replacingOccurrences(of: "-", with: "+")
             .replacingOccurrences(of: "_", with: "/")
 
@@ -84,11 +110,11 @@ enum LevelShareCodec {
         }
 
         let bytes = Array(decoded)
-        guard bytes.count >= 10 else {
+        guard bytes.count >= (extended ? 13 : 10) else {
             throw LevelShareError.invalidCode
         }
 
-        guard bytes[0] == version else {
+        guard bytes[0] == expectedVersion else {
             throw LevelShareError.unsupportedVersion
         }
 
@@ -96,16 +122,24 @@ enum LevelShareCodec {
         let height = Int(bytes[2])
         let goal = Int(bytes[3])
         let nameLength = Int(bytes[4])
+        let authorLength = extended ? Int(bytes[5]) : 0
+        let difficulty = extended ? Int(bytes[6]) : 3
+        let allowsRemix = extended ? bytes[7] == 1 : true
+        let flagsValid = !extended || bytes[7] <= 1
 
         guard (LevelEditorDraft.minWidth...LevelEditorDraft.maxWidth).contains(width),
               (LevelEditorDraft.minHeight...LevelEditorDraft.maxHeight).contains(height),
               (0..<width).contains(goal),
-              (1...90).contains(nameLength) else {
+              (1...90).contains(nameLength),
+              (!extended || (1...90).contains(authorLength)),
+              (1...5).contains(difficulty),
+              flagsValid else {
             throw LevelShareError.invalidCode
         }
 
         let packedCount = (width * height + 1) / 2
-        let expectedCount = 5 + nameLength + packedCount + 4
+        let headerCount = extended ? 8 : 5
+        let expectedCount = headerCount + nameLength + authorLength + packedCount + 4
 
         guard bytes.count == expectedCount else {
             throw LevelShareError.invalidCode
@@ -121,8 +155,11 @@ enum LevelShareCodec {
             throw LevelShareError.corruptedCode
         }
 
+        let nameStart = headerCount
+        let authorStart = nameStart + nameLength
+
         guard let name = String(
-            data: Data(bytes[5..<(5 + nameLength)]),
+            data: Data(bytes[nameStart..<authorStart]),
             encoding: .utf8
         ),
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -130,8 +167,22 @@ enum LevelShareCodec {
             throw LevelShareError.invalidCode
         }
 
+        var author = "Anonymous"
+
+        if extended {
+            guard let decodedAuthor = String(
+                data: Data(bytes[authorStart..<(authorStart + authorLength)]),
+                encoding: .utf8
+            ),
+            !decodedAuthor.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            decodedAuthor.count <= 40 else {
+                throw LevelShareError.invalidCode
+            }
+            author = decodedAuthor
+        }
+
         var level = Level(width: width, height: height)
-        let gridStart = 5 + nameLength
+        let gridStart = authorStart + authorLength
 
         for index in 0..<(width * height) {
             let packed = bytes[gridStart + index / 2]
@@ -140,6 +191,7 @@ enum LevelShareCodec {
                 : packed & 0x0F
 
             let cell: LevelCell
+
             if value == 15 {
                 cell = .empty
             } else if value <= 4 {
@@ -156,12 +208,16 @@ enum LevelShareCodec {
             name: name,
             level: level,
             goalColumn: goal,
-            savedAt: Date()
+            savedAt: Date(),
+            author: author,
+            difficulty: difficulty,
+            allowsRemix: allowsRemix
         )
 
         guard saved.isValid else {
             throw LevelShareError.invalidCode
         }
+
         return saved
     }
 

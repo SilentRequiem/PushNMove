@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct SavedLevelsView: View {
+    @AppStorage(HapticOptionKey.menus) private var menuFeedback = false
+
     let library: CustomLevelLibrary
     let actionLabel: String
     let onSelect: (SavedCustomLevel) -> Void
@@ -22,6 +24,7 @@ struct SavedLevelsView: View {
                         ForEach(library.savedLevels) { saved in
                             HStack(spacing: 12) {
                                 Button {
+                                    HapticFeedback.selection(enabled: menuFeedback)
                                     onSelect(saved)
                                 } label: {
                                     HStack(spacing: 12) {
@@ -34,18 +37,33 @@ struct SavedLevelsView: View {
                                             )
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
+
+                                            Text("By \(saved.author) · \(saved.difficultyStars)")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+
+                                            if saved.isImported && !saved.allowsRemix {
+                                                Text("Creator requested no remixes")
+                                                    .font(.caption2)
+                                                    .foregroundStyle(.orange)
+                                            }
                                         }
 
                                         Spacer()
 
-                                        Text(actionLabel)
+                                        Text(actionLabel == "Load" && !saved.canEdit ? "View only" : actionLabel)
                                             .font(.subheadline)
-                                            .foregroundStyle(.blue)
+                                            .foregroundStyle(
+                                                actionLabel == "Load" && !saved.canEdit
+                                                    ? Color.secondary : Color.blue
+                                            )
                                     }
                                 }
                                 .buttonStyle(.plain)
+                                .disabled(actionLabel == "Load" && !saved.canEdit)
 
                                 Button {
+                                    HapticFeedback.selection(enabled: menuFeedback)
                                     sharingLevel = saved
                                 } label: {
                                     Image(systemName: "qrcode")
@@ -65,6 +83,7 @@ struct SavedLevelsView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Close") {
+                        HapticFeedback.selection(enabled: menuFeedback)
                         dismiss()
                     }
                 }

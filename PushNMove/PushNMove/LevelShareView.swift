@@ -46,6 +46,8 @@ struct LevelActivitySheet: UIViewControllerRepresentable {
 }
 
 struct LevelShareView: View {
+    @AppStorage(HapticOptionKey.menus) private var menuFeedback = false
+
     let saved: SavedCustomLevel
 
     @Environment(\.dismiss) private var dismiss
@@ -63,7 +65,11 @@ struct LevelShareView: View {
                         Text(saved.name)
                             .font(.title3.bold())
 
-                        Text("\(saved.level.width) × \(saved.level.height)")
+                        Text("\(saved.level.width) × \(saved.level.height) · By \(saved.author)")
+                            .foregroundStyle(.secondary)
+
+                        Text("\(saved.difficultyStars) · \(saved.allowsRemix ? "Remixes allowed" : "Remixes discouraged")")
+                            .font(.caption)
                             .foregroundStyle(.secondary)
 
                         Image(uiImage: qr)
@@ -77,17 +83,20 @@ struct LevelShareView: View {
 
                         HStack(spacing: 12) {
                             Button("Share QR") {
+                                HapticFeedback.selection(enabled: menuFeedback)
                                 showingShare = true
                             }
                             .buttonStyle(.borderedProminent)
 
                             Button(copiedLink ? "Link Copied" : "Copy Link") {
+                                HapticFeedback.selection(enabled: menuFeedback)
                                 UIPasteboard.general.url = link
                                 copiedLink = true
                             }
                             .buttonStyle(.bordered)
 
                             Button(copied ? "Copied" : "Copy Code") {
+                                HapticFeedback.selection(enabled: menuFeedback)
                                 UIPasteboard.general.string = code
                                 copied = true
                             }
@@ -116,6 +125,7 @@ struct LevelShareView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Close") {
+                        HapticFeedback.selection(enabled: menuFeedback)
                         dismiss()
                     }
                 }
