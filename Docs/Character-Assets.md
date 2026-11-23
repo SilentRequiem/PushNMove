@@ -53,13 +53,16 @@ Xcode/RealityKit cannot render FBX or glTF directly as an entity. Blender can ex
 BLENDER="/Users/CSCswift/Desktop/Personal Apps/Blender.app/Contents/MacOS/Blender"
 CHARACTER="$(find "$HOME/Downloads" -name 'Casual2_Male.gltf' -print -quit)"
 
-test -f "$PWD/tools/export_quaternius_blender.py" || { echo "Run this from the project root"; exit 1; }
-test -f "$CHARACTER" || { echo "Extract the ZIP and locate Casual2_Male.gltf"; exit 1; }
-
-"$BLENDER" --background \
-  --python "$PWD/tools/export_quaternius_blender.py" -- \
-  "$CHARACTER" \
-  "$PWD/PushNMove/PushNMove"
+if [[ ! -f "$PWD/tools/export_quaternius_blender.py" ]]; then
+  echo "Run this from the PushNMoveProject repository root."
+elif [[ ! -f "$CHARACTER" ]]; then
+  echo "Extract the ZIP and locate Casual2_Male.gltf first."
+else
+  "$BLENDER" --background \
+    --python "$PWD/tools/export_quaternius_blender.py" -- \
+    "$CHARACTER" \
+    "$PWD/PushNMove/PushNMove"
+fi
 ```
 
 **Avoid running the relative `tools/` path from `~`.** Blender interprets it relative to your current working directory, not the Xcode project. The sample above uses `$PWD` for absolute paths. Replace `BLENDER` with your installation's path if needed.
