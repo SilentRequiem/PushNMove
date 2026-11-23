@@ -18,8 +18,9 @@ The original Nintendo 3DS game *Pushmo* is a **gameplay research reference**, no
 - Studio-style level editor with painting, fill, eraser, color picker, resizing, undo/redo, and playtesting
 - Offline custom-level saving, QR export/import, QR deep links, and camera/photo scanning
 - **Checkpoint 22:** native **`.pnm`** level files for sharing through AirDrop, Messages, or Files and importing back into My Levels
+- **Checkpoint 23:** invisible dual-zone touch controls, with classic buttons selectable from Options
 
-The app currently uses a simple player marker and direct movement buttons. Character animation, richer graphics, and selectable touch controls are planned.
+The app still uses a simple player marker. A playable 3D character, richer graphics, and two more control schemes are planned.
 
 ## Getting started
 
@@ -35,11 +36,13 @@ The app does not require an account, paid server, or network connection to play 
 
 ## How to play the current prototype
 
-Use the on-screen directional controls to walk toward the wall. Face an accessible block, then tap **Grab**. While holding it, press **Down** to pull the block outward and **Up** to push it back in. Tap **Release** when finished. Jump onto a reachable ledge, climb to the goal, and use Undo or Reset if needed.
+**Default invisible touch controls:** Drag on the **left half** of the play area to move. Swipe upward toward the wall, downward away from it, or left/right to move sideways. Tap the **right half** to jump. Hold a finger on the right half (about 0.28 seconds) to grab a block in reach, then drag up/down with your left finger to push/pull. Releasing your right finger lets go. The two fingers can act simultaneously.
+
+**Classic fallback:** Open **Options → Controls → Classic Buttons (Testing)** to restore the directional arrows and Grab/Jump buttons. This choice is saved between app launches. Undo and Reset are still available in the normal HUD.
 
 A side grab only works when a block has an exposed side. You cannot move the block supporting your character, and a side pull stops when your footing or clearance runs out.
 
-**Current controls are temporary.** The planned default is an invisible left-side drag to move, right-side tap to jump, and right-side hold to grab while moving forward/backward. Two additional selectable options are planned: tap-to-move with contextual actions, and an animated visible joystick with buttons.
+The invisible mode has no visible joystick or movement/jump/grab buttons. For accessibility and early testing, the button mode remains available. Two additional selectable schemes are still planned: tap-to-move with contextual actions and an animated visible virtual joystick with buttons. See [Touch Controls](Docs/Touch-Controls.md).
 
 ## Build your own level
 
@@ -62,6 +65,7 @@ Imported levels are added as independent local copies. Existing levels are not o
 | Path | Purpose |
 | --- | --- |
 | `PushNMove/PushNMove/Game/GameState.swift` | Movement, collision, grabbing, rules, undo/reset, and level completion |
+| `PushNMove/PushNMove/Controls/InvisibleTouchControls.swift` | Independent finger tracking, touch half selection, tap/hold input, and movement cadence |
 | `PushNMove/PushNMove/Game/BoardRenderer.swift` | World-space positioning and board materials |
 | `PushNMove/PushNMove/Game/GroupRenderer.swift` | RealityKit meshes for connected shapes |
 | `PushNMove/PushNMove/Models/` | Level data, editor drafts, saved levels, progress, QR and native-file codecs |
@@ -77,9 +81,10 @@ Imported levels are added as independent local copies. Existing levels are not o
 ## Roadmap
 
 - **Checkpoint 22:** AirDrop / `.pnm` native sharing and import
-- Invisible split-screen touch controls: left drag to move, right tap to jump, right hold to grab
+- **Checkpoint 23:** Invisible split-screen touch controls: left drag to move, right tap to jump, right hold to grab
 - Playable 3D character; walk, jump, grab, push, pull, land, and fall animations
 - Smooth block movement, a modeled goal flag, vibrant environments, lighting, audio, and haptics
+- **Perspective / Camera View button:** Switch from the default frontal view to a depth-revealing angled perspective, then return to default. Preserve character position and the same movement rules, keep the wall visible, and offer a clear reset-view action.
 - Animated virtual joystick and buttons; alternate tap-to-move controls; selectable options
 - Remaining Pushmo-inspired mechanics: switches, reset pads, paired/inverted manholes, diagonal jumping, clearer collision/footing behavior, and rewind
 - Improved Studio: block-group previews, more colors and tools, accessories, creator/difficulty/remix permissions, level-revision tracking, and clear-before-sharing
@@ -89,7 +94,7 @@ See [QR Sharing](Docs/QR-Sharing.md) for the earlier QR checkpoint.
 
 ## Status and testing
 
-The Checkpoint 21 build passed **120/120 Swift Testing tests on an iPhone** on November 23, 2026. Checkpoint 22 adds native-file tests, which must still be built and run in Xcode before merging its draft pull request. Automated tests do not replace checking AirDrop, Files, or touch behavior on real devices.
+The user verified **128 Swift Testing tests** after Checkpoint 22. Checkpoint 23 adds nine touch interpretation tests, bringing the total to **137 declared tests** pending an Xcode run. Two-finger input, long press, safe-area handling, and finger cancellation must be checked on a real device. Automated tests do not replace touch and orientation verification.
 
 ## Credits and scope
 
