@@ -2762,4 +2762,79 @@ struct PushNMoveTests {
         #expect(inward > 1)
         #expect(abs(outward * inward - 1) < 0.0001)
     }
+
+    // MARK: - Checkpoint 27: lighting, goal flag, and visual effects
+
+    @Test
+    func gardenLightingUsesAKeyAndASofterFill() {
+        #expect(StageLighting.keyIntensity > StageLighting.fillIntensity)
+        #expect(StageLighting.fillIntensity > 0)
+        let lights = StageLighting.make()
+        #expect(lights.name == StageLighting.rootName)
+        #expect(lights.children.count == 2)
+        #expect(lights.children.contains(where: { $0.name == "WarmSunKey" }))
+        #expect(lights.children.contains(where: { $0.name == "CoolSkyFill" }))
+    }
+
+    @Test
+    func goalFlagBaseMatchesTheLogicalFloor() {
+        let level = Level(width: 5, height: 3)
+        let goal = LevelGoal(column: 2, depth: 1, elevation: 0)
+        let base = GoalFlag.basePosition(for: goal, in: level)
+        let logical = BoardRenderer.playerPosition(
+            for: PlayerState(
+                column: goal.column,
+                depth: goal.depth,
+                elevation: goal.elevation,
+                facing: .up
+            ),
+            in: level
+        )
+        #expect(abs(base.y - (logical.y - BoardRenderer.blockSize * 0.34)) < 0.0001)
+        #expect(abs(base.x - logical.x) < 0.0001)
+        #expect(abs(base.z - logical.z) < 0.0001)
+    }
+
+    @Test
+    func goalFlagContainsAllVisiblePartsAndReusableCelebration() {
+        let level = Level(width: 5, height: 3)
+        let goal = LevelGoal(column: 2, depth: 1, elevation: 1)
+        let flag = GoalFlag.make(for: goal, in: level)
+
+        #expect(flag.name == GoalFlag.rootName)
+        #expect(flag.findEntity(named: "FlagPole") != nil)
+        #expect(flag.findEntity(named: "FlagPennant") != nil)
+        #expect(flag.findEntity(named: "FlagBase") != nil)
+        #expect(GoalFlag.poleHeight > BoardRenderer.blockSize)
+
+        let burst = flag.findEntity(named: GoalFlag.celebrationName)
+        #expect(burst != nil)
+        #expect(burst?.children.count == GoalFlag.particleCount)
+        #expect(burst?.isEnabled == false)
+    }
+
+    @Test
+    func completionAnimationCanBeResetWithoutAffectingTheGoal() {
+        let level = Level(width: 5, height: 3)
+        let goal = LevelGoal(column: 2, depth: 1, elevation: 1)
+        let flag = GoalFlag.make(for: goal, in: level)
+
+        GoalFlag.setCompleted(true, on: flag)
+        #expect(flag.findEntity(named: GoalFlag.celebrationName)?.isEnabled == true)
+        GoalFlag.setCompleted(false, on: flag)
+        #expect(flag.findEntity(named: GoalFlag.celebrationName)?.isEnabled == false)
+        #expect(goal.isReached(by: PlayerState(
+            column: 2, depth: 1, elevation: 1, facing: .down
+        )))
+    }
+
+    @Test
+    func blockSparklesSitAheadOfTheChangingFrontFace() {
+        let initial = GroupRenderer.sparkleFrontOffset(for: 0)
+        let extended = GroupRenderer.sparkleFrontOffset(for: 3)
+        #expect(initial > GroupRenderer.blockLength(for: 0) / 2)
+        #expect(extended > GroupRenderer.blockLength(for: 3) / 2)
+        #expect(extended > initial)
+        #expect(GroupRenderer.sparkleCount == 5)
+    }
 }
