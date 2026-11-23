@@ -15,9 +15,18 @@ enum GameControlMode: String, CaseIterable, Identifiable {
     }
 }
 
+enum TouchRegion {
+    case movement
+    case action
+}
+
 /// The gameplay rules remain in GameState. This only translates finger input
 /// into the same PlayerAction values used by the existing buttons.
 enum InvisibleTouchRules {
+    static func region(for positionX: CGFloat, width: CGFloat) -> TouchRegion {
+        positionX < width / 2 ? .movement : .action
+    }
+
     static let movementDeadZone: CGFloat = 18
     static let holdDuration: TimeInterval = 0.28
     static let tapTravelLimit: CGFloat = 28
@@ -126,7 +135,9 @@ final class InvisibleTouchCaptureView: UIView {
 
         for touch in touches {
             let location = touch.location(in: self)
-            if location.x < bounds.midX {
+            if InvisibleTouchRules.region(
+                for: location.x, width: bounds.width
+            ) == .movement {
                 guard leftTouch == nil else { continue }
                 leftTouch = touch
                 leftOrigin = location
