@@ -2593,7 +2593,7 @@ struct PushNMoveTests {
     func quaterniusClipAliasesMatchActualEmbeddedNames() {
         let packClips = [
             "Death", "Defeat", "Idle", "Jump", "PickUp", "Punch",
-            "RecieveHit", "Roll", "Run", "Run_Carry", "SitDown",
+            "RecieveHit", "Roll", "Run", "Run_Carry", "Shoot_OneHanded", "SitDown",
             "StandUp", "Victory", "Walk", "Walk_Carry"
         ]
         #expect(CharacterMotion.preferredClipName(
@@ -2604,7 +2604,7 @@ struct PushNMoveTests {
         ) == "Walk")
         #expect(CharacterMotion.preferredClipName(
             for: .grab, from: packClips
-        ) == "PickUp")
+        ) == "Shoot_OneHanded")
         #expect(CharacterMotion.preferredClipName(
             for: .push, from: packClips
         ) == "Walk_Carry")
@@ -2614,6 +2614,39 @@ struct PushNMoveTests {
         #expect(CharacterMotion.preferredClipName(
             for: .celebrate, from: packClips
         ) == "Victory")
+    }
+
+
+    @Test
+    func quaterniusGrabFallsBackToPickUpWhenNewClipIsAbsent() {
+        #expect(CharacterMotion.preferredClipName(
+            for: .grab, from: ["Idle", "PickUp", "Walk"]
+        ) == "PickUp")
+    }
+
+    @Test
+    func quaterniusSizingCalibratesToSmallerBlockRelativeHeight() {
+        let sourceHeight: Float = 3.2
+        let wallBlock: Float = 0.1
+        let factor = CharacterSizing.scale(
+            referenceHeight: sourceHeight,
+            blockSize: wallBlock
+        )
+        let scaledHeight = factor * sourceHeight
+        #expect(factor > 0)
+        #expect(abs(scaledHeight - wallBlock * CharacterSizing.targetHeightInBlocks) < 0.0001)
+        #expect(CharacterSizing.targetHeightInBlocks < 0.85)
+    }
+
+    @Test
+    func quaterniusSizingRejectsInvalidReferenceBounds() {
+        let expected = CharacterSizing.scale(
+            referenceHeight: CharacterSizing.referenceSourceHeight,
+            blockSize: 0.1
+        )
+        #expect(CharacterSizing.scale(referenceHeight: 0, blockSize: 0.1) == expected)
+        #expect(CharacterSizing.scale(referenceHeight: -.infinity, blockSize: 0.1) == expected)
+        #expect(CharacterSizing.scale(referenceHeight: .nan, blockSize: 0.1) == expected)
     }
 
     @Test
