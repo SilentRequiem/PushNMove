@@ -1,0 +1,141 @@
+import Foundation
+
+/// What the character should look like after a game action.
+/// This is presentation state; GameState remains the source of truth.
+enum CharacterPose: String, Equatable {
+    case idle
+    case walk
+    case jump
+    case grab
+    case push
+    case pull
+    case fall
+    case land
+    case celebrate
+
+    var loops: Bool {
+        switch self {
+        case .idle, .walk:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Quaternius packs can use different capitalization and separators.
+    /// Carry and pickup clips are substitutes until dedicated push/pull
+    /// animation is authored for the final character.
+    var clipAliases: [String] {
+        switch self {
+        case .idle:
+            return ["idle", "stand"]
+        case .walk:
+            return ["walk", "run"]
+        case .jump:
+            return ["jump"]
+        case .grab:
+            return ["pickup", "pick", "idle"]
+        case .push, .pull:
+            return [
+                "walkwhilecarrying", "walkcarrying", "walkcarry",
+                "runwhilecarrying", "runcarrying", "carry", "walk"
+            ]
+        case .fall:
+            return ["jump", "fall"]
+        case .land:
+            return ["standup", "land", "idle"]
+        case .celebrate:
+            return ["victory", "celebrate", "idle"]
+        }
+    }
+}
+
+enum CharacterMotion {
+    /// A precise action result chooses the pose, not UI text and not how
+    /// the block renderer happens to animate.
+    static func pose(
+        for action: PlayerAction,
+        before: PlayerState,
+        after: PlayerState,
+        levelChanged: Bool,
+        wasGrabbing: Bool,
+        isGrabbing: Bool,
+        isComplete: Bool
+    ) -> CharacterPose {
+        if isComplete {
+            return .celebrate
+        }
+
+        let changedPosition =
+            before.column != after.column ||
+            before.depth != after.depth ||
+            before.elevation != after.elevation
+
+        switch action {
+        case .grab:
+            return isGrabbing && !wasGrabbing ? .grab : .idle
+
+        case .releaseGrab, .undo, .reset:
+            return .idle
+
+        case .jump:
+            return after.elevation > before.elevation ? .jump : .idle
+
+        case .move(let direction):
+            if wasGrabbing {
+                guard levelChanged else {
+                    return isGrabbing ? .grab : .idle
+                }
+                return direction == .up ? .push : .pull
+            }
+
+            if after.elevation < before.elevation {
+                return .fall
+            }
+            return changedPosition ? .walk : .idle
+
+        case .push:
+            return levelChanged ? .push : .idle
+
+        case .pull:
+            return levelChanged ? .pull : .idle
+        }
+    }
+
+    static func restingPose(isGrabbing: Bool, isComplete: Bool) -> CharacterPose {
+        if isComplete { return .celebrate }
+        return isGrabbing ? .grab : .idle
+    }
+
+    /// Returns the best animation in the Quaternius USDZ hierarchy.
+    /// Exact matches win before fuzzy matches, so Walk does not
+    /// accidentally select WalkWhileCarrying.
+    static func preferredClipName(
+        for pose: CharacterPose,
+        from availableNames: [String]
+    ) -> String? {
+        let names = availableNames.map {
+            (raw: $0, key: normalizedClipName($0))
+        }
+
+        for alias in pose.clipAliases {
+            if let exact = names.first(where: { $0.key == alias }) {
+                return exact.raw
+            }
+        }
+
+        for alias in pose.clipAliases {
+            if let partial = names.first(where: {
+                $0.key.hasSuffix(alias) || $0.key.hasPrefix(alias)
+            }) {
+                return partial.raw
+            }
+        }
+
+        return nil
+    }
+
+    private static func normalizedClipName(_ name: String) -> String {
+        String(name.lowercased().filter { $0.isLetter || $0.isNumber })
+    }
+}
