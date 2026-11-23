@@ -235,6 +235,7 @@ struct ContentView: View {
                     onAction: { gameState.handle($0) },
                     isGrabbing: { gameState.isGrabbing }
                 )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .id(boardSceneRevision)
                 .ignoresSafeArea()
             }
