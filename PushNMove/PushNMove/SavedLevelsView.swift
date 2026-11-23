@@ -7,6 +7,7 @@ struct SavedLevelsView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var sharingLevel: SavedCustomLevel?
+    @State private var showingImportSheet = false
 
     var body: some View {
         NavigationStack {
@@ -63,6 +64,13 @@ struct SavedLevelsView: View {
             .navigationTitle("My Levels")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        showingImportSheet = true
+                    } label: {
+                        Label("Import", systemImage: "square.and.arrow.down")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Close") {
                         dismiss()
@@ -72,6 +80,12 @@ struct SavedLevelsView: View {
         }
         .sheet(item: $sharingLevel) { saved in
             LevelShareView(saved: saved)
+        }
+        .sheet(isPresented: $showingImportSheet) {
+            LevelImportView(library: library) { _ in
+                // The imported level is immediately visible in My Levels.
+                showingImportSheet = false
+            }
         }
     }
 
