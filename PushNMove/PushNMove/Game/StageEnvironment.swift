@@ -200,7 +200,7 @@ enum StageEnvironment {
 
         // Little side decorations frame the board without covering it.
         let sideX = d.boardWidth / 2 + 0.21
-        for sign: Float in [-1, 1] {
+        for sign in [Float(-1), Float(1)] {
             let trunkX = sign * sideX
 
             softBox(
