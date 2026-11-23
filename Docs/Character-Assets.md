@@ -13,8 +13,6 @@ The uploaded ZIP has `glTF/Casual2_Male.gltf`, `FBX/Casual2_Male.fbx`, `Blends/C
 - The glTF has its binary data embedded, so a single `.gltf` can be imported into Blender without additional buffer files.
 - Its license file declares **CC0 1.0 Universal**, allowing use and adaptation in the published app. Credit is optional, but we will credit Quaternius.
 
-No models, textures, animations, or code from the privately recompiled Pushmo project are shipped. `pRecomp/Pushmo-Converted/Models/RealityComposerPro` may be inspected privately only to check behavior when necessary.
-
 ## How RealityKit uses this character
 
 The Swift gameplay remains grid based. `CharacterMotion.swift` chooses an appropriate visual pose from successful actions. `CharacterActor.swift` places, orients, scales and animates the model. Character animations never decide whether an action is allowed.
@@ -47,19 +45,29 @@ Xcode/RealityKit cannot render FBX or glTF directly as an entity. Blender can ex
 
 1. Install a current version of [Blender](https://www.blender.org/download/) if needed.
 2. Extract your Quaternius ZIP to a convenient directory.
-3. From the root of this repository, run (adjust the extracted folder path if necessary):
+3. Open Terminal in your `PushNMoveProject` repository root (the folder containing `tools/`). Confirm `ls tools/export_quaternius_blender.py` finds the script. Fetch or merge the latest repository changes if the script isn't present locally.
+4. Find the extracted model: `find "$HOME/Downloads" -name Casual2_Male.gltf -print`. Extract the original pack ZIP first if necessary.
+5. Run Blender from its installed location. For example, with the custom Mac installation used for this project:
 
 ```bash
-"/Applications/Blender.app/Contents/MacOS/Blender" --background \
-  --python tools/export_quaternius_blender.py -- \
-  "$HOME/Downloads/Quaternius/Ultimate Animated Character Pack - Nov 2019/glTF/Casual2_Male.gltf" \
-  "PushNMove/PushNMove"
+BLENDER="/Users/CSCswift/Desktop/Personal Apps/Blender.app/Contents/MacOS/Blender"
+CHARACTER="$(find "$HOME/Downloads" -name 'Casual2_Male.gltf' -print -quit)"
+
+test -f "$PWD/tools/export_quaternius_blender.py" || { echo "Run this from the project root"; exit 1; }
+test -f "$CHARACTER" || { echo "Extract the ZIP and locate Casual2_Male.gltf"; exit 1; }
+
+"$BLENDER" --background \
+  --python "$PWD/tools/export_quaternius_blender.py" -- \
+  "$CHARACTER" \
+  "$PWD/PushNMove/PushNMove"
 ```
 
-4. The exporter should create `QuaterniusHero_Idle.usdz`, `QuaterniusHero_Walk.usdz`, `QuaterniusHero_Jump.usdz`, `QuaterniusHero_PickUp.usdz`, `QuaterniusHero_Walk_Carry.usdz`, `QuaterniusHero_Run.usdz`, `QuaterniusHero_Run_Carry.usdz`, `QuaterniusHero_StandUp.usdz`, and `QuaterniusHero_Victory.usdz` in the app source folder.
-5. Open `PushNMove/PushNMove.xcodeproj` and check that the generated USDZ files appear in the app target and are included in **Build Phases → Copy Bundle Resources**.
-6. Press **Cmd + B**, then run the app on your iPhone. The code-generated fallback will be used if the USDZ assets aren't found.
-7. Inspect the export in **Reality Composer Pro** if the character is invisible, incorrectly oriented, distorted, or missing animation. USD skeleton export compatibility varies with Blender and Xcode versions.
+**Avoid running the relative `tools/` path from `~`.** Blender interprets it relative to your current working directory, not the Xcode project. The sample above uses `$PWD` for absolute paths. Replace `BLENDER` with your installation's path if needed.
+
+6. The exporter should create `QuaterniusHero_Idle.usdz`, `QuaterniusHero_Walk.usdz`, `QuaterniusHero_Jump.usdz`, `QuaterniusHero_PickUp.usdz`, `QuaterniusHero_Walk_Carry.usdz`, `QuaterniusHero_Run.usdz`, `QuaterniusHero_Run_Carry.usdz`, `QuaterniusHero_StandUp.usdz`, and `QuaterniusHero_Victory.usdz` in the app source folder.
+7. Open `PushNMove/PushNMove.xcodeproj` and check that the generated USDZ files appear in the app target and are included in **Build Phases → Copy Bundle Resources**.
+8. Press **Cmd + B**, then run the app on your iPhone. The code-generated fallback will be used if the USDZ assets aren't found.
+9. Inspect the export in **Reality Composer Pro** if the character is invisible, incorrectly oriented, distorted, or missing animation. USD skeleton export compatibility varies with Blender and Xcode versions.
 
 The generated USDZ files can be committed to this independent repo under the pack's CC0 terms after verifying the files on the iPhone. Check file sizes before committing. Don't commit the original 74 MB ZIP just to use one character.
 
@@ -78,7 +86,7 @@ See Apple [RealityKit animation resources](https://developer.apple.com/documenta
 - [ ] Try a failed move; verify it does not play a walking/pushing success pose.
 - [ ] Level reset/undo restores the correct position and character orientation.
 - [ ] Winning switches to the celebration pose.
-- [ ] Confirm no Unity/Blender conversion files or extracted Nintendo files are accidentally bundled.
+- [ ] Confirm only the selected CC0 game assets and required runtime files are bundled.
 
 ## Future movement and camera plans
 
