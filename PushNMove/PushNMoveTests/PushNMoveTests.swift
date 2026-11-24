@@ -2910,7 +2910,7 @@ struct PushNMoveTests {
             (extended?.z ?? 0) - (initial?.z ?? 0)
                 - BoardRenderer.depthStep * 3
         ) < 0.0001)
-        #expect(entity.position == extended)
+        #expect(entity.position == (extended ?? .zero))
         #expect(entity.findEntity(named: "GoalVisualDepth_3") != nil)
         #expect(abs(
             (entity.findEntity(named: GoalFlag.visualName)?.scale.x ?? 0)
