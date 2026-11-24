@@ -3245,9 +3245,49 @@ struct PushNMoveTests {
         )
         let corners = GroupRenderer.outlineBoundaryVertices(for: region)
 
-        #expect(corners.count == 6)
-        #expect(!corners.contains(GridCellPosition(x: 3, y: 2)))
+        #expect(corners.count == 4)
+        #expect(!corners.contains(GridCellPosition(x: 3, y: 1)))
+        #expect(!corners.contains(GridCellPosition(x: 3, y: 3)))
         #expect(corners.contains(GridCellPosition(x: 1, y: 1)))
         #expect(corners.contains(GridCellPosition(x: 5, y: 3)))
+    }
+
+    @Test
+    func stackedCellsDoNotCreateDepthRailsAcrossSideFaces() {
+        var level = Level(width: 4, height: 4)
+        level.setCell(
+            x: 1, y: 1,
+            cell: .block(colorIndex: 2, pullDepth: 2)
+        )
+        level.setCell(
+            x: 1, y: 2,
+            cell: .block(colorIndex: 2, pullDepth: 2)
+        )
+        let shapes = GroupRenderer.makeLayer(from: level)
+        let outline = shapes.findEntity(named: "Outline")
+        let rails = outline?.children.filter {
+            $0.name == "DepthRail"
+        } ?? []
+
+        #expect(rails.count == 4)
+    }
+
+    @Test
+    func concaveCornersStillReceiveFullDepthRails() {
+        let region = BlockVisualRegion(
+            cells: [
+                GridCellPosition(x: 1, y: 1),
+                GridCellPosition(x: 2, y: 1),
+                GridCellPosition(x: 1, y: 2)
+            ],
+            colorIndex: 2,
+            pullDepth: 2
+        )
+        let corners = GroupRenderer.outlineBoundaryVertices(for: region)
+
+        #expect(corners.count == 6)
+        #expect(corners.contains(GridCellPosition(x: 3, y: 3)))
+        #expect(!corners.contains(GridCellPosition(x: 3, y: 1)))
+        #expect(!corners.contains(GridCellPosition(x: 1, y: 3)))
     }
 }
