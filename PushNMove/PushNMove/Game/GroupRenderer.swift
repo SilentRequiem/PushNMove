@@ -451,7 +451,43 @@ enum GroupRenderer {
         return try? MeshResource.generate(from: [descriptor])
     }
 
-    /// Adds dark trim only to the exposed front edges.
+    /// All unique vertices around the outside silhouette of a moved group.
+    /// Includes concave corners, without drawing internal block seams.
+    static func outlineBoundaryVertices(
+        for region: BlockVisualRegion
+    ) -> Set<GridCellPosition> {
+        let cells = Set(region.cells)
+        var vertices: Set<GridCellPosition> = []
+
+        for cell in region.cells {
+            let x = cell.x * 2
+            let y = cell.y * 2
+
+            func add(_ leftX: Int, _ leftY: Int,
+                     _ rightX: Int, _ rightY: Int) {
+                vertices.insert(GridCellPosition(x: leftX, y: leftY))
+                vertices.insert(GridCellPosition(x: rightX, y: rightY))
+            }
+
+            if !cells.contains(GridCellPosition(x: cell.x - 1, y: cell.y)) {
+                add(x - 1, y - 1, x - 1, y + 1)
+            }
+            if !cells.contains(GridCellPosition(x: cell.x + 1, y: cell.y)) {
+                add(x + 1, y - 1, x + 1, y + 1)
+            }
+            if !cells.contains(GridCellPosition(x: cell.x, y: cell.y - 1)) {
+                add(x - 1, y - 1, x + 1, y - 1)
+            }
+            if !cells.contains(GridCellPosition(x: cell.x, y: cell.y + 1)) {
+                add(x - 1, y + 1, x + 1, y + 1)
+            }
+        }
+
+        return vertices
+    }
+
+    /// The full width, height, and pull depth of each exposed block surface
+    /// are outlined. Connected blocks share an exterior silhouette.
     private static func makeOutline(
         for region: BlockVisualRegion,
         in level: Level
@@ -460,14 +496,13 @@ enum GroupRenderer {
         outline.name = "Outline"
 
         let length = blockLength(for: region.pullDepth)
-
-        outline.position.z = length / 2 + 0.002
-
-        let spacing =
-            BoardRenderer.blockSize + BoardRenderer.blockGap
-
+        let spacing = BoardRenderer.blockSize + BoardRenderer.blockGap
+        let half = spacing / 2
+        let faces: [(z: Float, name: String)] = [
+            (length / 2 + edgeDepth / 2, "FrontEdge"),
+            (-length / 2 - edgeDepth / 2, "BackEdge")
+        ]
         let members = Set(region.cells)
-
         let borderMaterial = SimpleMaterial(
             color: .black,
             roughness: 0.85,
@@ -475,6 +510,7 @@ enum GroupRenderer {
         )
 
         func addEdge(
+            _ name: String,
             position: SIMD3<Float>,
             size: SIMD3<Float>
         ) {
@@ -482,11 +518,13 @@ enum GroupRenderer {
                 mesh: .generateBox(size: size),
                 materials: [borderMaterial]
             )
-
+            edge.name = name
             edge.position = position
             outline.addChild(edge)
         }
 
+        // Draw the exposed front and rear borders in both dimensions.
+        // The back trim is usually hidden until the camera rotates.
         for cell in region.cells {
             let center = BoardRenderer.blockCenter(
                 x: cell.x,
@@ -494,59 +532,62 @@ enum GroupRenderer {
                 in: level
             )
 
-            let half = spacing / 2
+            for face in faces {
+                if !members.contains(
+                    GridCellPosition(x: cell.x - 1, y: cell.y)
+                ) {
+                    addEdge(
+                        face.name,
+                        position: [center.x - half, center.y, face.z],
+                        size: [edgeWidth, spacing + edgeWidth, edgeDepth]
+                    )
+                }
 
-            if !members.contains(
-                GridCellPosition(x: cell.x - 1, y: cell.y)
-            ) {
-                addEdge(
-                    position: [center.x - half, center.y, 0],
-                    size: [
-                        edgeWidth,
-                        spacing + edgeWidth,
-                        edgeDepth
-                    ]
-                )
-            }
+                if !members.contains(
+                    GridCellPosition(x: cell.x + 1, y: cell.y)
+                ) {
+                    addEdge(
+                        face.name,
+                        position: [center.x + half, center.y, face.z],
+                        size: [edgeWidth, spacing + edgeWidth, edgeDepth]
+                    )
+                }
 
-            if !members.contains(
-                GridCellPosition(x: cell.x + 1, y: cell.y)
-            ) {
-                addEdge(
-                    position: [center.x + half, center.y, 0],
-                    size: [
-                        edgeWidth,
-                        spacing + edgeWidth,
-                        edgeDepth
-                    ]
-                )
-            }
+                if !members.contains(
+                    GridCellPosition(x: cell.x, y: cell.y - 1)
+                ) {
+                    addEdge(
+                        face.name,
+                        position: [center.x, center.y + half, face.z],
+                        size: [spacing + edgeWidth, edgeWidth, edgeDepth]
+                    )
+                }
 
-            if !members.contains(
-                GridCellPosition(x: cell.x, y: cell.y - 1)
-            ) {
-                addEdge(
-                    position: [center.x, center.y + half, 0],
-                    size: [
-                        spacing + edgeWidth,
-                        edgeWidth,
-                        edgeDepth
-                    ]
-                )
+                if !members.contains(
+                    GridCellPosition(x: cell.x, y: cell.y + 1)
+                ) {
+                    addEdge(
+                        face.name,
+                        position: [center.x, center.y - half, face.z],
+                        size: [spacing + edgeWidth, edgeWidth, edgeDepth]
+                    )
+                }
             }
+        }
 
-            if !members.contains(
-                GridCellPosition(x: cell.x, y: cell.y + 1)
-            ) {
-                addEdge(
-                    position: [center.x, center.y - half, 0],
-                    size: [
-                        spacing + edgeWidth,
-                        edgeWidth,
-                        edgeDepth
-                    ]
-                )
-            }
+        // Join the front and back outlines with lengthwise rails along
+        // every exposed silhouette vertex. No internal seam is added.
+        for vertex in outlineBoundaryVertices(for: region) {
+            let x = Float(vertex.x) * spacing / 2
+                - Float(level.width - 1) * spacing / 2
+            let y = Float(level.height - 1) * spacing / 2
+                - Float(vertex.y) * spacing / 2
+
+            addEdge(
+                "DepthRail",
+                position: [x, y, 0],
+                size: [edgeWidth, edgeWidth, length + 2 * edgeDepth]
+            )
         }
 
         return outline
