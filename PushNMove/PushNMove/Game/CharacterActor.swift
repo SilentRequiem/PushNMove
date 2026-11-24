@@ -10,6 +10,82 @@ enum CharacterActor {
     private static let variantPrefix = "QuaterniusClip_"
     private static let fallbackName = "FallbackHeroVisual"
     private static let statePrefix = "CharacterPose_"
+
+    // Visual offsets only. GameState continues to own collision, footholds,
+    // and the actual logical player position.
+    static let contactReach: Float = BoardRenderer.blockSize * 0.76
+    private static let sideContactGap: Float = BoardRenderer.blockSize * 0.36
+
+    static func visualPosition(
+        for player: PlayerState,
+        in level: Level,
+        contactCell: GridCellPosition?
+    ) -> SIMD3<Float> {
+        var position = BoardRenderer.playerPosition(
+            for: player, in: level
+        )
+        guard let target = contactCell,
+              target.y == level.height - 1 - player.elevation,
+              let block = level.cell(x: target.x, y: target.y),
+              block.isOccupied else {
+            return position
+        }
+
+        switch player.facing {
+        case .up:
+            guard target.x == player.column,
+                  player.depth == Int(block.pullDepth) + 1 else {
+                return position
+            }
+            position.z = min(
+                position.z,
+                BoardRenderer.frontZ(for: block.pullDepth) + contactReach
+            )
+
+        case .left:
+            guard target.x == player.column - 1,
+                  block.pullDepth > 0,
+                  player.depth >= 1,
+                  player.depth <= Int(block.pullDepth) else {
+                return position
+            }
+            let side = BoardRenderer.blockCenter(
+                x: target.x, y: target.y, in: level
+            ).x + (BoardRenderer.blockSize + BoardRenderer.blockGap) / 2
+            position.x = min(
+                position.x, side + min(contactReach, sideContactGap)
+            )
+
+        case .right:
+            guard target.x == player.column + 1,
+                  block.pullDepth > 0,
+                  player.depth >= 1,
+                  player.depth <= Int(block.pullDepth) else {
+                return position
+            }
+            let side = BoardRenderer.blockCenter(
+                x: target.x, y: target.y, in: level
+            ).x - (BoardRenderer.blockSize + BoardRenderer.blockGap) / 2
+            position.x = max(
+                position.x, side - min(contactReach, sideContactGap)
+            )
+
+        case .down:
+            break
+        }
+        return position
+    }
+
+    static func movementDuration(for pose: CharacterPose) -> TimeInterval {
+        switch pose {
+        case .push, .pull:
+            return 0
+        case .fall, .grab, .land, .idle, .celebrate:
+            return 0.12
+        case .walk, .jump:
+            return 0.22
+        }
+    }
     private static let variantClips = [
         "Idle", "Walk", "Jump", "PickUp", "Shoot_OneHanded",
         "Walk_Carry", "StandUp", "Victory"
@@ -22,10 +98,16 @@ enum CharacterActor {
         let offset: SIMD3<Float>
     }
 
-    static func make(for player: PlayerState, in level: Level) -> Entity {
+    static func make(
+        for player: PlayerState,
+        in level: Level,
+        contactCell: GridCellPosition? = nil
+    ) -> Entity {
         let root = Entity()
         root.name = rootName
-        root.position = BoardRenderer.playerPosition(for: player, in: level)
+        root.position = visualPosition(
+            for: player, in: level, contactCell: contactCell
+        )
         root.orientation = orientation(for: player.facing)
 
         // Prefer the optional all-in-one USDZ with multiple named clips.
@@ -74,23 +156,55 @@ enum CharacterActor {
         _ root: Entity,
         for player: PlayerState,
         in level: Level,
-        pose: CharacterPose
+        pose: CharacterPose,
+        contactCell: GridCellPosition? = nil
     ) {
         guard let board = root.parent else { return }
-        let position = BoardRenderer.playerPosition(for: player, in: level)
+        let logical = BoardRenderer.playerPosition(
+            for: player, in: level
+        )
+        let position = pose == .fall
+            ? logical
+            : visualPosition(
+                for: player, in: level, contactCell: contactCell
+            )
         let facing = orientation(for: player.facing)
 
         if simd_distance(root.position, position) > 0.0005 ||
             simd_length(root.orientation.vector - facing.vector) > 0.001 {
-            var transform = root.transform
-            transform.translation = position
-            transform.rotation = facing
-            root.move(
-                to: transform,
-                relativeTo: board,
-                duration: pose == .jump ? 0.22 : 0.14,
-                timingFunction: .easeInOut
-            )
+            var destination = root.transform
+            destination.translation = position
+            destination.rotation = facing
+
+            if pose == .push || pose == .pull {
+                // Push/pull already moved the logical block in GameState.
+                // Snap the character to its reachable surface to avoid
+                // showing a gap or a tween through the block.
+                root.stopAllAnimations(recursive: false)
+                root.transform = destination
+            } else if pose == .fall {
+                // Lock horizontal/depth placement before dropping so the
+                // character cannot travel diagonally through a block.
+                root.stopAllAnimations(recursive: false)
+                var start = root.transform
+                start.translation.x = logical.x
+                start.translation.z = logical.z
+                start.rotation = facing
+                root.transform = start
+                root.move(
+                    to: destination,
+                    relativeTo: board,
+                    duration: movementDuration(for: pose),
+                    timingFunction: .easeInOut
+                )
+            } else {
+                root.move(
+                    to: destination,
+                    relativeTo: board,
+                    duration: movementDuration(for: pose),
+                    timingFunction: .easeInOut
+                )
+            }
         }
 
         applyPose(pose, to: root)
@@ -177,7 +291,8 @@ enum CharacterActor {
         switch pose {
         case .idle: return "Idle"
         case .walk: return "Walk"
-        case .jump, .fall: return "Jump"
+        case .jump: return "Jump"
+        case .fall: return "Idle"
         case .grab: return "Shoot_OneHanded"
         case .push, .pull: return "Walk_Carry"
         case .land: return "StandUp"
