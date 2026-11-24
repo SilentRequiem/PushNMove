@@ -2779,6 +2779,44 @@ struct PushNMoveTests {
         ) < 0.0001)
     }
 
+    @Test
+    func restoredClipPrioritiesKeepSelectedGrabAndCarryAnimations() {
+        let available = [
+            "QuaterniusHero_PickUp", "QuaterniusHero_Walk",
+            "QuaterniusHero_Shoot_OneHanded",
+            "QuaterniusHero_Walk_Carry"
+        ]
+        #expect(CharacterMotion.preferredClipName(
+            for: .grab, from: available
+        ) == "QuaterniusHero_Shoot_OneHanded")
+        #expect(CharacterMotion.preferredClipName(
+            for: .push, from: available
+        ) == "QuaterniusHero_Walk_Carry")
+        #expect(CharacterMotion.preferredClipName(
+            for: .pull, from: available
+        ) == "QuaterniusHero_Walk_Carry")
+    }
+
+    @Test
+    func visualContactNeverWritesIntoGameState() {
+        let game = GameState.firstPlayableLevel()
+        let originalLevel = game.level
+        let originalPlayer = game.player
+        let originalMoves = game.moveCount
+
+        _ = CharacterActor.visualPosition(
+            for: game.player,
+            in: game.level,
+            contactCell: game.targetBlock.map {
+                GridCellPosition(x: $0.x, y: $0.y)
+            }
+        )
+
+        #expect(game.level == originalLevel)
+        #expect(game.player == originalPlayer)
+        #expect(game.moveCount == originalMoves)
+    }
+
     // MARK: - Checkpoint 25: perspective camera controls
 
     @Test
