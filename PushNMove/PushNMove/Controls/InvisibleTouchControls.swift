@@ -32,9 +32,9 @@ enum InvisibleTouchRules {
     static let movementDeadZone: CGFloat = 18
     static let holdDuration: TimeInterval = 0.28
     static let tapTravelLimit: CGFloat = 28
-    // Slower, deliberate held movement for precise block puzzles.
-    // Shared with VisibleJoystickCaptureView so both schemes stay in sync.
-    static let moveRepeatInterval: TimeInterval = 0.26
+    // Deliberate puzzle steps. Also used by the animated joystick.
+    // Keep the first touch responsive; throttle each later step.
+    static let moveRepeatInterval: TimeInterval = 0.40
 
     static func direction(for translation: CGSize) -> GridDirection? {
         let x = translation.width
@@ -60,6 +60,13 @@ enum InvisibleTouchRules {
 
     static func shouldRepeat(last: TimeInterval, now: TimeInterval) -> Bool {
         now - last >= moveRepeatInterval
+    }
+
+    /// One immediate step per new touch. Changing direction during that
+    /// same touch cannot bypass the cadence.
+    static func canStep(last: TimeInterval?, now: TimeInterval) -> Bool {
+        guard let last else { return true }
+        return shouldRepeat(last: last, now: now)
     }
 }
 
@@ -100,7 +107,7 @@ final class InvisibleTouchCaptureView: UIView {
     private var leftTouch: UITouch?
     private var leftOrigin = CGPoint.zero
     private var heldDirection: GridDirection?
-    private var lastMovementAt: TimeInterval = 0
+    private var lastMovementAt: TimeInterval?
 
     private var rightTouch: UITouch?
     private var rightOrigin = CGPoint.zero
@@ -146,6 +153,7 @@ final class InvisibleTouchCaptureView: UIView {
                 leftTouch = touch
                 leftOrigin = location
                 heldDirection = nil
+                lastMovementAt = nil
             } else {
                 guard rightTouch == nil else { continue }
                 rightTouch = touch
@@ -171,8 +179,13 @@ final class InvisibleTouchCaptureView: UIView {
             if newDirection != heldDirection {
                 heldDirection = newDirection
                 if let newDirection {
-                    onAction?(.move(newDirection))
-                    lastMovementAt = Date.timeIntervalSinceReferenceDate
+                    let now = Date.timeIntervalSinceReferenceDate
+                    if InvisibleTouchRules.canStep(
+                        last: lastMovementAt, now: now
+                    ) {
+                        onAction?(.move(newDirection))
+                        lastMovementAt = now
+                    }
                 }
             }
         }
@@ -200,6 +213,7 @@ final class InvisibleTouchCaptureView: UIView {
         leftTouch = nil
         rightTouch = nil
         heldDirection = nil
+        lastMovementAt = nil
         rightDidHold = false
         rightTravel = 0
         tickTimer?.invalidate()
@@ -265,7 +279,7 @@ final class InvisibleTouchCaptureView: UIView {
         }
 
         if leftTouch != nil, let heldDirection,
-           InvisibleTouchRules.shouldRepeat(last: lastMovementAt, now: now) {
+           InvisibleTouchRules.canStep(last: lastMovementAt, now: now) {
             onAction?(.move(heldDirection))
             lastMovementAt = now
         }

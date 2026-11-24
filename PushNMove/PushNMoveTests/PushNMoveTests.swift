@@ -3353,9 +3353,61 @@ struct PushNMoveTests {
 
     @Test
     func heldMovementHasDeliberatePuzzleStepCadence() {
-        #expect(abs(InvisibleTouchRules.moveRepeatInterval - 0.26) < 0.0001)
-        #expect(!InvisibleTouchRules.shouldRepeat(last: 0, now: 0.17))
-        #expect(InvisibleTouchRules.shouldRepeat(last: 0, now: 0.27))
+        #expect(abs(InvisibleTouchRules.moveRepeatInterval - 0.40) < 0.0001)
+        #expect(!InvisibleTouchRules.shouldRepeat(last: 0, now: 0.27))
+        #expect(!InvisibleTouchRules.shouldRepeat(last: 0, now: 0.39))
+        #expect(InvisibleTouchRules.shouldRepeat(last: 0, now: 0.41))
+    }
+
+    @Test
+    func directionChangesDoNotBypassHeldStepCooldown() {
+        // The same rule gates both invisible-touch and joystick updates.
+        // Direction changes during a continuous hold cannot fire early.
+        #expect(InvisibleTouchRules.canStep(
+            last: nil, now: 10.0
+        ))
+        #expect(!InvisibleTouchRules.canStep(
+            last: 10.0, now: 10.20
+        ))
+        #expect(!InvisibleTouchRules.canStep(
+            last: 10.0, now: 10.39
+        ))
+        #expect(InvisibleTouchRules.canStep(
+            last: 10.0, now: 10.41
+        ))
+    }
+
+    @Test
+    func newTouchStillGetsAnImmediateMovementStep() {
+        // Ending a touch resets lastMovementAt; the next one can move
+        // immediately rather than inheriting the preceding hold's delay.
+        #expect(InvisibleTouchRules.canStep(
+            last: nil, now: 20.0
+        ))
+        #expect(!InvisibleTouchRules.canStep(
+            last: 20.0, now: 20.05
+        ))
+        #expect(InvisibleTouchRules.canStep(
+            last: nil, now: 20.05
+        ))
+    }
+
+    @Test
+    func walkingTweenMatchesSlowerInputCadence() {
+        #expect(abs(
+            CharacterActor.movementDuration(for: .walk) - 0.30
+        ) < 0.0001)
+        #expect(CharacterActor.movementDuration(for: .walk)
+            < InvisibleTouchRules.moveRepeatInterval)
+        #expect(abs(
+            CharacterActor.movementDuration(for: .jump) - 0.22
+        ) < 0.0001)
+        #expect(abs(
+            CharacterActor.movementDuration(for: .fall) - 0.22
+        ) < 0.0001)
+        #expect(abs(
+            CharacterActor.movementDuration(for: .grab) - 0.14
+        ) < 0.0001)
     }
 
     @Test
