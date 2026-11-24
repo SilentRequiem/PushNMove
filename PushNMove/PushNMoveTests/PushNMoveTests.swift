@@ -632,7 +632,8 @@ struct PushNMoveTests {
             .jump,
             .move(.up),
             .pull,
-            .jump
+            .jump,
+            .move(.up), .move(.down)
         ]
 
         for action in solution {
@@ -642,7 +643,7 @@ struct PushNMoveTests {
         #expect(game.isComplete)
         #expect(game.player.elevation == 2)
         #expect(game.player.depth == 1)
-        #expect(game.historyCount == 7)
+        #expect(game.historyCount == 9)
     }
 
     @Test
@@ -651,7 +652,8 @@ struct PushNMoveTests {
 
         let solution: [PlayerAction] = [
             .move(.up), .pull, .pull, .jump,
-            .move(.up), .pull, .jump
+            .move(.up), .pull, .jump,
+            .move(.up), .move(.down)
         ]
 
         for action in solution {
@@ -676,7 +678,8 @@ struct PushNMoveTests {
 
         let solution: [PlayerAction] = [
             .move(.up), .pull, .pull, .jump,
-            .move(.up), .pull, .jump
+            .move(.up), .pull, .jump,
+            .move(.up), .move(.down)
         ]
 
         for action in solution {
@@ -688,9 +691,9 @@ struct PushNMoveTests {
         game.handle(.undo)
 
         #expect(!game.isComplete)
-        #expect(game.player.elevation == 1)
+        #expect(game.player.elevation == 2)
 
-        game.handle(.jump)
+        game.handle(.move(.down))
 
         #expect(game.isComplete)
     }
@@ -747,7 +750,8 @@ struct PushNMoveTests {
             .jump,
             .move(.up),
             .pull,
-            .jump
+            .jump,
+            .move(.up), .move(.down)
         ]
 
         for action in solution {
@@ -771,7 +775,8 @@ struct PushNMoveTests {
             .move(.right),
             .move(.up),
             .pull,
-            .jump
+            .jump,
+            .move(.up), .move(.down)
         ]
 
         for action in solution {
@@ -781,7 +786,7 @@ struct PushNMoveTests {
         #expect(game.isComplete)
         #expect(game.player.column == 3)
         #expect(game.player.elevation == 2)
-        #expect(game.historyCount == 8)
+        #expect(game.historyCount == 10)
     }
 
     @Test
@@ -1097,7 +1102,8 @@ struct PushNMoveTests {
         let game = GameState.firstPlayableLevel()
         let solution: [PlayerAction] = [
             .move(.up), .pull, .pull, .jump,
-            .move(.up), .pull, .jump
+            .move(.up), .pull, .jump,
+            .move(.up), .move(.down)
         ]
 
         for action in solution {
@@ -1105,7 +1111,7 @@ struct PushNMoveTests {
         }
 
         #expect(game.isComplete)
-        #expect(game.moveCount == 7)
+        #expect(game.moveCount == 9)
     }
 
     @Test
@@ -2948,6 +2954,173 @@ struct PushNMoveTests {
         ) < 0.0001)
     }
 
+    // MARK: - Raised flag is collected by walking to its current tip
+
+    @Test
+    func walkingBehindAnExtendedGoalFlagDoesNotFinishLevel() {
+        var board = Level(width: 5, height: 2)
+        board.setCell(
+            x: 2, y: 0,
+            cell: .block(colorIndex: 1, pullDepth: 2)
+        )
+        let player = PlayerState(
+            column: 2, depth: 1, elevation: 2, facing: .up
+        )
+        let game = GameState(
+            level: board, start: player,
+            goal: LevelGoal(column: 2, depth: 1, elevation: 2)
+        )
+
+        #expect(!game.isComplete)
+        game.handle(.move(.up))
+        #expect(game.player.depth == 0)
+        #expect(!game.isComplete)
+        game.handle(.move(.down))
+        #expect(game.player.depth == 1)
+        #expect(!game.isComplete)
+        game.handle(.move(.down))
+        #expect(game.player.depth == 2)
+        #expect(game.isComplete)
+    }
+
+    @Test
+    func landingOnTopOfFlagBlockRequiresWalkingToPole() {
+        var board = Level(width: 5, height: 2)
+        board.setCell(
+            x: 2, y: 1,
+            cell: .block(colorIndex: 2, pullDepth: 2)
+        )
+        board.setCell(
+            x: 2, y: 0,
+            cell: .block(colorIndex: 1, pullDepth: 1)
+        )
+        let game = GameState(
+            level: board,
+            start: PlayerState(
+                column: 2, depth: 2, elevation: 1, facing: .up
+            ),
+            goal: LevelGoal(column: 2, depth: 1, elevation: 2)
+        )
+
+        game.handle(.jump)
+        #expect(game.player.depth == 1)
+        #expect(game.player.elevation == 2)
+        #expect(!game.isComplete)
+        game.handle(.move(.up))
+        #expect(game.player.depth == 0)
+        #expect(!game.isComplete)
+        game.handle(.move(.down))
+        #expect(game.isComplete)
+    }
+
+    @Test
+    func hiddenFlagNeverCountsAsReached() {
+        var board = Level(width: 5, height: 2)
+        board.setCell(
+            x: 2, y: 0,
+            cell: .block(colorIndex: 1, pullDepth: 0)
+        )
+        let goal = LevelGoal(column: 2, depth: 1, elevation: 2)
+        let player = PlayerState(
+            column: 2, depth: 0, elevation: 2, facing: .up
+        )
+        let game = GameState(level: board, start: player, goal: goal)
+
+        #expect(goal.flagBlockCell(in: board)
+            == GridCellPosition(x: 2, y: 0))
+        #expect(!goal.isAtRaisedFlag(by: player, in: board))
+        #expect(!game.isComplete)
+    }
+
+    @Test
+    func flagAtDepthThreeCannotBeCollectedAtOldDepthOne() {
+        var board = Level(width: 5, height: 2)
+        board.setCell(
+            x: 2, y: 0,
+            cell: .block(colorIndex: 1, pullDepth: 3)
+        )
+        let game = GameState(
+            level: board,
+            start: PlayerState(
+                column: 2, depth: 1, elevation: 2, facing: .down
+            ),
+            goal: LevelGoal(column: 2, depth: 1, elevation: 2)
+        )
+
+        game.handle(.move(.down))
+        #expect(game.player.depth == 2)
+        #expect(!game.isComplete)
+        game.handle(.move(.down))
+        #expect(game.player.depth == 3)
+        #expect(game.isComplete)
+    }
+
+    @Test
+    func walkingSidewaysToVisibleFlagCanFinishLevel() {
+        var board = Level(width: 5, height: 2)
+        board.setCell(
+            x: 2, y: 0,
+            cell: .block(colorIndex: 1, pullDepth: 2)
+        )
+        board.setCell(
+            x: 3, y: 0,
+            cell: .block(colorIndex: 2, pullDepth: 2)
+        )
+        let game = GameState(
+            level: board,
+            start: PlayerState(
+                column: 3, depth: 2, elevation: 2, facing: .left
+            ),
+            goal: LevelGoal(column: 2, depth: 1, elevation: 2)
+        )
+
+        #expect(!game.isComplete)
+        game.handle(.move(.left))
+        #expect(game.player.column == 2)
+        #expect(game.isComplete)
+    }
+
+    @Test
+    func undoAndResetRestoreUncollectedFlagState() {
+        var board = Level(width: 5, height: 2)
+        board.setCell(
+            x: 2, y: 0,
+            cell: .block(colorIndex: 1, pullDepth: 2)
+        )
+        let player = PlayerState(
+            column: 2, depth: 1, elevation: 2, facing: .down
+        )
+        let game = GameState(
+            level: board, start: player,
+            goal: LevelGoal(column: 2, depth: 1, elevation: 2)
+        )
+
+        game.handle(.move(.down))
+        #expect(game.isComplete)
+        game.handle(.undo)
+        #expect(!game.isComplete)
+        #expect(game.player == player)
+        game.handle(.move(.down))
+        #expect(game.isComplete)
+        game.handle(.reset)
+        #expect(!game.isComplete)
+        #expect(game.player == player)
+    }
+
+    @Test
+    func standaloneGoalKeepsItsOriginalFinishRules() {
+        let board = Level(width: 5, height: 3)
+        let goal = LevelGoal(column: 2, depth: 1, elevation: 0)
+        let player = PlayerState(
+            column: 2, depth: 1, elevation: 0, facing: .up
+        )
+        let game = GameState(level: board, start: player, goal: goal)
+
+        #expect(goal.flagBlockCell(in: board) == nil)
+        #expect(goal.isReached(by: player))
+        #expect(game.isComplete)
+    }
+
     // MARK: - Goal face marker and retractable flag
 
     @Test
@@ -3018,7 +3191,7 @@ struct PushNMoveTests {
     }
 
     @Test
-    func goalVisualUpdatesDepthWithoutChangingWinCoordinates() {
+    func goalVisualUpdatesDepthAndGoalLogicTracksItsFrontFace() {
         var level = Level(width: 5, height: 2)
         level.setCell(
             x: 2, y: 0,
@@ -3034,12 +3207,25 @@ struct PushNMoveTests {
         GoalFlag.sync(entity, for: goal, in: level)
 
         #expect(entity.findEntity(named: "GoalVisualDepth_1") != nil)
-        #expect(goal.isReached(by: PlayerState(
+        #expect(goal.isAtRaisedFlag(by: PlayerState(
             column: 2, depth: 1, elevation: 2, facing: .up
-        )))
-        #expect(!goal.isReached(by: PlayerState(
+        ), in: level))
+        #expect(!goal.isAtRaisedFlag(by: PlayerState(
             column: 2, depth: 0, elevation: 2, facing: .up
-        )))
+        ), in: level))
+
+        level.setCell(
+            x: 2, y: 0,
+            cell: .block(colorIndex: 1, pullDepth: 2)
+        )
+        GoalFlag.sync(entity, for: goal, in: level)
+        #expect(entity.findEntity(named: "GoalVisualDepth_2") != nil)
+        #expect(!goal.isAtRaisedFlag(by: PlayerState(
+            column: 2, depth: 1, elevation: 2, facing: .up
+        ), in: level))
+        #expect(goal.isAtRaisedFlag(by: PlayerState(
+            column: 2, depth: 2, elevation: 2, facing: .up
+        ), in: level))
     }
 
     @Test

@@ -34,13 +34,7 @@ enum GoalFlag {
     static func goalBlockCell(
         for goal: LevelGoal, in level: Level
     ) -> GridCellPosition? {
-        guard goal.elevation > 0 else { return nil }
-        let row = level.height - goal.elevation
-        guard let cell = level.cell(x: goal.column, y: row),
-              cell.isOccupied else {
-            return nil
-        }
-        return GridCellPosition(x: goal.column, y: row)
+        goal.flagBlockCell(in: level)
     }
 
     /// Position of the leading front face. Uses current pull depth so the

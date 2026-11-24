@@ -25,12 +25,17 @@ final class GameState {
         let level: Level
         let player: PlayerState
         let moveCount: Int
+        let reachedFlagByWalking: Bool
     }
 
     private var undoStack: [Snapshot] = []
 
     /// The block held by the player. Grabbing is an input state, not a move.
     private(set) var grabbedTarget: GridCellPosition?
+
+    /// A raised goal flag finishes only when approached on foot, not by
+    /// jumping or simply landing on the top of its supporting block.
+    private var reachedFlagByWalking = false
 
     var isGrabbing: Bool {
         grabbedTarget != nil
@@ -116,6 +121,14 @@ final class GameState {
             return false
         }
 
+        if goal.flagBlockCell(in: level) != nil {
+            // The flag moves with the outward face of the block.
+            // Its old, authored depth is no longer a finish location.
+            return reachedFlagByWalking
+                && goal.isAtRaisedFlag(by: player, in: level)
+        }
+
+        // Ground and other standalone goals keep their original behavior.
         return goal.isReached(by: player)
     }
 
@@ -256,8 +269,10 @@ final class GameState {
         let before = Snapshot(
             level: level,
             player: player,
-            moveCount: moveCount
+            moveCount: moveCount,
+            reachedFlagByWalking: reachedFlagByWalking
         )
+        let heldBeforeAction = isGrabbing
 
         switch action {
         case .move(let direction):
@@ -295,6 +310,20 @@ final class GameState {
             return
         }
 
+        // A raised flag is collected only by walking into its outermost
+        // position from somewhere else. Jumping onto the supporting block,
+        // landing on it, or standing behind the visible pole is not enough.
+        if case .move = action,
+           !heldBeforeAction,
+           player.elevation == before.player.elevation,
+           (player.column != before.player.column
+                || player.depth != before.player.depth),
+           let goal,
+           goal.flagBlockCell(in: level) != nil,
+           goal.isAtRaisedFlag(by: player, in: level) {
+            reachedFlagByWalking = true
+        }
+
         // Failed actions do not change the saved history.
         if level != before.level || player != before.player {
             if level != before.level
@@ -316,7 +345,7 @@ final class GameState {
         
         // Show the result after the action has been recorded.
         if isComplete {
-            statusText = "Level complete! You reached the top."
+            statusText = "Level complete! You reached the flag."
         }
 
     }
@@ -331,6 +360,7 @@ final class GameState {
         level = previous.level
         player = previous.player
         moveCount = previous.moveCount
+        reachedFlagByWalking = previous.reachedFlagByWalking
         statusText = "Undid the last action."
     }
 
@@ -341,6 +371,7 @@ final class GameState {
         player = initialPlayer
         moveCount = 0
         grabbedTarget = nil
+        reachedFlagByWalking = false
 
         undoStack.removeAll()
         statusText = "Level restarted."
