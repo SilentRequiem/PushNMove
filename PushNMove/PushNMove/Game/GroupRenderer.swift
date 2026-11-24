@@ -16,6 +16,23 @@ struct BlockSparkleContact: Equatable {
     let cell: GridCellPosition
     let facing: GridDirection
     let playerDepth: Int
+
+    static func shouldEmit(
+        for action: PlayerAction,
+        wasGrabbing: Bool,
+        changedBlockDepth: Bool
+    ) -> Bool {
+        guard changedBlockDepth else { return false }
+        switch action {
+        case .push, .pull:
+            return true
+        case .move(let direction):
+            return wasGrabbing
+                && (direction == .up || direction == .down)
+        default:
+            return false
+        }
+    }
 }
 
 enum GroupRenderer {
