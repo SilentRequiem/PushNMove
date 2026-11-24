@@ -103,7 +103,7 @@ See [QR Sharing](Docs/QR-Sharing.md) for the earlier QR checkpoint.
 
 ## Status and testing
 
-Checkpoints 25 to 27 were tested in Xcode, and the character animation and collision issues were subsequently reported fixed with passing tests. Checkpoint 28's joystick requires its own device verification. The stacked character-visual restoration branch declares **191 Swift tests** and awaits Xcode build, test, and visual verification. Preserve the earlier working local character code when available. Verify slower walking, stable fall, reachable block contact, the goal flag, contact sparkles and clean full-depth outlines together.
+Checkpoints 25 to 27 were tested in Xcode, and the character animation and collision issues were subsequently reported fixed with passing tests. Checkpoint 28's joystick requires its own device verification. The stacked character-visual restoration branch declares **193 Swift tests** and awaits Xcode build, test, and visual verification. Preserve the earlier working local character code when available. Verify slower walking, stable fall, reachable block contact, the goal flag, contact sparkles and clean full-depth outlines together.
 
 ## Credits and scope
 
