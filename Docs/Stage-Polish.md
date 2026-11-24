@@ -28,9 +28,9 @@ On level completion, `ContentView` calls `GoalFlag.setCompleted(true, on:)`. Eig
 
 ### Block push/pull sparkles
 
-`GroupRenderer.swift` reuses five small colored glimmers on each shape when the existing depth animation starts. The glimmers spread from the newly extended face over 0.28 seconds, then shrink away. There is no particle physics, timer, global animation loop, or per-frame allocation.
+`GroupRenderer.swift` reuses five small colored glimmers on each shape when the existing depth animation starts. The glimmers now originate only where the player touches the block to push or pull, including exposed side faces. They burst outward over 0.30 seconds and shrink to zero. Front and rear face borders are connected by full-depth outline rails, making the width and length visible from angled cameras. There is no particle physics, timer, global animation loop, or per-frame allocation.
 
-**No new gameplay state:** Sparkles happen only when `GroupRenderer` notices an actual depth change, and the depth mesh still follows the existing Checkpoint 26 animation.
+**No new gameplay state:** Sparkles happen only after a successful push or pull changes a block depth. The renderer receives the actual pre-move contact point; Undo, Reset, ordinary movement and failed attempts do not emit sparkles. The depth mesh still follows the existing Checkpoint 26 animation.
 
 ## Test coverage
 

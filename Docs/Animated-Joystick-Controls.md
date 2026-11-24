@@ -10,7 +10,7 @@ The saved choice uses the existing `PushNMove.controlMode.v1` setting. The earli
 
 ## Controls
 
-- **Left joystick:** touch and drag the mint thumb to move toward/away from the wall or side-to-side. Motion follows the strongest directional axis and repeats every 0.17 seconds while held beyond the 18-point dead zone. The thumb is limited to 36 points of travel and springs back on release.
+- **Left joystick:** touch and drag the mint thumb to move toward/away from the wall or side-to-side. Motion follows the strongest directional axis and repeats every 0.26 seconds while held beyond the 18-point dead zone. The thumb is limited to 36 points of travel and springs back on release.
 - **Jump:** right-side button performs the existing jump action.
 - **Grab / Release:** right-side toggle button grabs a block in reach, stays active while you use the joystick to push or pull, and releases on the next press. You do not need to keep a second finger held down.
 - **Undo, Reset, Perspective and Options:** the existing HUD buttons remain available.

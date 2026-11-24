@@ -102,7 +102,7 @@ See [QR Sharing](Docs/QR-Sharing.md) for the earlier QR checkpoint.
 
 ## Status and testing
 
-Checkpoints 25 to 27 were tested in Xcode, and the character animation and collision issues were subsequently reported fixed with passing tests. **Checkpoint 28 declares 170 Swift tests** in its remote branch and awaits a new Xcode test run and joystick device check. Passing tests does not replace on-device multitouch and UI validation.
+Checkpoints 25 to 27 were tested in Xcode, and the character animation and collision issues were subsequently reported fixed with passing tests. Checkpoint 28's joystick requires its own device verification. The follow-up pacing and block-edge branch declares **177 Swift tests** and awaits an Xcode build and visual checks for slower movement, push/pull contact sparkles, and full-depth outlines.
 
 ## Credits and scope
 

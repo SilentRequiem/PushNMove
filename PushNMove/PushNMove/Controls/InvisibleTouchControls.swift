@@ -32,7 +32,9 @@ enum InvisibleTouchRules {
     static let movementDeadZone: CGFloat = 18
     static let holdDuration: TimeInterval = 0.28
     static let tapTravelLimit: CGFloat = 28
-    static let moveRepeatInterval: TimeInterval = 0.17
+    // Slower, deliberate held movement for precise block puzzles.
+    // Shared with VisibleJoystickCaptureView so both schemes stay in sync.
+    static let moveRepeatInterval: TimeInterval = 0.26
 
     static func direction(for translation: CGSize) -> GridDirection? {
         let x = translation.width

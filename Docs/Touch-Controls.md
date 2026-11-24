@@ -20,7 +20,7 @@ The control surface is transparent. There is no on-screen movement stick, jump b
 
 The left and right fingers are tracked independently, even when one finger crosses the midpoint after touching down. Each finger's **starting region** determines its role.
 
-The left control has an 18-point dead zone to reject accidental motion. The repeat interval is 0.17 seconds while held outside that zone. Short right taps allow up to 28 points of travel and must end before the 0.28-second hold threshold.
+The left control has an 18-point dead zone to reject accidental motion. The repeat interval is 0.26 seconds while held outside that zone. Short right taps allow up to 28 points of travel and must end before the 0.28-second hold threshold.
 
 These are **prototype tuning values** that can be adjusted after device testing.
 
