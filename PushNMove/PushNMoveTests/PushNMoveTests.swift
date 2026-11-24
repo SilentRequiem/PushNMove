@@ -2724,10 +2724,12 @@ struct PushNMoveTests {
     }
 
     @Test
-    func originalFallVisualUsesIdleAndNotJump() {
+    func fallingVisualUsesHeldAirborneJumpPose() {
         #expect(CharacterMotion.preferredClipName(
             for: .fall, from: ["Jump", "Idle"]
-        ) == "Idle")
+        ) == "Jump")
+        #expect(CharacterActor.fallingPoseProgress > 0.5)
+        #expect(CharacterActor.fallingPoseProgress < 1)
         #expect(CharacterMotion.preferredClipName(
             for: .jump, from: ["Jump", "Idle"]
         ) == "Jump")
@@ -3353,10 +3355,10 @@ struct PushNMoveTests {
 
     @Test
     func heldMovementHasDeliberatePuzzleStepCadence() {
-        #expect(abs(InvisibleTouchRules.moveRepeatInterval - 0.40) < 0.0001)
+        #expect(abs(InvisibleTouchRules.moveRepeatInterval - 0.45) < 0.0001)
         #expect(!InvisibleTouchRules.shouldRepeat(last: 0, now: 0.27))
-        #expect(!InvisibleTouchRules.shouldRepeat(last: 0, now: 0.39))
-        #expect(InvisibleTouchRules.shouldRepeat(last: 0, now: 0.41))
+        #expect(!InvisibleTouchRules.shouldRepeat(last: 0, now: 0.44))
+        #expect(InvisibleTouchRules.shouldRepeat(last: 0, now: 0.46))
     }
 
     @Test
@@ -3370,10 +3372,10 @@ struct PushNMoveTests {
             last: 10.0, now: 10.20
         ))
         #expect(!InvisibleTouchRules.canStep(
-            last: 10.0, now: 10.39
+            last: 10.0, now: 10.44
         ))
         #expect(InvisibleTouchRules.canStep(
-            last: 10.0, now: 10.41
+            last: 10.0, now: 10.46
         ))
     }
 
@@ -3395,7 +3397,7 @@ struct PushNMoveTests {
     @Test
     func walkingTweenMatchesSlowerInputCadence() {
         #expect(abs(
-            CharacterActor.movementDuration(for: .walk) - 0.30
+            CharacterActor.movementDuration(for: .walk) - 0.35
         ) < 0.0001)
         #expect(CharacterActor.movementDuration(for: .walk)
             < InvisibleTouchRules.moveRepeatInterval)
@@ -3403,11 +3405,130 @@ struct PushNMoveTests {
             CharacterActor.movementDuration(for: .jump) - 0.22
         ) < 0.0001)
         #expect(abs(
-            CharacterActor.movementDuration(for: .fall) - 0.22
+            CharacterActor.movementDuration(for: .fall) - 0.35
         ) < 0.0001)
         #expect(abs(
             CharacterActor.movementDuration(for: .grab) - 0.14
         ) < 0.0001)
+        #expect(abs(
+            CharacterActor.animationPlaybackSpeed(for: .walk) - Float(0.30 / 0.35)
+        ) < 0.0001)
+        #expect(CharacterActor.animationPlaybackSpeed(for: .jump) == 1)
+    }
+
+    @Test
+    func fallingDurationUsesWalkingWorldSpeedForAnyDistance() {
+        let step = BoardRenderer.blockSize + BoardRenderer.blockGap
+        let oneBlock = CharacterActor.movementDuration(
+            for: .fall, distance: step
+        )
+        let threeBlocks = CharacterActor.movementDuration(
+            for: .fall, distance: step * 3
+        )
+
+        #expect(abs(oneBlock - 0.35) < 0.0001)
+        #expect(abs(threeBlocks - 1.05) < 0.0001)
+        #expect(abs(threeBlocks / oneBlock - 3) < 0.0001)
+        #expect(abs(
+            CharacterActor.movementDuration(for: .jump, distance: step * 3) - 0.22
+        ) < 0.0001)
+    }
+
+    @Test
+    func fallTransitionWalksToLedgeThenMovesOnlyVertically() {
+        let level = Level(width: 5, height: 5)
+        let before = PlayerState(
+            column: 2, depth: 2, elevation: 3, facing: .right
+        )
+        let landing = PlayerState(
+            column: 3, depth: 2, elevation: 0, facing: .right
+        )
+        let transition = CharacterMotion.fallTransition(
+            before: before,
+            after: landing
+        )
+
+        #expect(transition != nil)
+        #expect(transition?.ledge.column == landing.column)
+        #expect(transition?.ledge.depth == landing.depth)
+        #expect(transition?.ledge.elevation == before.elevation)
+        #expect(transition?.landing == landing)
+
+        let start = BoardRenderer.playerPosition(for: before, in: level)
+        let ledge = BoardRenderer.playerPosition(
+            for: transition?.ledge ?? before,
+            in: level
+        )
+        let end = BoardRenderer.playerPosition(for: landing, in: level)
+        #expect(abs(start.y - ledge.y) < 0.0001)
+        #expect(abs(ledge.x - end.x) < 0.0001)
+        #expect(abs(ledge.z - end.z) < 0.0001)
+        #expect(ledge.y > end.y)
+    }
+
+    @Test
+    func fallWaypointsStayVerticalAtFrontSidesAndBack() {
+        let before = PlayerState(
+            column: 2, depth: 2, elevation: 2, facing: .up
+        )
+        let landings = [
+            PlayerState(column: 2, depth: 1, elevation: 0, facing: .up),
+            PlayerState(column: 2, depth: 3, elevation: 0, facing: .down),
+            PlayerState(column: 1, depth: 2, elevation: 0, facing: .left),
+            PlayerState(column: 3, depth: 2, elevation: 0, facing: .right)
+        ]
+
+        for landing in landings {
+            let transition = CharacterMotion.fallTransition(
+                before: before,
+                after: landing
+            )
+            #expect(transition?.ledge.column == landing.column)
+            #expect(transition?.ledge.depth == landing.depth)
+            #expect(transition?.ledge.elevation == before.elevation)
+        }
+    }
+
+    @Test
+    func directionalInputsAreBlockedUntilFallLandingCompletes() {
+        let before = PlayerState(
+            column: 2, depth: 2, elevation: 2, facing: .right
+        )
+        let landing = PlayerState(
+            column: 3, depth: 2, elevation: 0, facing: .right
+        )
+        let transition = CharacterMotion.fallTransition(
+            before: before,
+            after: landing
+        )
+
+        // Every control scheme reaches this same gate, including repeated
+        // direction and direction-reversal events from held controls.
+        #expect(!CharacterMotion.acceptsInput(during: transition))
+        #expect(!CharacterMotion.acceptsInput(during: transition))
+        #expect(CharacterMotion.acceptsInput(during: nil))
+    }
+
+    @Test
+    func levelMovementStillResolvesTheSameFinalLandingState() {
+        let game = GameState()
+        game.handle(.move(.up))
+        game.handle(.pull)
+        game.handle(.jump)
+        let before = game.player
+        game.handle(.move(.right))
+
+        let transition = CharacterMotion.fallTransition(
+            before: before,
+            after: game.player
+        )
+        #expect(transition != nil)
+        #expect(transition?.landing == game.player)
+        #expect(game.player.elevation < before.elevation)
+        #expect(CharacterMotion.restingPose(
+            isGrabbing: game.isGrabbing,
+            isComplete: game.isComplete
+        ) == .idle)
     }
 
     @Test

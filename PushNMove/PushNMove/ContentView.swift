@@ -30,6 +30,8 @@ struct ContentView: View {
     @State private var cameraMode: GameCameraMode = .front
     @State private var characterPose: CharacterPose = .idle
     @State private var characterMotionToken = 0
+    @State private var visualPlayerState: PlayerState?
+    @State private var activeFall: CharacterMotion.FallTransition?
     @State private var blockSparkleContact: BlockSparkleContact?
     @State private var characterLandingOffset = SIMD3<Float>.zero
     @AppStorage("PushNMove.controlMode.v1")
@@ -53,7 +55,7 @@ struct ContentView: View {
 
     private var canReceiveTouchInput: Bool {
         !showingLevelPicker && !showingEditor && !showingSavedLevels
-            && !showingQRImport && !gameState.isComplete
+            && !showingQRImport && !gameState.isComplete && activeFall == nil
     }
 
     var body: some View {
@@ -122,7 +124,7 @@ struct ContentView: View {
 
             } update: { content in
                 let level = gameState.level
-                let playerState = gameState.player
+                let playerState = visualPlayerState ?? gameState.player
                 let target = gameState.targetBlock
 
                 guard let board = content.entities.first(
@@ -157,7 +159,7 @@ struct ContentView: View {
                         actor,
                         for: playerState,
                         in: level,
-                        isAtReachableSurface: target != nil
+                        isAtReachableSurface: activeFall == nil && target != nil
                             && characterLandingOffset == .zero,
                         visualOffset: characterLandingOffset,
                         pose: characterPose
@@ -681,9 +683,48 @@ struct ContentView: View {
             showingQRImport = true
         }
         .task(id: characterMotionToken) {
+            let token = characterMotionToken
+            if let fall = activeFall {
+                try? await Task.sleep(for: .milliseconds(350))
+                guard !Task.isCancelled && characterMotionToken == token else {
+                    return
+                }
+
+                characterPose = .fall
+                visualPlayerState = fall.landing
+                let ledgePosition = BoardRenderer.playerPosition(
+                    for: fall.ledge,
+                    in: gameState.level
+                )
+                let landingPosition = BoardRenderer.playerPosition(
+                    for: fall.landing,
+                    in: gameState.level
+                )
+                let fallDuration = CharacterActor.movementDuration(
+                    for: .fall,
+                    distance: simd_distance(ledgePosition, landingPosition)
+                )
+                try? await Task.sleep(for: .seconds(fallDuration))
+                guard !Task.isCancelled && characterMotionToken == token else {
+                    return
+                }
+
+                activeFall = nil
+                visualPlayerState = nil
+                characterPose = .land
+                try? await Task.sleep(for: .milliseconds(180))
+                guard !Task.isCancelled && characterMotionToken == token else {
+                    return
+                }
+                characterPose = CharacterMotion.restingPose(
+                    isGrabbing: gameState.isGrabbing,
+                    isComplete: gameState.isComplete
+                )
+                return
+            }
+
             // Keep the Walk animation active between held steps.
             // Other one-shot poses retain the previous 320 ms reset.
-            let token = characterMotionToken
             let resetDelay: Int64 = characterPose == .walk ? 480 : 320
             try? await Task.sleep(for: .milliseconds(resetDelay))
             guard !Task.isCancelled && characterMotionToken == token else {
@@ -710,6 +751,8 @@ struct ContentView: View {
         gameState = LevelCatalog.makeGame(for: id)
         cameraMode = .front
         characterPose = .idle
+        visualPlayerState = nil
+        activeFall = nil
         characterLandingOffset = .zero
         characterMotionToken += 1
         boardSceneRevision += 1
@@ -721,6 +764,8 @@ struct ContentView: View {
         gameState = draft.makeGame()
         cameraMode = .front
         characterPose = .idle
+        visualPlayerState = nil
+        activeFall = nil
         characterLandingOffset = .zero
         characterMotionToken += 1
         boardSceneRevision += 1
@@ -733,6 +778,8 @@ struct ContentView: View {
         gameState = saved.makeGame()
         cameraMode = .front
         characterPose = .idle
+        visualPlayerState = nil
+        activeFall = nil
         characterLandingOffset = .zero
         characterMotionToken += 1
         boardSceneRevision += 1
@@ -740,6 +787,8 @@ struct ContentView: View {
     }
 
     private func performAction(_ action: PlayerAction) {
+        guard CharacterMotion.acceptsInput(during: activeFall) else { return }
+
         let before = gameState.player
         let beforeLevel = gameState.level
         let heldBefore = gameState.isGrabbing
@@ -766,7 +815,7 @@ struct ContentView: View {
             changedBlockDepth: beforeLevel != gameState.level
         ) ? contactBefore : nil
 
-        characterPose = CharacterMotion.pose(
+        let nextPose = CharacterMotion.pose(
             for: action,
             before: before,
             after: gameState.player,
@@ -775,6 +824,18 @@ struct ContentView: View {
             isGrabbing: gameState.isGrabbing,
             isComplete: gameState.isComplete
         )
+        if let fall = CharacterMotion.fallTransition(
+            before: before,
+            after: gameState.player
+        ) {
+            characterLandingOffset = .zero
+            activeFall = fall
+            visualPlayerState = fall.ledge
+            characterPose = .walk
+        } else {
+            visualPlayerState = nil
+            characterPose = nextPose
+        }
         characterMotionToken += 1
     }
 

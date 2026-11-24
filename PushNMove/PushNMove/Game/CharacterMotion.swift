@@ -64,9 +64,9 @@ enum CharacterPose: String, Equatable {
                 "runwhilecarrying", "runcarrying", "carry", "walk"
             ]
         case .fall:
-            // The bundled Jump clip includes vertical root motion and cannot
-            // be safely combined with the actor's downward world movement.
-            return ["idle", "stand"]
+            // Falling samples and holds the airborne portion of Jump instead
+            // of replaying its upward root motion.
+            return ["jump", "idle", "stand"]
         case .land:
             return ["standup", "land", "idle"]
         case .celebrate:
@@ -76,6 +76,28 @@ enum CharacterPose: String, Equatable {
 }
 
 enum CharacterMotion {
+    struct FallTransition: Equatable {
+        let ledge: PlayerState
+        let landing: PlayerState
+    }
+
+    /// GameState resolves gravity immediately. Presentation first walks to
+    /// this unsupported waypoint, then drops vertically to the logical result.
+    static func fallTransition(
+        before: PlayerState,
+        after: PlayerState
+    ) -> FallTransition? {
+        guard after.elevation < before.elevation else { return nil }
+
+        var ledge = after
+        ledge.elevation = before.elevation
+        return FallTransition(ledge: ledge, landing: after)
+    }
+
+    static func acceptsInput(during fall: FallTransition?) -> Bool {
+        fall == nil
+    }
+
     /// A precise action result chooses the pose, not UI text and not how
     /// the block renderer happens to animate.
     static func pose(

@@ -34,7 +34,7 @@ enum InvisibleTouchRules {
     static let tapTravelLimit: CGFloat = 28
     // Deliberate puzzle steps. Also used by the animated joystick.
     // Keep the first touch responsive; throttle each later step.
-    static let moveRepeatInterval: TimeInterval = 0.40
+    static let moveRepeatInterval: TimeInterval = 0.45
 
     static func direction(for translation: CGSize) -> GridDirection? {
         let x = translation.width

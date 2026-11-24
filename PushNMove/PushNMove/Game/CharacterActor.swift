@@ -97,11 +97,15 @@ enum CharacterActor {
                 // Keep the held character attached to that same update.
                 root.transform = transform
             } else {
+                let distance = simd_distance(root.position, position)
                 root.move(
                     to: transform,
                     relativeTo: board,
-                    duration: movementDuration(for: pose),
-                    timingFunction: pose == .fall ? .easeIn : .easeInOut
+                    duration: movementDuration(
+                        for: pose,
+                        distance: distance
+                    ),
+                    timingFunction: pose == .fall ? .linear : .easeInOut
                 )
             }
         }
@@ -110,17 +114,40 @@ enum CharacterActor {
     }
 
     /// Keep a walking step visibly moving for most of the repeat window.
-    /// Keep the tested jump, fall, grab, and block-contact timing unchanged.
+    /// Falls use the same world-space speed, so longer drops take
+    /// proportionally longer without changing jump or block-contact timing.
     static func movementDuration(for pose: CharacterPose) -> TimeInterval {
         switch pose {
         case .walk:
-            return 0.30
-        case .jump, .fall:
+            return 0.35
+        case .jump:
             return 0.22
+        case .fall:
+            return 0.35
         default:
             return 0.14
         }
     }
+
+    static func movementDuration(
+        for pose: CharacterPose,
+        distance: Float
+    ) -> TimeInterval {
+        guard pose == .fall else {
+            return movementDuration(for: pose)
+        }
+
+        let walkingStepDistance = BoardRenderer.blockSize + BoardRenderer.blockGap
+        let walkingSpeed = walkingStepDistance / Float(movementDuration(for: .walk))
+        return TimeInterval(distance / walkingSpeed)
+    }
+
+    /// Match the walk cycle to the refined world-space step speed.
+    static func animationPlaybackSpeed(for pose: CharacterPose) -> Float {
+        pose == .walk ? 0.30 / 0.35 : 1
+    }
+
+    static let fallingPoseProgress: TimeInterval = 0.55
 
     private static func orientation(for direction: GridDirection) -> simd_quatf {
         let angle: Float
@@ -228,10 +255,7 @@ enum CharacterActor {
         case .idle: return "Idle"
         case .walk: return "Walk"
         case .jump: return "Jump"
-        // The Jump export contains vertical skeletal root motion. Reusing it
-        // while moving the actor downward makes the mesh sink through its
-        // landing surface, so falling uses the root-stable idle variant.
-        case .fall: return "Idle"
+        case .fall: return "Jump"
         case .grab: return "Shoot_OneHanded"
         case .push, .pull: return "Walk_Carry"
         case .land: return "StandUp"
@@ -267,11 +291,15 @@ enum CharacterActor {
         let animation = (pose.loops || pose == .push || pose == .pull)
             ? first.clip.repeat(duration: 3_600)
             : first.clip
-        first.entity.playAnimation(
+        let controller = first.entity.playAnimation(
             animation,
             transitionDuration: 0.1,
-            startsPaused: false
+            startsPaused: pose == .fall
         )
+        controller.speed = animationPlaybackSpeed(for: pose)
+        if pose == .fall {
+            controller.time = controller.duration * fallingPoseProgress
+        }
     }
 
     private static func collectAnimations(
@@ -308,11 +336,15 @@ enum CharacterActor {
         let clip = pose.loops
             ? match.clip.repeat(duration: 3_600)
             : match.clip
-        match.entity.playAnimation(
+        let controller = match.entity.playAnimation(
             clip,
             transitionDuration: 0.12,
-            startsPaused: false
+            startsPaused: pose == .fall
         )
+        controller.speed = animationPlaybackSpeed(for: pose)
+        if pose == .fall {
+            controller.time = controller.duration * fallingPoseProgress
+        }
     }
 
     private static func makeFallback() -> Entity {
@@ -390,7 +422,8 @@ enum CharacterActor {
     }
 
     private static func poseFallback(_ actor: Entity, pose: CharacterPose) {
-        let moving = pose == .walk || pose == .jump || pose == .fall
+        let moving = pose == .walk || pose == .jump
+        let airborne = pose == .fall
         let reaching = pose == .grab || pose == .push || pose == .pull
 
         for name in ["LeftArm", "RightArm", "LeftLeg", "RightLeg"] {
@@ -398,13 +431,15 @@ enum CharacterActor {
 
             var transform = part.transform
             if name.contains("Arm") {
-                let angle: Float = reaching ? -.pi / 2 : (moving ? 0.36 : 0)
+                let angle: Float = reaching
+                    ? -.pi / 2
+                    : (airborne ? 0.72 : (moving ? 0.36 : 0))
                 transform.rotation = simd_quatf(
                     angle: name.hasPrefix("Left") ? angle : -angle,
                     axis: [1, 0, 0]
                 )
             } else {
-                let angle: Float = moving ? 0.4 : 0
+                let angle: Float = airborne ? 0.82 : (moving ? 0.4 : 0)
                 transform.rotation = simd_quatf(
                     angle: name.hasPrefix("Left") ? angle : -angle,
                     axis: [1, 0, 0]
