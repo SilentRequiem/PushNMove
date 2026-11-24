@@ -691,9 +691,9 @@ struct PushNMoveTests {
         game.handle(.undo)
 
         #expect(!game.isComplete)
-        #expect(game.player.elevation == 1)
+        #expect(game.player.elevation == 2)
 
-        game.handle(.jump)
+        game.handle(.move(.down))
 
         #expect(game.isComplete)
     }
