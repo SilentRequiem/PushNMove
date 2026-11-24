@@ -64,7 +64,9 @@ enum CharacterPose: String, Equatable {
                 "runwhilecarrying", "runcarrying", "carry", "walk"
             ]
         case .fall:
-            return ["jump", "fall"]
+            // Prevent an airborne jump clip from placing feet through
+            // a lower platform while the root follows a short fall.
+            return ["idle", "stand"]
         case .land:
             return ["standup", "land", "idle"]
         case .celebrate:
