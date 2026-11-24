@@ -2631,6 +2631,154 @@ struct PushNMoveTests {
         ) == "Stand_Up")
     }
 
+    // MARK: - Character contact and falling visual regressions
+
+    @Test
+    func characterApproachesReachableFrontFaceBeforeAndDuringGrab() {
+        var level = Level(width: 5, height: 5)
+        let contact = GridCellPosition(x: 2, y: 4)
+        level.setCell(
+            x: 2, y: 4,
+            cell: .block(colorIndex: 2, pullDepth: 0)
+        )
+
+        let player = PlayerState(
+            column: 2, depth: 1, elevation: 0, facing: .up
+        )
+        let logical = BoardRenderer.playerPosition(
+            for: player, in: level
+        )
+        let rendered = CharacterActor.visualPosition(
+            for: player, in: level, contactCell: contact
+        )
+
+        #expect(rendered.z < logical.z)
+        #expect(abs(rendered.z
+            - BoardRenderer.frontZ(for: 0)
+            - CharacterActor.contactReach) < 0.0001)
+        #expect(rendered.x == logical.x)
+        #expect(rendered.y == logical.y)
+    }
+
+    @Test
+    func frontContactTracksTheOuterFaceWhenBlocksMoveOutward() {
+        var level = Level(width: 5, height: 5)
+        let contact = GridCellPosition(x: 2, y: 4)
+        level.setCell(
+            x: 2, y: 4,
+            cell: .block(colorIndex: 2, pullDepth: 0)
+        )
+        let initial = CharacterActor.visualPosition(
+            for: PlayerState(
+                column: 2, depth: 1, elevation: 0, facing: .up
+            ),
+            in: level,
+            contactCell: contact
+        )
+
+        level.setCell(
+            x: 2, y: 4,
+            cell: .block(colorIndex: 2, pullDepth: 2)
+        )
+        let extended = CharacterActor.visualPosition(
+            for: PlayerState(
+                column: 2, depth: 3, elevation: 0, facing: .up
+            ),
+            in: level,
+            contactCell: contact
+        )
+
+        #expect(abs(
+            extended.z - initial.z - 2 * BoardRenderer.depthStep
+        ) < 0.0001)
+    }
+
+    @Test
+    func characterVisualCanReachSideGrabsWithoutCrossingSideFace() {
+        var level = Level(width: 5, height: 5)
+        level.setCell(
+            x: 1, y: 4,
+            cell: .block(colorIndex: 1, pullDepth: 1)
+        )
+        level.setCell(
+            x: 3, y: 4,
+            cell: .block(colorIndex: 1, pullDepth: 1)
+        )
+
+        let playerLeft = PlayerState(
+            column: 2, depth: 1, elevation: 0, facing: .left
+        )
+        let playerRight = PlayerState(
+            column: 2, depth: 1, elevation: 0, facing: .right
+        )
+        let xLeft = CharacterActor.visualPosition(
+            for: playerLeft, in: level,
+            contactCell: GridCellPosition(x: 1, y: 4)
+        ).x
+        let xRight = CharacterActor.visualPosition(
+            for: playerRight, in: level,
+            contactCell: GridCellPosition(x: 3, y: 4)
+        ).x
+        let leftFace = BoardRenderer.blockCenter(
+            x: 1, y: 4, in: level
+        ).x + (BoardRenderer.blockSize + BoardRenderer.blockGap) / 2
+        let rightFace = BoardRenderer.blockCenter(
+            x: 3, y: 4, in: level
+        ).x - (BoardRenderer.blockSize + BoardRenderer.blockGap) / 2
+
+        #expect(xLeft > leftFace)
+        #expect(xRight < rightFace)
+        #expect(xLeft < 0)
+        #expect(xRight > 0)
+        #expect(abs(xLeft + xRight) < 0.0001)
+    }
+
+    @Test
+    func unreachableOrUnrelatedContactNeverChangesPlayerVisual() {
+        var level = Level(width: 5, height: 5)
+        level.setCell(
+            x: 2, y: 4,
+            cell: .block(colorIndex: 2, pullDepth: 0)
+        )
+        let player = PlayerState(
+            column: 2, depth: 3, elevation: 0, facing: .up
+        )
+        let logical = BoardRenderer.playerPosition(
+            for: player, in: level
+        )
+
+        #expect(CharacterActor.visualPosition(
+            for: player, in: level,
+            contactCell: GridCellPosition(x: 2, y: 4)
+        ) == logical)
+        #expect(CharacterActor.visualPosition(
+            for: player, in: level,
+            contactCell: GridCellPosition(x: 0, y: 4)
+        ) == logical)
+        #expect(CharacterActor.visualPosition(
+            for: player, in: level,
+            contactCell: nil
+        ) == logical)
+    }
+
+    @Test
+    func fallUsesStableIdleClipAndAPlaneLockedShortDrop() {
+        #expect(CharacterMotion.preferredClipName(
+            for: .fall, from: ["Jump", "Idle"]
+        ) == "Idle")
+        #expect(CharacterMotion.preferredClipName(
+            for: .jump, from: ["Jump", "Idle"]
+        ) == "Jump")
+        #expect(abs(
+            CharacterActor.movementDuration(for: .fall) - 0.12
+        ) < 0.0001)
+        #expect(CharacterActor.movementDuration(for: .push) == 0)
+        #expect(CharacterActor.movementDuration(for: .pull) == 0)
+        #expect(abs(
+            CharacterActor.movementDuration(for: .walk) - 0.22
+        ) < 0.0001)
+    }
+
     // MARK: - Checkpoint 25: perspective camera controls
 
     @Test
