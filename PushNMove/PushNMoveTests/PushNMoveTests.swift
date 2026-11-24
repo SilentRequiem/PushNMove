@@ -2631,6 +2631,105 @@ struct PushNMoveTests {
         ) == "Stand_Up")
     }
 
+    // MARK: - Recovered character contact and fall regressions
+
+    @Test
+    func originalPushPositionSnapsToReachableFrontFace() {
+        let level = Level(width: 5, height: 5)
+        let player = PlayerState(
+            column: 2, depth: 2, elevation: 0, facing: .up
+        )
+        let logical = BoardRenderer.playerPosition(
+            for: player, in: level
+        )
+        let board = Entity()
+        let actor = Entity()
+        board.addChild(actor)
+
+        CharacterActor.update(
+            actor,
+            for: player,
+            in: level,
+            isAtReachableSurface: true,
+            visualOffset: .zero,
+            pose: .push
+        )
+
+        let reach = BoardRenderer.blockSize * 0.76
+        #expect(abs(actor.position.z - (logical.z - reach)) < 0.0001)
+        #expect(abs(actor.position.x - logical.x) < 0.0001)
+        #expect(abs(actor.position.y - logical.y) < 0.0001)
+    }
+
+    @Test
+    func originalPullUsesTheCorrectSideContactOffset() {
+        let level = Level(width: 5, height: 5)
+        let player = PlayerState(
+            column: 2, depth: 2, elevation: 0, facing: .left
+        )
+        let logical = BoardRenderer.playerPosition(
+            for: player, in: level
+        )
+        let board = Entity()
+        let actor = Entity()
+        board.addChild(actor)
+
+        CharacterActor.update(
+            actor,
+            for: player,
+            in: level,
+            isAtReachableSurface: true,
+            visualOffset: .zero,
+            pose: .pull
+        )
+
+        let reach = BoardRenderer.blockSize * 0.76
+        #expect(abs(actor.position.x - (logical.x - reach)) < 0.0001)
+        #expect(abs(actor.position.z - logical.z) < 0.0001)
+    }
+
+    @Test
+    func originalLandingOffsetIsKeptSeparateFromReachContact() {
+        let level = Level(width: 5, height: 5)
+        let player = PlayerState(
+            column: 2, depth: 2, elevation: 0, facing: .up
+        )
+        let logical = BoardRenderer.playerPosition(
+            for: player, in: level
+        )
+        let landing = SIMD3<Float>(
+            0, 0, -BoardRenderer.depthStep * 0.4
+        )
+        let board = Entity()
+        let actor = Entity()
+        board.addChild(actor)
+
+        CharacterActor.update(
+            actor,
+            for: player,
+            in: level,
+            isAtReachableSurface: false,
+            visualOffset: landing,
+            pose: .push
+        )
+
+        #expect(abs(actor.position.z
+            - (logical.z - BoardRenderer.depthStep * 0.4)) < 0.0001)
+    }
+
+    @Test
+    func originalFallVisualUsesIdleAndNotJump() {
+        #expect(CharacterMotion.preferredClipName(
+            for: .fall, from: ["Jump", "Idle"]
+        ) == "Idle")
+        #expect(CharacterMotion.preferredClipName(
+            for: .jump, from: ["Jump", "Idle"]
+        ) == "Jump")
+        #expect(CharacterMotion.preferredClipName(
+            for: .grab, from: ["PickUp", "Shoot_OneHanded"]
+        ) == "Shoot_OneHanded")
+    }
+
     // MARK: - Checkpoint 25: perspective camera controls
 
     @Test
