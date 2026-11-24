@@ -738,22 +738,12 @@ struct ContentView: View {
 
         gameState.handle(action)
 
-        // Only a successful push/pull creates contact sparkles. Undo,
-        // Reset, ordinary movement and failed block attempts do not.
-        let isBlockAction: Bool
-        switch action {
-        case .push, .pull:
-            isBlockAction = true
-        case .move(let direction):
-            isBlockAction = heldBefore
-                && (direction == .up || direction == .down)
-        default:
-            isBlockAction = false
-        }
-
-        blockSparkleContact = isBlockAction
-            && beforeLevel != gameState.level
-            ? contactBefore : nil
+        // Only successful push/pull actions produce a contact burst.
+        blockSparkleContact = BlockSparkleContact.shouldEmit(
+            for: action,
+            wasGrabbing: heldBefore,
+            changedBlockDepth: beforeLevel != gameState.level
+        ) ? contactBefore : nil
 
         characterPose = CharacterMotion.pose(
             for: action,
