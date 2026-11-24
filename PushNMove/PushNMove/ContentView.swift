@@ -681,10 +681,11 @@ struct ContentView: View {
             showingQRImport = true
         }
         .task(id: characterMotionToken) {
-            // Return one-shot poses to idle/grab without a permanent timer.
-            // Repeated walking actions restart this delay.
+            // Keep the Walk animation active between held steps.
+            // Other one-shot poses retain the previous 320 ms reset.
             let token = characterMotionToken
-            try? await Task.sleep(for: .milliseconds(320))
+            let resetDelay: Int64 = characterPose == .walk ? 480 : 320
+            try? await Task.sleep(for: .milliseconds(resetDelay))
             guard !Task.isCancelled && characterMotionToken == token else {
                 return
             }

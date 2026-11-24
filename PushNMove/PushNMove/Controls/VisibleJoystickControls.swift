@@ -59,7 +59,7 @@ final class VisibleJoystickCaptureView: UIView {
     private var inputEnabled = true
     private var activeTouch: UITouch?
     private var currentDirection: GridDirection?
-    private var lastMovementAt: TimeInterval = 0
+    private var lastMovementAt: TimeInterval?
     private var tickTimer: Timer?
     private var currentOffset = CGPoint.zero
 
@@ -139,6 +139,7 @@ final class VisibleJoystickCaptureView: UIView {
         guard inputEnabled, activeTouch == nil,
               let touch = touches.first else { return }
         activeTouch = touch
+        lastMovementAt = nil
         updateDirection(for: touch)
         startTimerIfNeeded()
     }
@@ -173,6 +174,7 @@ final class VisibleJoystickCaptureView: UIView {
     func cancelInput() {
         activeTouch = nil
         currentDirection = nil
+        lastMovementAt = nil
         tickTimer?.invalidate()
         tickTimer = nil
 
@@ -213,8 +215,13 @@ final class VisibleJoystickCaptureView: UIView {
         if direction != currentDirection {
             currentDirection = direction
             if let direction {
-                onMove?(direction)
-                lastMovementAt = Date.timeIntervalSinceReferenceDate
+                let now = Date.timeIntervalSinceReferenceDate
+                if InvisibleTouchRules.canStep(
+                    last: lastMovementAt, now: now
+                ) {
+                    onMove?(direction)
+                    lastMovementAt = now
+                }
             }
         }
     }
@@ -236,7 +243,7 @@ final class VisibleJoystickCaptureView: UIView {
         }
         let now = Date.timeIntervalSinceReferenceDate
         if let currentDirection,
-           InvisibleTouchRules.shouldRepeat(
+           InvisibleTouchRules.canStep(
                 last: lastMovementAt,
                 now: now
            ) {
