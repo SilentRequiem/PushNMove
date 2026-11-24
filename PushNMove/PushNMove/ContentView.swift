@@ -31,6 +31,7 @@ struct ContentView: View {
     @State private var characterPose: CharacterPose = .idle
     @State private var characterMotionToken = 0
     @State private var blockSparkleContact: BlockSparkleContact?
+    @State private var characterLandingOffset = SIMD3<Float>.zero
     @AppStorage("PushNMove.controlMode.v1")
     private var controlModeRaw = GameControlMode.invisible.rawValue
 
@@ -156,6 +157,9 @@ struct ContentView: View {
                         actor,
                         for: playerState,
                         in: level,
+                        isAtReachableSurface: target != nil
+                            && characterLandingOffset == .zero,
+                        visualOffset: characterLandingOffset,
                         pose: characterPose
                     )
                 }
@@ -705,6 +709,7 @@ struct ContentView: View {
         gameState = LevelCatalog.makeGame(for: id)
         cameraMode = .front
         characterPose = .idle
+        characterLandingOffset = .zero
         characterMotionToken += 1
         boardSceneRevision += 1
     }
@@ -715,6 +720,7 @@ struct ContentView: View {
         gameState = draft.makeGame()
         cameraMode = .front
         characterPose = .idle
+        characterLandingOffset = .zero
         characterMotionToken += 1
         boardSceneRevision += 1
         showingEditor = false
@@ -726,6 +732,7 @@ struct ContentView: View {
         gameState = saved.makeGame()
         cameraMode = .front
         characterPose = .idle
+        characterLandingOffset = .zero
         characterMotionToken += 1
         boardSceneRevision += 1
         showingSavedLevels = false
@@ -735,6 +742,7 @@ struct ContentView: View {
         let before = gameState.player
         let beforeLevel = gameState.level
         let heldBefore = gameState.isGrabbing
+        characterLandingOffset = .zero
         let contactBefore = gameState.targetBlock.map { target in
             BlockSparkleContact(
                 cell: GridCellPosition(x: target.x, y: target.y),
@@ -744,6 +752,11 @@ struct ContentView: View {
         }
 
         gameState.handle(action)
+
+        if gameState.player.elevation < before.elevation,
+           case .move(let direction) = action {
+            characterLandingOffset = visualLandingOffset(for: direction)
+        }
 
         // Only successful push/pull actions produce a contact burst.
         blockSparkleContact = BlockSparkleContact.shouldEmit(
@@ -762,6 +775,23 @@ struct ContentView: View {
             isComplete: gameState.isComplete
         )
         characterMotionToken += 1
+    }
+
+    private func visualLandingOffset(
+        for direction: GridDirection
+    ) -> SIMD3<Float> {
+        let landingStepScale: Float = 0.4
+        let depthStep = BoardRenderer.depthStep * landingStepScale
+        switch direction {
+        case .up:
+            return [0, 0, -depthStep]
+        case .down:
+            return [0, 0, depthStep]
+        case .left:
+            return .zero
+        case .right:
+            return .zero
+        }
     }
 
     private func moveButton(

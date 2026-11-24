@@ -1,4 +1,5 @@
 import RealityKit
+import UIKit
 
 /// Two soft lights for the original garden puzzle stage.
 /// Lighting is visual-only and never modifies gameplay entities or rules.

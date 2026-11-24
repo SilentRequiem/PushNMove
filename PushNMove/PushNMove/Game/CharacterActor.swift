@@ -74,10 +74,17 @@ enum CharacterActor {
         _ root: Entity,
         for player: PlayerState,
         in level: Level,
+        isAtReachableSurface: Bool,
+        visualOffset: SIMD3<Float>,
         pose: CharacterPose
     ) {
         guard let board = root.parent else { return }
         let position = BoardRenderer.playerPosition(for: player, in: level)
+            + contactOffset(
+                for: player.facing,
+                isAtReachableSurface: isAtReachableSurface
+            )
+            + visualOffset
         let facing = orientation(for: player.facing)
 
         if simd_distance(root.position, position) > 0.0005 ||
@@ -85,12 +92,18 @@ enum CharacterActor {
             var transform = root.transform
             transform.translation = position
             transform.rotation = facing
-            root.move(
-                to: transform,
-                relativeTo: board,
-                duration: pose == .jump ? 0.22 : 0.14,
-                timingFunction: .easeInOut
-            )
+            if pose == .push || pose == .pull {
+                // Block depth is reflected immediately by GroupRenderer.
+                // Keep the held character attached to that same update.
+                root.transform = transform
+            } else {
+                root.move(
+                    to: transform,
+                    relativeTo: board,
+                    duration: pose == .jump || pose == .fall ? 0.22 : 0.14,
+                    timingFunction: pose == .fall ? .easeIn : .easeInOut
+                )
+            }
         }
 
         applyPose(pose, to: root)
@@ -109,6 +122,30 @@ enum CharacterActor {
             angle = .pi / 2
         }
         return simd_quatf(angle: angle, axis: [0, 1, 0])
+    }
+
+    /// The logical player position leaves enough depth for unobstructed
+    /// movement. Whenever a face is reachable, draw the character at that
+    /// face so approaching, grabbing, and landing share one stable position.
+    private static func contactOffset(
+        for direction: GridDirection,
+        isAtReachableSurface: Bool
+    ) -> SIMD3<Float> {
+        guard isAtReachableSurface else {
+            return .zero
+        }
+
+        let reach = BoardRenderer.blockSize * 0.76
+        switch direction {
+        case .up:
+            return [0, 0, -reach]
+        case .down:
+            return [0, 0, reach]
+        case .left:
+            return [-reach, 0, 0]
+        case .right:
+            return [reach, 0, 0]
+        }
     }
 
     private static func makeCalibration(
@@ -177,7 +214,11 @@ enum CharacterActor {
         switch pose {
         case .idle: return "Idle"
         case .walk: return "Walk"
-        case .jump, .fall: return "Jump"
+        case .jump: return "Jump"
+        // The Jump export contains vertical skeletal root motion. Reusing it
+        // while moving the actor downward makes the mesh sink through its
+        // landing surface, so falling uses the root-stable idle variant.
+        case .fall: return "Idle"
         case .grab: return "Shoot_OneHanded"
         case .push, .pull: return "Walk_Carry"
         case .land: return "StandUp"
