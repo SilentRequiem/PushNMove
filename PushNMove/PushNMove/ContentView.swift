@@ -72,7 +72,10 @@ struct ContentView: View {
                 board.addChild(
                     CharacterActor.make(
                         for: gameState.player,
-                        in: gameState.level
+                        in: gameState.level,
+                        contactCell: gameState.targetBlock.map {
+                            GridCellPosition(x: $0.x, y: $0.y)
+                        }
                     )
                 )
 
@@ -156,7 +159,10 @@ struct ContentView: View {
                         actor,
                         for: playerState,
                         in: level,
-                        pose: characterPose
+                        pose: characterPose,
+                        contactCell: target.map {
+                            GridCellPosition(x: $0.x, y: $0.y)
+                        }
                     )
                 }
 
