@@ -2956,4 +2956,58 @@ struct PushNMoveTests {
             last: 4, now: 4 + deadline + 0.01
         ))
     }
+
+    // MARK: - Movement pace and block sparkle placement
+
+    @Test
+    func heldMovementHasDeliberatePuzzleStepCadence() {
+        #expect(abs(InvisibleTouchRules.moveRepeatInterval - 0.26) < 0.0001)
+        #expect(!InvisibleTouchRules.shouldRepeat(last: 0, now: 0.17))
+        #expect(InvisibleTouchRules.shouldRepeat(last: 0, now: 0.27))
+    }
+
+    @Test
+    func sparklesAppearOnMovedCellsInsteadOfBoardOrigin() {
+        let level = Level(width: 5, height: 3)
+        let region = BlockVisualRegion(
+            cells: [GridCellPosition(x: 4, y: 1)],
+            colorIndex: 2,
+            pullDepth: 2
+        )
+
+        let point = GroupRenderer.sparkleStart(
+            for: 2, in: region, level: level
+        )
+        let center = BoardRenderer.blockCenter(x: 4, y: 1, in: level)
+
+        #expect(abs(point.x - center.x) < 0.0001)
+        #expect(abs(point.y - center.y) < 0.0001)
+        #expect(point.x > BoardRenderer.blockSize)
+        #expect(abs(
+            point.z - GroupRenderer.sparkleFrontOffset(for: 2)
+        ) < 0.0001)
+    }
+
+    @Test
+    func sparklesSpreadOverMultiCellShapeFaces() {
+        let level = Level(width: 5, height: 3)
+        let region = BlockVisualRegion(
+            cells: [
+                GridCellPosition(x: 0, y: 1),
+                GridCellPosition(x: 4, y: 1)
+            ],
+            colorIndex: 2,
+            pullDepth: 3
+        )
+
+        let left = GroupRenderer.sparkleStart(
+            for: 0, in: region, level: level
+        )
+        let right = GroupRenderer.sparkleStart(
+            for: 1, in: region, level: level
+        )
+        #expect(left.x < 0)
+        #expect(right.x > 0)
+        #expect(left.z == right.z)
+    }
 }
