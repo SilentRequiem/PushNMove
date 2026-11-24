@@ -18,10 +18,10 @@ Push N Move is an independently developed puzzle game with original gameplay cod
 - Studio-style level editor with painting, fill, eraser, color picker, resizing, undo/redo, and playtesting
 - Offline custom-level saving, QR export/import, QR deep links, and camera/photo scanning
 - **Checkpoint 22:** native **`.pnm`** level files for sharing through AirDrop, Messages, or Files and importing back into My Levels
-- **Checkpoint 23:** invisible dual-zone touch controls, with classic buttons selectable from Options
+- **Checkpoint 23:** invisible dual-zone touch controls, with classic and animated joystick options selectable from Options
 - **Checkpoint 24 (in progress):** character action states, initial Quaternius integration, and a small original humanoid fallback
 
-The initial character system now uses a small humanoid fallback and can load Quaternius USDZ assets when they are bundled. The Quaternius animated asset conversion remains to be verified in Xcode. Richer graphics and two more control schemes are planned.
+The Quaternius character and its animations have been tested in Xcode. The game also has a bright garden stage, smoother block motion, a goal pennant, and adjustable camera views. Additional gameplay mechanics and a tap-to-move control scheme remain planned.
 
 ## Getting started
 
@@ -43,7 +43,7 @@ The app does not require an account, paid server, or network connection to play 
 
 A side grab only works when a block has an exposed side. You cannot move the block supporting your character, and a side pull stops when your footing or clearance runs out.
 
-The invisible mode has no visible joystick or movement/jump/grab buttons. For accessibility and early testing, the button mode remains available. Two additional selectable schemes are still planned: tap-to-move with contextual actions and an animated visible virtual joystick with buttons. See [Touch Controls](Docs/Touch-Controls.md).
+The invisible mode has no visible movement, jump, or grab controls. Open **Options → Controls → Animated Joystick + Buttons** for a virtual joystick with Jump and toggle-grab buttons, or use Classic Buttons for directional arrows. Tap-to-move remains a future option. See [Touch Controls](Docs/Touch-Controls.md) and [Animated Joystick](Docs/Animated-Joystick-Controls.md).
 
 ## Build your own level
 
@@ -68,7 +68,8 @@ Imported levels are added as independent local copies. Existing levels are not o
 | `PushNMove/PushNMove/Game/GameState.swift` | Movement, collision, grabbing, rules, undo/reset, and level completion |
 | `PushNMove/PushNMove/Game/CharacterMotion.swift` | Maps accepted input actions to idle/walk/jump/grab/push/pull/fall poses and imported clip names |
 | `PushNMove/PushNMove/Game/CharacterActor.swift` | Creates, positions, orients and animates the Quaternius actor or original fallback |
-| `PushNMove/PushNMove/Controls/InvisibleTouchControls.swift` | Independent finger tracking, touch half selection, tap/hold input, and movement cadence |
+| `PushNMove/PushNMove/Controls/InvisibleTouchControls.swift` | Invisible dual-zone touch and saved control modes |
+| `PushNMove/PushNMove/Controls/VisibleJoystickControls.swift` | Animated joystick, grid direction selection, and repeated movement |
 | `PushNMove/PushNMove/Game/BoardRenderer.swift` | World-space positioning and board materials |
 | `PushNMove/PushNMove/Game/GroupRenderer.swift` | RealityKit meshes for connected shapes |
 | `PushNMove/PushNMove/Models/` | Level data, editor drafts, saved levels, progress, QR and native-file codecs |
@@ -91,7 +92,8 @@ Imported levels are added as independent local copies. Existing levels are not o
 - **Checkpoint 27 (in progress):** a modeled pennant goal flag, warm stage lighting, and small push/pull and victory sparkle effects; see [Stage Polish](Docs/Stage-Polish.md)
 - Future polish: audio, haptics, richer stage themes, and motion tuning
 - **360-degree character movement:** Let the character turn and move freely around the play area with continuous directional input, while retaining reliable block interaction, ledge collision, jump targeting, and support checks. Treat analog movement and facing separately from the current four-direction grid rules and verify it through dedicated gameplay tests.
-- Animated virtual joystick and buttons; alternate tap-to-move controls; selectable options
+- **Checkpoint 28 (in progress):** animated virtual joystick with Jump/Grab buttons, preserving the four-direction puzzle engine; see [Animated Joystick](Docs/Animated-Joystick-Controls.md)
+- Future alternate control mode: tap-to-move with contextual actions
 - Remaining puzzle mechanics: switches, reset pads, paired transport portals, diagonal jumping, clearer collision/footing behavior, and rewind
 - Improved Studio: block-group previews, more colors and tools, accessories, creator/difficulty/remix permissions, level-revision tracking, and clear-before-sharing
 - Larger campaign with tutorials, progression, accessibility options, and more puzzles
@@ -100,7 +102,7 @@ See [QR Sharing](Docs/QR-Sharing.md) for the earlier QR checkpoint.
 
 ## Status and testing
 
-Checkpoints 25 and 26 were reported working in Xcode, with tests passing. The Checkpoint 27 branch contains **161 declared Swift tests** and is awaiting an Xcode build, test run, and visual verification. The remaining character contact and falling visual issues are deferred. Passing automated tests alone does not verify all on-device animations.
+Checkpoints 25 to 27 were tested in Xcode, and the character animation and collision issues were subsequently reported fixed with passing tests. **Checkpoint 28 declares 170 Swift tests** in its remote branch and awaits a new Xcode test run and joystick device check. Passing tests does not replace on-device multitouch and UI validation.
 
 ## Credits and scope
 
