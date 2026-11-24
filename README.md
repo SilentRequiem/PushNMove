@@ -94,6 +94,7 @@ Imported levels are added as independent local copies. Existing levels are not o
 - **360-degree character movement:** Let the character turn and move freely around the play area with continuous directional input, while retaining reliable block interaction, ledge collision, jump targeting, and support checks. Treat analog movement and facing separately from the current four-direction grid rules and verify it through dedicated gameplay tests.
 - **Checkpoint 28 (in progress):** animated virtual joystick with Jump/Grab buttons, preserving the four-direction puzzle engine; see [Animated Joystick](Docs/Animated-Joystick-Controls.md)
 - **Checkpoint 29 (in progress):** a goal emblem on the block face with a pennant that rises when the goal block extends and follows its outer edge; see [Goal Block Reveal](Docs/Goal-Block-Reveal.md)
+- **Checkpoint 30 (pending Xcode testing):** to complete a level, walk to the **visible raised flag at the goal block's actual current outer edge**. Landing anywhere on its supporting block or walking behind it no longer counts as reaching the goal
 - Future alternate control mode: tap-to-move with contextual actions
 - Remaining puzzle mechanics: switches, reset pads, paired transport portals, diagonal jumping, clearer collision/footing behavior, and rewind
 - Improved Studio: block-group previews, more colors and tools, accessories, creator/difficulty/remix permissions, level-revision tracking, and clear-before-sharing
@@ -103,7 +104,7 @@ See [QR Sharing](Docs/QR-Sharing.md) for the earlier QR checkpoint.
 
 ## Status and testing
 
-Checkpoints 25 to 27 were tested in Xcode, and the character animation and collision issues were subsequently reported fixed with passing tests. Checkpoint 28's joystick requires its own device verification. The original Checkpoint 24 character contact and falling fixes have been selectively restored from the tested local patch while keeping the newer goal flag, sparkles, joystick, and cleaned-up outlines. This recovery branch declares **188 Swift tests**, pending an Xcode run. See [Original Character Fixes Recovery](Docs/Original-Character-Fixes-Recovery.md) for details and visual QA.
+Checkpoints 25 to 27 were tested in Xcode, and the character animation and collision issues were subsequently reported fixed with passing tests. Checkpoint 28's joystick requires its own device verification. The original Checkpoint 24 character contact and falling fixes have been selectively restored from the tested local patch while keeping the newer goal flag, sparkles, joystick, and cleaned-up outlines. This Checkpoint 30 branch declares **195 Swift tests**, pending an Xcode run. The previously tested character recovery remains unchanged. See [Original Character Fixes Recovery](Docs/Original-Character-Fixes-Recovery.md) for details and visual QA.
 
 ## Credits and scope
 
