@@ -8,6 +8,7 @@
 
 
 import Foundation
+import CoreGraphics
 import RealityKit
 import Testing
 @testable import PushNMove
@@ -3111,9 +3112,19 @@ struct PushNMoveTests {
         let shapeLayer = GroupRenderer.makeLayer(from: renderLevel)
         let outline = shapeLayer.findEntity(named: "Outline")
         #expect(outline != nil)
-        #expect(outline?.children.filter { $0.name == "FrontEdge" }.count == 4)
-        #expect(outline?.children.filter { $0.name == "BackEdge" }.count == 4)
-        #expect(outline?.children.filter { $0.name == "DepthRail" }.count == 4)
+        let frontCount = outline?.children.filter {
+            $0.name == "FrontEdge"
+        }.count ?? 0
+        let rearCount = outline?.children.filter {
+            $0.name == "BackEdge"
+        }.count ?? 0
+        let railCount = outline?.children.filter {
+            $0.name == "DepthRail"
+        }.count ?? 0
+
+        #expect(frontCount == 4)
+        #expect(rearCount == 4)
+        #expect(railCount == 4)
     }
 
     @Test
