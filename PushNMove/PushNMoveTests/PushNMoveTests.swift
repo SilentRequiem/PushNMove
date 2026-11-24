@@ -2817,6 +2817,61 @@ struct PushNMoveTests {
         #expect(game.moveCount == originalMoves)
     }
 
+    @Test
+    func successfulPullSnapsCharacterToReachableContact() {
+        var level = Level(width: 5, height: 5)
+        let contact = GridCellPosition(x: 2, y: 4)
+        level.setCell(
+            x: 2, y: 4,
+            cell: .block(colorIndex: 2, pullDepth: 1)
+        )
+        let player = PlayerState(
+            column: 2, depth: 2, elevation: 0, facing: .up
+        )
+        let board = Entity()
+        let actor = Entity()
+        board.addChild(actor)
+
+        CharacterActor.update(
+            actor,
+            for: player,
+            in: level,
+            pose: .pull,
+            contactCell: contact
+        )
+
+        let expected = CharacterActor.visualPosition(
+            for: player,
+            in: level,
+            contactCell: contact
+        )
+        #expect(simd_distance(actor.position, expected) < 0.0001)
+    }
+
+    @Test
+    func fallingSnapsToTheNewHorizontalDepthPlane() {
+        let level = Level(width: 5, height: 5)
+        let player = PlayerState(
+            column: 3, depth: 2, elevation: 0, facing: .right
+        )
+        let target = BoardRenderer.playerPosition(for: player, in: level)
+
+        let board = Entity()
+        let actor = Entity()
+        actor.position = [-0.15, target.y + 0.20, 0.55]
+        board.addChild(actor)
+
+        CharacterActor.update(
+            actor,
+            for: player,
+            in: level,
+            pose: .fall
+        )
+
+        #expect(abs(actor.position.x - target.x) < 0.0001)
+        #expect(abs(actor.position.z - target.z) < 0.0001)
+    }
+
     // MARK: - Checkpoint 25: perspective camera controls
 
     @Test
