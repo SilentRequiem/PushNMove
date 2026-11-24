@@ -8,7 +8,7 @@
 
 
 import Foundation
-import Foundation
+import RealityKit
 import Testing
 @testable import PushNMove
 
@@ -2805,12 +2805,46 @@ struct PushNMoveTests {
         #expect(flag.findEntity(named: "FlagPole") != nil)
         #expect(flag.findEntity(named: "FlagPennant") != nil)
         #expect(flag.findEntity(named: "FlagBase") != nil)
-        #expect(GoalFlag.poleHeight > BoardRenderer.blockSize)
+        #expect(GoalFlag.displayHeight < BoardRenderer.blockSize)
+        #expect(flag.findEntity(named: GoalFlag.visualName) != nil)
+        #expect(flag.findEntity(named: GoalFlag.celebrationName)?.parent === flag)
 
         let burst = flag.findEntity(named: GoalFlag.celebrationName)
         #expect(burst != nil)
         #expect(burst?.children.count == GoalFlag.particleCount)
         #expect(burst?.isEnabled == false)
+    }
+
+    @Test
+    func goalFlagVisualShrinksWithoutMovingTheLogicalGoal() {
+        let level = Level(width: 5, height: 3)
+        let goal = LevelGoal(column: 2, depth: 1, elevation: 1)
+        let expectedBase = GoalFlag.basePosition(for: goal, in: level)
+        let flag = GoalFlag.make(for: goal, in: level)
+
+        #expect(flag.position == expectedBase)
+        #expect(GoalFlag.visualScale < 1)
+        #expect(abs(GoalFlag.displayHeight - 0.07155) < 0.0001)
+
+        let graphic = flag.findEntity(named: GoalFlag.visualName)
+        #expect(graphic != nil)
+        #expect(abs((graphic?.scale.x ?? 0) - GoalFlag.visualScale) < 0.0001)
+    }
+
+    @Test
+    func importedCharacterRetainsCompactPrototypeProportions() {
+        let scale = CharacterSizing.scale(
+            referenceHeight: CharacterSizing.referenceSourceHeight,
+            blockSize: BoardRenderer.blockSize
+        )
+        let renderedHeight =
+            scale * CharacterSizing.referenceSourceHeight
+
+        #expect(CharacterSizing.targetHeightInBlocks == 0.28)
+        #expect(abs(
+            renderedHeight
+                - BoardRenderer.blockSize * CharacterSizing.targetHeightInBlocks
+        ) < 0.0001)
     }
 
     @Test
