@@ -3,6 +3,7 @@ import UIKit
 
 enum GameControlMode: String, CaseIterable, Identifiable {
     case invisible = "invisible"
+    case joystick = "joystick"
     case buttons = "buttons"
 
     var id: String { rawValue }
@@ -10,6 +11,7 @@ enum GameControlMode: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .invisible: return "Invisible Touch (Default)"
+        case .joystick: return "Animated Joystick + Buttons"
         case .buttons: return "Classic Buttons (Testing)"
         }
     }

@@ -2489,8 +2489,9 @@ struct PushNMoveTests {
 
     @Test
     func controlModesKeepClassicButtonsAsFallback() {
-        #expect(GameControlMode.allCases.count == 2)
+        #expect(GameControlMode.allCases.count == 3)
         #expect(GameControlMode.invisible.rawValue == "invisible")
+        #expect(GameControlMode.joystick.rawValue == "joystick")
         #expect(GameControlMode.buttons.rawValue == "buttons")
     }
 
@@ -2870,5 +2871,89 @@ struct PushNMoveTests {
         #expect(extended > GroupRenderer.blockLength(for: 3) / 2)
         #expect(extended > initial)
         #expect(GroupRenderer.sparkleCount == 5)
+    }
+
+    // MARK: - Checkpoint 28: animated virtual joystick
+
+    @Test
+    func visibleJoystickRetainsSavedControlIdentifiers() {
+        #expect(GameControlMode(rawValue: "invisible") == .invisible)
+        #expect(GameControlMode(rawValue: "buttons") == .buttons)
+        #expect(GameControlMode(rawValue: "joystick") == .joystick)
+        #expect(GameControlMode.joystick.title.contains("Joystick"))
+    }
+
+    @Test
+    func visibleJoystickUsesTheSameFourDirectionsAsGridMovement() {
+        #expect(VisibleJoystickRules.direction(
+            for: CGSize(width: 0, height: -45)
+        ) == .up)
+        #expect(VisibleJoystickRules.direction(
+            for: CGSize(width: 0, height: 45)
+        ) == .down)
+        #expect(VisibleJoystickRules.direction(
+            for: CGSize(width: -45, height: 0)
+        ) == .left)
+        #expect(VisibleJoystickRules.direction(
+            for: CGSize(width: 45, height: 0)
+        ) == .right)
+    }
+
+    @Test
+    func visibleJoystickIgnoresSmallAccidentalTouchMovement() {
+        #expect(VisibleJoystickRules.direction(
+            for: CGSize(width: 8, height: 8)
+        ) == nil)
+        #expect(VisibleJoystickRules.direction(
+            for: CGSize(width: 18, height: 0)
+        ) == .right)
+    }
+
+    @Test
+    func visibleJoystickDiagonalsPrioritizeDominantAxis() {
+        #expect(VisibleJoystickRules.direction(
+            for: CGSize(width: 46, height: -22)
+        ) == .right)
+        #expect(VisibleJoystickRules.direction(
+            for: CGSize(width: 20, height: -44)
+        ) == .up)
+    }
+
+    @Test
+    func visibleJoystickKnobIsClampedInsideTheRing() {
+        let offset = VisibleJoystickRules.thumbOffset(
+            for: CGSize(width: 1000, height: 0)
+        )
+        #expect(abs(offset.x - VisibleJoystickRules.maxTravel) < 0.001)
+        #expect(abs(offset.y) < 0.001)
+
+        let diagonal = VisibleJoystickRules.thumbOffset(
+            for: CGSize(width: 100, height: -100)
+        )
+        #expect(hypot(diagonal.x, diagonal.y)
+            <= VisibleJoystickRules.maxTravel + 0.001)
+    }
+
+    @Test
+    func visibleJoystickRecentersAndPreservesNearbyMovement() {
+        let neutral = VisibleJoystickRules.thumbOffset(for: .zero)
+        let close = VisibleJoystickRules.thumbOffset(
+            for: CGSize(width: 12, height: -6)
+        )
+        #expect(neutral == .zero)
+        #expect(abs(close.x - 12) < 0.001)
+        #expect(abs(close.y + 6) < 0.001)
+        #expect(VisibleJoystickRules.size > VisibleJoystickRules.thumbSize)
+    }
+
+    @Test
+    func visibleJoystickRepeatsAtTheSameCadenceAsInvisibleTouch() {
+        let deadline = InvisibleTouchRules.moveRepeatInterval
+        #expect(!InvisibleTouchRules.shouldRepeat(
+            last: 4, now: 4 + deadline * 0.5
+        ))
+        #expect(InvisibleTouchRules.shouldRepeat(
+            last: 4, now: 4 + deadline + 0.01
+        ))
     }
 }

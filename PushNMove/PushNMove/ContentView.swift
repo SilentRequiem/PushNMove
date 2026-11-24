@@ -33,8 +33,20 @@ struct ContentView: View {
     @AppStorage("PushNMove.controlMode.v1")
     private var controlModeRaw = GameControlMode.invisible.rawValue
 
+    private var selectedControlMode: GameControlMode {
+        GameControlMode(rawValue: controlModeRaw) ?? .invisible
+    }
+
     private var usingInvisibleControls: Bool {
-        controlModeRaw != GameControlMode.buttons.rawValue
+        selectedControlMode == .invisible
+    }
+
+    private var usingClassicButtons: Bool {
+        selectedControlMode == .buttons
+    }
+
+    private var usingVisibleJoystick: Bool {
+        selectedControlMode == .joystick
     }
 
     private var canReceiveTouchInput: Bool {
@@ -227,6 +239,65 @@ struct ContentView: View {
                 .ignoresSafeArea()
             }
 
+            if usingVisibleJoystick {
+                VStack {
+                    Spacer(minLength: 0)
+                    HStack(alignment: .bottom, spacing: 18) {
+                        VisibleJoystickSurface(
+                            enabled: canReceiveTouchInput,
+                            onMove: { performAction(.move($0)) }
+                        )
+                        .frame(
+                            width: VisibleJoystickRules.size,
+                            height: VisibleJoystickRules.size
+                        )
+                        .accessibilityLabel("Movement joystick")
+
+                        Spacer(minLength: 12)
+
+                        VStack(spacing: 12) {
+                            Button {
+                                performAction(.jump)
+                            } label: {
+                                Label("Jump", systemImage: "arrow.up")
+                                    .labelStyle(.titleAndIcon)
+                                    .frame(width: 86, height: 44)
+                            }
+                            .tint(.cyan)
+                            .accessibilityLabel("Jump")
+
+                            Button {
+                                performAction(
+                                    gameState.isGrabbing ? .releaseGrab : .grab
+                                )
+                            } label: {
+                                Label(
+                                    gameState.isGrabbing ? "Release" : "Grab",
+                                    systemImage: gameState.isGrabbing
+                                        ? "hand.raised.fill" : "hand.point.up.fill"
+                                )
+                                .labelStyle(.titleAndIcon)
+                                .frame(width: 86, height: 44)
+                            }
+                            .tint(gameState.isGrabbing ? .mint : .blue)
+                            .disabled(
+                                !gameState.isGrabbing && !gameState.canGrab
+                            )
+                            .accessibilityLabel(
+                                gameState.isGrabbing
+                                    ? "Release block" : "Grab block"
+                            )
+                        }
+                        .font(.caption.bold())
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.bottom, 148)
+                }
+                .allowsHitTesting(canReceiveTouchInput)
+                .id(boardSceneRevision)
+            }
+
             VStack(spacing: 8) {
                 HStack(spacing: 12) {
                     Text("Push N' Move")
@@ -306,6 +377,11 @@ struct ContentView: View {
                         .font(.caption2)
                         .foregroundStyle(.white.opacity(0.65))
                 }
+                if usingVisibleJoystick {
+                    Text("Drag stick: Move  ·  Jump button  ·  Grab toggles grip")
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.75))
+                }
 
                 if showingDebugHUD {
                     Text(LevelCatalog.objective(for: selectedLevelID))
@@ -377,7 +453,7 @@ struct ContentView: View {
                         }
 
                         HStack(spacing: 8) {
-                            if !usingInvisibleControls {
+                            if usingClassicButtons {
                                 Button(gameState.isGrabbing ? "Release" : "Grab") {
                                     performAction(
                                         gameState.isGrabbing ? .releaseGrab : .grab
@@ -446,7 +522,7 @@ struct ContentView: View {
                         "Switches between front, left, and right camera views."
                     )
 
-                    if !usingInvisibleControls {
+                    if usingClassicButtons {
                         VStack(spacing: 4) {
                             moveButton(
                                 .up,
