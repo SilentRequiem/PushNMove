@@ -2849,6 +2849,112 @@ struct PushNMoveTests {
         ) < 0.0001)
     }
 
+    // MARK: - Goal face marker and retractable flag
+
+    @Test
+    func goalBlockUsesTheCellBelowTheWinningPosition() {
+        var level = Level(width: 5, height: 2)
+        level.setCell(
+            x: 3, y: 0,
+            cell: .block(colorIndex: 1)
+        )
+        let goal = LevelGoal(column: 3, depth: 1, elevation: 2)
+
+        #expect(GoalFlag.goalBlockCell(
+            for: goal, in: level
+        ) == GridCellPosition(x: 3, y: 0))
+        #expect(GoalFlag.facePosition(for: goal, in: level) != nil)
+    }
+
+    @Test
+    func retractedGoalShowsFaceSymbolButHidesFlag() {
+        var level = Level(width: 5, height: 2)
+        level.setCell(
+            x: 2, y: 0,
+            cell: .block(colorIndex: 2, pullDepth: 0)
+        )
+        let goal = LevelGoal(column: 2, depth: 1, elevation: 2)
+        let entity = GoalFlag.make(for: goal, in: level)
+
+        #expect(entity.findEntity(named: GoalFlag.faceBadgeName) != nil)
+        #expect(entity.findEntity(named: "GoalBadgePlate") != nil)
+        #expect(entity.findEntity(named: "GoalBadgeMark") != nil)
+        #expect(entity.findEntity(named: "GoalVisualDepth_0") != nil)
+        #expect(
+            (entity.findEntity(named: GoalFlag.visualName)?.scale.x ?? 1)
+            < 0.01
+        )
+    }
+
+    @Test
+    func extendedGoalPresentsFlagOnFurthestFrontFace() {
+        var level = Level(width: 5, height: 2)
+        let goal = LevelGoal(column: 2, depth: 1, elevation: 2)
+
+        level.setCell(
+            x: 2, y: 0,
+            cell: .block(colorIndex: 1, pullDepth: 0)
+        )
+        let initial = GoalFlag.facePosition(for: goal, in: level)
+
+        level.setCell(
+            x: 2, y: 0,
+            cell: .block(colorIndex: 1, pullDepth: 3)
+        )
+        let extended = GoalFlag.facePosition(for: goal, in: level)
+        let entity = GoalFlag.make(for: goal, in: level)
+
+        #expect(initial != nil)
+        #expect(extended != nil)
+        #expect(abs(
+            (extended?.z ?? 0) - (initial?.z ?? 0)
+                - BoardRenderer.depthStep * 3
+        ) < 0.0001)
+        #expect(entity.position == (extended ?? .zero))
+        #expect(entity.findEntity(named: "GoalVisualDepth_3") != nil)
+        #expect(abs(
+            (entity.findEntity(named: GoalFlag.visualName)?.scale.x ?? 0)
+                - GoalFlag.visualScale
+        ) < 0.0001)
+    }
+
+    @Test
+    func goalVisualUpdatesDepthWithoutChangingWinCoordinates() {
+        var level = Level(width: 5, height: 2)
+        level.setCell(
+            x: 2, y: 0,
+            cell: .block(colorIndex: 1, pullDepth: 0)
+        )
+        let goal = LevelGoal(column: 2, depth: 1, elevation: 2)
+        let entity = GoalFlag.make(for: goal, in: level)
+        level.setCell(
+            x: 2, y: 0,
+            cell: .block(colorIndex: 1, pullDepth: 1)
+        )
+
+        GoalFlag.sync(entity, for: goal, in: level)
+
+        #expect(entity.findEntity(named: "GoalVisualDepth_1") != nil)
+        #expect(goal.isReached(by: PlayerState(
+            column: 2, depth: 1, elevation: 2, facing: .up
+        )))
+        #expect(!goal.isReached(by: PlayerState(
+            column: 2, depth: 0, elevation: 2, facing: .up
+        )))
+    }
+
+    @Test
+    func groundGoalUsesPreviousStandaloneMarker() {
+        let level = Level(width: 5, height: 3)
+        let goal = LevelGoal(column: 2, depth: 1, elevation: 0)
+        let marker = GoalFlag.make(for: goal, in: level)
+
+        #expect(GoalFlag.goalBlockCell(for: goal, in: level) == nil)
+        #expect(marker.findEntity(named: GoalFlag.faceBadgeName) == nil)
+        #expect(marker.position
+            == GoalFlag.basePosition(for: goal, in: level))
+    }
+
     @Test
     func completionAnimationCanBeResetWithoutAffectingTheGoal() {
         let level = Level(width: 5, height: 3)
