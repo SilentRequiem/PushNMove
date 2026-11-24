@@ -27,7 +27,7 @@ There are **no** changes to `GameState.swift`, the level rules, collision detect
 
 ## Xcode validation
 
-- [ ] Build and run all **191 declared tests** (the local project may have additional unpublished tests)
+- [ ] Build and run all **193 declared tests** (the local project may have additional unpublished tests)
 - [ ] Confirm that the recovered `QuaterniusHero_*.usdz` files are in the **app target** and that the Quaternius model appears rather than the fallback
 - [ ] Approach a retracted block. The character should visually move into reachable contact **before** pressing Grab
 - [ ] Grab, pull three times where permitted, then push back in. Hands should remain visually close to the active block face with no gap or clipping
