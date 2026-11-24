@@ -684,7 +684,7 @@ struct ContentView: View {
             // Keep the Walk animation active between held steps.
             // Other one-shot poses retain the previous 320 ms reset.
             let token = characterMotionToken
-            let resetDelay = characterPose == .walk ? 480 : 320
+            let resetDelay: Int64 = characterPose == .walk ? 480 : 320
             try? await Task.sleep(for: .milliseconds(resetDelay))
             guard !Task.isCancelled && characterMotionToken == token else {
                 return
