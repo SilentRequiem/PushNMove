@@ -2967,47 +2967,136 @@ struct PushNMoveTests {
     }
 
     @Test
-    func sparklesAppearOnMovedCellsInsteadOfBoardOrigin() {
+    func sparkleAppearsAtThePlayerTouchedBlockNotTheGroupCenter() {
         let level = Level(width: 5, height: 3)
         let region = BlockVisualRegion(
-            cells: [GridCellPosition(x: 4, y: 1)],
+            cells: [
+                GridCellPosition(x: 1, y: 1),
+                GridCellPosition(x: 4, y: 1)
+            ],
             colorIndex: 2,
             pullDepth: 2
         )
-
-        let point = GroupRenderer.sparkleStart(
-            for: 2, in: region, level: level
+        let contact = BlockSparkleContact(
+            cell: GridCellPosition(x: 4, y: 1),
+            facing: .up,
+            playerDepth: 3
         )
-        let center = BoardRenderer.blockCenter(x: 4, y: 1, in: level)
 
-        #expect(abs(point.x - center.x) < 0.0001)
-        #expect(abs(point.y - center.y) < 0.0001)
-        #expect(point.x > BoardRenderer.blockSize)
+        let point = GroupRenderer.sparkleContactPoint(
+            for: contact, in: region, level: level
+        )
+        let expected = BoardRenderer.blockCenter(
+            x: 4, y: 1, in: level
+        )
+
+        #expect(point != nil)
+        #expect(abs((point?.x ?? 0) - expected.x) < 0.0001)
+        #expect(abs((point?.y ?? 0) - expected.y) < 0.0001)
+        #expect((point?.x ?? 0) > BoardRenderer.blockSize)
         #expect(abs(
-            point.z - GroupRenderer.sparkleFrontOffset(for: 2)
+            (point?.z ?? 0) - GroupRenderer.sparkleFrontOffset(for: 2)
         ) < 0.0001)
     }
 
     @Test
-    func sparklesSpreadOverMultiCellShapeFaces() {
+    func sparkleUsesTheExposedSideWhenPlayerGrabsFromTheSide() {
         let level = Level(width: 5, height: 3)
+        let cell = GridCellPosition(x: 1, y: 1)
         let region = BlockVisualRegion(
-            cells: [
-                GridCellPosition(x: 0, y: 1),
-                GridCellPosition(x: 4, y: 1)
-            ],
-            colorIndex: 2,
-            pullDepth: 3
+            cells: [cell], colorIndex: 2, pullDepth: 2
+        )
+        let center = BoardRenderer.blockCenter(x: 1, y: 1, in: level)
+
+        let fromRight = GroupRenderer.sparkleContactPoint(
+            for: BlockSparkleContact(
+                cell: cell, facing: .left, playerDepth: 2
+            ),
+            in: region, level: level
+        )
+        let fromLeft = GroupRenderer.sparkleContactPoint(
+            for: BlockSparkleContact(
+                cell: cell, facing: .right, playerDepth: 2
+            ),
+            in: region, level: level
         )
 
-        let left = GroupRenderer.sparkleStart(
-            for: 0, in: region, level: level
+        #expect((fromRight?.x ?? 0) > center.x)
+        #expect((fromLeft?.x ?? 0) < center.x)
+        #expect(abs((fromRight?.y ?? 0) - center.y) < 0.0001)
+        #expect((fromRight?.z ?? 0) <= GroupRenderer.blockLength(for: 2) / 2)
+    }
+
+    @Test
+    func sparkleRequiresTheActualTouchedCellAndFacing() {
+        let level = Level(width: 5, height: 3)
+        let region = BlockVisualRegion(
+            cells: [GridCellPosition(x: 1, y: 1)],
+            colorIndex: 2, pullDepth: 1
         )
-        let right = GroupRenderer.sparkleStart(
-            for: 1, in: region, level: level
+        let wrongCell = BlockSparkleContact(
+            cell: GridCellPosition(x: 4, y: 1),
+            facing: .up,
+            playerDepth: 2
         )
-        #expect(left.x < 0)
-        #expect(right.x > 0)
-        #expect(left.z == right.z)
+        let wrongFace = BlockSparkleContact(
+            cell: GridCellPosition(x: 1, y: 1),
+            facing: .down,
+            playerDepth: 2
+        )
+
+        #expect(GroupRenderer.sparkleContactPoint(
+            for: wrongCell, in: region, level: level
+        ) == nil)
+        #expect(GroupRenderer.sparkleContactPoint(
+            for: wrongFace, in: region, level: level
+        ) == nil)
+    }
+
+    @Test
+    func fullDepthOutlineAddsFourCornerRailsToOneBlock() {
+        let level = Level(width: 5, height: 3)
+        let region = BlockVisualRegion(
+            cells: [GridCellPosition(x: 1, y: 1)],
+            colorIndex: 2, pullDepth: 2
+        )
+        let vertices = GroupRenderer.outlineBoundaryVertices(
+            for: region
+        )
+
+        #expect(vertices.count == 4)
+        #expect(vertices.contains(GridCellPosition(x: 1, y: 1)))
+        #expect(vertices.contains(GridCellPosition(x: 3, y: 3)))
+        #expect(GroupRenderer.blockLength(for: 2)
+            > GroupRenderer.blockLength(for: 0))
+
+        var renderLevel = level
+        renderLevel.setCell(
+            x: 1, y: 1, cell: .block(colorIndex: 2, pullDepth: 2)
+        )
+        let shapeLayer = GroupRenderer.makeLayer(from: renderLevel)
+        let outline = shapeLayer.findEntity(named: "Outline")
+        #expect(outline != nil)
+        #expect(outline?.children.filter { $0.name == "FrontEdge" }.count == 4)
+        #expect(outline?.children.filter { $0.name == "BackEdge" }.count == 4)
+        #expect(outline?.children.filter { $0.name == "DepthRail" }.count == 4)
+    }
+
+    @Test
+    func connectedBlocksShareOnlyAnExteriorDepthOutline() {
+        let region = BlockVisualRegion(
+            cells: [
+                GridCellPosition(x: 1, y: 1),
+                GridCellPosition(x: 2, y: 1)
+            ],
+            colorIndex: 3,
+            pullDepth: 3
+        )
+        let corners = GroupRenderer.outlineBoundaryVertices(for: region)
+
+        #expect(corners.count == 6)
+        #expect(!corners.contains(GridCellPosition(x: 3, y: 2)))
+        #expect(corners.contains(GridCellPosition(x: 1, y: 1)))
+        #expect(corners.contains(GridCellPosition(x: 5, y: 3)))
     }
 }
