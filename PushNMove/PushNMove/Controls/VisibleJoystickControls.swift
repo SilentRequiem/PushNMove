@@ -11,12 +11,9 @@ enum VisibleJoystickRules {
         InvisibleTouchRules.direction(for: translation)
     }
 
-    static func thumbOffset(
-        for translation: CGSize,
-        maxTravel: CGFloat = maxTravel
-    ) -> CGPoint {
+    static func thumbOffset(for translation: CGSize) -> CGPoint {
         let distance = hypot(translation.width, translation.height)
-        guard distance > 0, maxTravel > 0 else { return .zero }
+        guard distance > 0 else { return .zero }
         let factor = min(1, maxTravel / distance)
         return CGPoint(
             x: translation.width * factor,
