@@ -92,7 +92,8 @@ struct ContentView: View {
                 targetMarker.isEnabled = false
                 board.addChild(targetMarker)
 
-                // A mint pennant shows the actual goal location.
+                // The goal symbol belongs to its block's front face.
+                // Its pennant rises from the block when pulled outward.
                 if let goal = gameState.goal {
                     board.addChild(
                         GoalFlag.make(for: goal, in: gameState.level)
@@ -159,9 +160,15 @@ struct ContentView: View {
                     )
                 }
 
-                if let goalFlag = board.findEntity(
+                if let goal = gameState.goal,
+                   let goalFlag = board.findEntity(
                     named: GoalFlag.rootName
-                ) {
+                   ) {
+                    GoalFlag.sync(
+                        goalFlag,
+                        for: goal,
+                        in: level
+                    )
                     GoalFlag.setCompleted(
                         gameState.isComplete,
                         on: goalFlag
