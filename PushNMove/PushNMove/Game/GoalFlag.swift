@@ -202,10 +202,11 @@ enum GoalFlag {
             return
         }
 
-        let previous = UInt8(
+        guard let previous = UInt8(
             marker.name.dropFirst(depthMarkerPrefix.count)
-        )
-        guard previous != cell.pullDepth else { return }
+        ), previous != cell.pullDepth else {
+            return
+        }
         marker.name = depthMarkerPrefix + String(cell.pullDepth)
 
         flag.stopAllAnimations(recursive: false)
