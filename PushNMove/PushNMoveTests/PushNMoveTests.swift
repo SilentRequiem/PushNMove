@@ -3054,6 +3054,40 @@ struct PushNMoveTests {
     }
 
     @Test
+    func sparkleOnlyOccursAfterARealPushOrPull() {
+        #expect(BlockSparkleContact.shouldEmit(
+            for: .push,
+            wasGrabbing: false,
+            changedBlockDepth: true
+        ))
+        #expect(BlockSparkleContact.shouldEmit(
+            for: .move(.down),
+            wasGrabbing: true,
+            changedBlockDepth: true
+        ))
+        #expect(!BlockSparkleContact.shouldEmit(
+            for: .move(.left),
+            wasGrabbing: true,
+            changedBlockDepth: true
+        ))
+        #expect(!BlockSparkleContact.shouldEmit(
+            for: .move(.up),
+            wasGrabbing: false,
+            changedBlockDepth: true
+        ))
+        #expect(!BlockSparkleContact.shouldEmit(
+            for: .pull,
+            wasGrabbing: true,
+            changedBlockDepth: false
+        ))
+        #expect(!BlockSparkleContact.shouldEmit(
+            for: .undo,
+            wasGrabbing: false,
+            changedBlockDepth: true
+        ))
+    }
+
+    @Test
     func fullDepthOutlineAddsFourCornerRailsToOneBlock() {
         let level = Level(width: 5, height: 3)
         let region = BlockVisualRegion(
