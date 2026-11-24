@@ -23,6 +23,40 @@ enum GroupRenderer {
         blockLength(for: depth) / 2 + 0.008
     }
 
+    /// Shapes are translated only in Z. The moving shape's X/Y are in board
+    /// coordinates, so sparkle origins must use the actual region cells.
+    static func sparkleStart(
+        for index: Int,
+        in region: BlockVisualRegion,
+        level: Level
+    ) -> SIMD3<Float> {
+        let front = sparkleFrontOffset(for: region.pullDepth)
+        guard !region.cells.isEmpty else {
+            return [0, 0, front]
+        }
+
+        let cell = region.cells[index % region.cells.count]
+        let center = BoardRenderer.blockCenter(
+            x: cell.x,
+            y: cell.y,
+            in: level
+        )
+        let spread = BoardRenderer.blockSize * 0.18
+        let offsets: [SIMD2<Float>] = [
+            [-spread, spread],
+            [spread, spread],
+            [0, 0],
+            [-spread, -spread],
+            [spread, -spread]
+        ]
+        let offset = offsets[index % offsets.count]
+        return [
+            center.x + offset.x,
+            center.y + offset.y,
+            front
+        ]
+    }
+
     static func blockLength(for depth: UInt8) -> Float {
         BoardRenderer.blockSize + Float(depth) * BoardRenderer.depthStep
     }
@@ -144,12 +178,16 @@ enum GroupRenderer {
             duration: transitionDuration,
             timingFunction: .easeInOut
         )
-        pulseSparkles(on: shape, at: region.pullDepth)
+        pulseSparkles(on: shape, for: region, in: level)
     }
 
-    /// A brief reusable, geometry-only gleam for successful depth changes.
-    /// Once faded to near zero size it costs no new persistent entities.
-    private static func pulseSparkles(on shape: Entity, at depth: UInt8) {
+    /// Brief gleams on the changed block faces. Reuse the same dot entities
+    /// and shrink them fully to zero at the end so none remain visible.
+    private static func pulseSparkles(
+        on shape: Entity,
+        for region: BlockVisualRegion,
+        in level: Level
+    ) {
         let root: Entity
         if let existing = shape.children.first(where: {
             $0.name == sparkleName
@@ -163,7 +201,7 @@ enum GroupRenderer {
             ]
             for index in 0..<sparkleCount {
                 let dot = ModelEntity(
-                    mesh: .generateSphere(radius: 0.004),
+                    mesh: .generateSphere(radius: 0.0055),
                     materials: [
                         UnlitMaterial(color: colors[index % colors.count])
                     ]
@@ -175,29 +213,35 @@ enum GroupRenderer {
             root = created
         }
 
-        root.position.z = sparkleFrontOffset(for: depth)
+        root.position = .zero
         root.isEnabled = true
         let count = Float(sparkleCount)
         for (index, dot) in root.children.enumerated() {
             dot.stopAllAnimations(recursive: false)
+            let origin = sparkleStart(
+                for: index,
+                in: region,
+                level: level
+            )
+
             var start = dot.transform
-            start.translation = [0, 0, 0]
+            start.translation = origin
             start.scale = SIMD3<Float>(repeating: 1)
             dot.transform = start
 
             let angle = Float(index) * (Float.pi * 2 / count)
             var destination = start
-            destination.translation = [
-                cos(angle) * 0.034,
-                sin(angle) * 0.034,
-                0.005
-            ]
-            destination.scale = SIMD3<Float>(repeating: 0.02)
+            destination.translation = origin + SIMD3<Float>(
+                cos(angle) * 0.022,
+                sin(angle) * 0.022,
+                0.004
+            )
+            destination.scale = .zero
 
             dot.move(
                 to: destination,
                 relativeTo: root,
-                duration: 0.28,
+                duration: 0.30,
                 timingFunction: .easeOut
             )
         }
