@@ -10,6 +10,14 @@
 import RealityKit
 import UIKit
 
+/// The block cell and side being touched when a push or pull succeeds.
+/// Purely visual context, captured before GameState performs the move.
+struct BlockSparkleContact: Equatable {
+    let cell: GridCellPosition
+    let facing: GridDirection
+    let playerDepth: Int
+}
+
 enum GroupRenderer {
 
     private static let edgeWidth: Float = 0.006
@@ -23,38 +31,49 @@ enum GroupRenderer {
         blockLength(for: depth) / 2 + 0.008
     }
 
-    /// Shapes are translated only in Z. The moving shape's X/Y are in board
-    /// coordinates, so sparkle origins must use the actual region cells.
-    static func sparkleStart(
-        for index: Int,
+    /// Local-space contact point, not the center of the moving group.
+    /// The shape mesh uses world X/Y and a Z offset from its own center.
+    static func sparkleContactPoint(
+        for contact: BlockSparkleContact,
         in region: BlockVisualRegion,
         level: Level
-    ) -> SIMD3<Float> {
-        let front = sparkleFrontOffset(for: region.pullDepth)
-        guard !region.cells.isEmpty else {
-            return [0, 0, front]
-        }
-
-        let cell = region.cells[index % region.cells.count]
+    ) -> SIMD3<Float>? {
+        guard region.cells.contains(contact.cell) else { return nil }
         let center = BoardRenderer.blockCenter(
-            x: cell.x,
-            y: cell.y,
+            x: contact.cell.x,
+            y: contact.cell.y,
             in: level
         )
-        let spread = BoardRenderer.blockSize * 0.18
-        let offsets: [SIMD2<Float>] = [
-            [-spread, spread],
-            [spread, spread],
-            [0, 0],
-            [-spread, -spread],
-            [spread, -spread]
-        ]
-        let offset = offsets[index % offsets.count]
-        return [
-            center.x + offset.x,
-            center.y + offset.y,
-            front
-        ]
+        let sideHalfWidth = (
+            BoardRenderer.blockSize + BoardRenderer.blockGap
+        ) / 2 + 0.008
+
+        switch contact.facing {
+        case .up:
+            return [
+                center.x,
+                center.y,
+                sparkleFrontOffset(for: region.pullDepth)
+            ]
+
+        case .left, .right:
+            let halfLength = blockLength(for: region.pullDepth) / 2
+            let interior = BoardRenderer.blockSize * 0.06
+            let candidate = Float(contact.playerDepth)
+                * BoardRenderer.depthStep
+                - BoardRenderer.centerZ(for: region.pullDepth)
+            let sideZ = min(
+                max(candidate, -halfLength + interior),
+                halfLength - interior
+            )
+            let sideX = contact.facing == .left
+                ? center.x + sideHalfWidth
+                : center.x - sideHalfWidth
+            return [sideX, center.y, sideZ]
+
+        case .down:
+            return nil
+        }
     }
 
     static func blockLength(for depth: UInt8) -> Float {
@@ -78,7 +97,8 @@ enum GroupRenderer {
     /// Rebuilds only shapes whose layout or depth changed.
     static func sync(
         in board: Entity,
-        from level: Level
+        from level: Level,
+        contact: BlockSparkleContact? = nil
     ) {
         guard let layer = board.findEntity(
             named: "ShapeLayer"
@@ -86,12 +106,13 @@ enum GroupRenderer {
             return
         }
 
-        updateLayer(layer, from: level)
+        updateLayer(layer, from: level, contact: contact)
     }
 
     private static func updateLayer(
         _ layer: Entity,
-        from level: Level
+        from level: Level,
+        contact: BlockSparkleContact? = nil
     ) {
         let regions = level.visualRegions()
 
@@ -110,7 +131,8 @@ enum GroupRenderer {
                     of: existing,
                     to: region,
                     in: level,
-                    relativeTo: layer
+                    relativeTo: layer,
+                    contact: contact
                 )
             } else if let shape = makeShape(from: region, in: level) {
                 layer.addChild(shape)
@@ -132,7 +154,8 @@ enum GroupRenderer {
         of shape: ModelEntity,
         to region: BlockVisualRegion,
         in level: Level,
-        relativeTo layer: Entity
+        relativeTo layer: Entity,
+        contact: BlockSparkleContact?
     ) {
         guard let marker = shape.children.first(where: {
             $0.name.hasPrefix(depthMarkerPrefix)
@@ -178,15 +201,26 @@ enum GroupRenderer {
             duration: transitionDuration,
             timingFunction: .easeInOut
         )
-        pulseSparkles(on: shape, for: region, in: level)
+        if let contact,
+           let point = sparkleContactPoint(
+                for: contact,
+                in: region,
+                level: level
+           ) {
+            pulseSparkles(
+                on: shape,
+                at: point,
+                facing: contact.facing
+            )
+        }
     }
 
-    /// Brief gleams on the changed block faces. Reuse the same dot entities
-    /// and shrink them fully to zero at the end so none remain visible.
+    /// Emit the burst exactly where the player touches the moved face.
+    /// All dots originate at one point and disappear after expanding.
     private static func pulseSparkles(
         on shape: Entity,
-        for region: BlockVisualRegion,
-        in level: Level
+        at point: SIMD3<Float>,
+        facing: GridDirection
     ) {
         let root: Entity
         if let existing = shape.children.first(where: {
@@ -218,24 +252,29 @@ enum GroupRenderer {
         let count = Float(sparkleCount)
         for (index, dot) in root.children.enumerated() {
             dot.stopAllAnimations(recursive: false)
-            let origin = sparkleStart(
-                for: index,
-                in: region,
-                level: level
-            )
-
             var start = dot.transform
-            start.translation = origin
+            start.translation = point
             start.scale = SIMD3<Float>(repeating: 1)
             dot.transform = start
 
             let angle = Float(index) * (Float.pi * 2 / count)
             var destination = start
-            destination.translation = origin + SIMD3<Float>(
-                cos(angle) * 0.022,
-                sin(angle) * 0.022,
-                0.004
-            )
+            let travel: SIMD3<Float>
+            switch facing {
+            case .up, .down:
+                travel = [
+                    cos(angle) * 0.022,
+                    sin(angle) * 0.022,
+                    0.004
+                ]
+            case .left, .right:
+                travel = [
+                    0.004,
+                    cos(angle) * 0.022,
+                    sin(angle) * 0.022
+                ]
+            }
+            destination.translation = point + travel
             destination.scale = .zero
 
             dot.move(
