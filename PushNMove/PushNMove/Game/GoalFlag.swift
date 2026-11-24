@@ -7,6 +7,12 @@ import UIKit
 enum GoalFlag {
     static let rootName = "GoalMarker"
     static let poleHeight: Float = 0.135
+    static let visualScale: Float = 0.53
+    static let visualName = "FlagVisual"
+    static var displayHeight: Float { poleHeight * visualScale }
+    private static var celebrationStartY: Float {
+        displayHeight - 0.015
+    }
     static let celebrationName = "GoalCelebration"
     static let particleCount = 8
 
@@ -27,6 +33,13 @@ enum GoalFlag {
         root.name = rootName
         root.position = basePosition(for: goal, in: level)
 
+        // Shrink the visible flag around its base without moving the goal
+        // or making its separate celebration particles any smaller.
+        let flagVisual = Entity()
+        flagVisual.name = visualName
+        flagVisual.scale = SIMD3<Float>(repeating: visualScale)
+        root.addChild(flagVisual)
+
         let pole = ModelEntity(
             mesh: .generateCylinder(height: poleHeight, radius: 0.0045),
             materials: [
@@ -41,7 +54,7 @@ enum GoalFlag {
         )
         pole.name = "FlagPole"
         pole.position.y = poleHeight / 2
-        root.addChild(pole)
+        flagVisual.addChild(pole)
 
         let foot = ModelEntity(
             mesh: .generateCylinder(height: 0.008, radius: 0.024),
@@ -55,7 +68,7 @@ enum GoalFlag {
         )
         foot.name = "FlagBase"
         foot.position.y = 0.004
-        root.addChild(foot)
+        flagVisual.addChild(foot)
 
         let cap = ModelEntity(
             mesh: .generateSphere(radius: 0.009),
@@ -63,7 +76,7 @@ enum GoalFlag {
         )
         cap.name = "FlagFinial"
         cap.position.y = poleHeight
-        root.addChild(cap)
+        flagVisual.addChild(cap)
 
         let banner = ModelEntity(
             mesh: makePennantMesh(),
@@ -76,7 +89,7 @@ enum GoalFlag {
             ]
         )
         banner.name = "FlagPennant"
-        root.addChild(banner)
+        flagVisual.addChild(banner)
 
         let celebration = Entity()
         celebration.name = celebrationName
@@ -91,7 +104,7 @@ enum GoalFlag {
                 materials: [UnlitMaterial(color: colors[index % colors.count])]
             )
             confetti.name = "Confetti_\(index)"
-            confetti.position = [0, poleHeight - 0.02, 0.025]
+            confetti.position = [0, celebrationStartY, 0.025]
             celebration.addChild(confetti)
         }
         root.addChild(celebration)
@@ -117,14 +130,14 @@ enum GoalFlag {
             particle.stopAllAnimations(recursive: false)
             let angle = Float(index) * (Float.pi * 2 / Float(particleCount))
             var start = particle.transform
-            start.translation = [0, poleHeight - 0.02, 0.025]
+            start.translation = [0, celebrationStartY, 0.025]
             start.scale = SIMD3<Float>(repeating: 1)
             particle.transform = start
 
             var end = start
             end.translation = [
                 cos(angle) * 0.085,
-                poleHeight + sin(angle) * 0.075,
+                celebrationStartY + sin(angle) * 0.075,
                 0.03
             ]
             end.scale = SIMD3<Float>(repeating: 0.04)
