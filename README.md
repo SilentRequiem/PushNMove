@@ -4,7 +4,7 @@
 
 This started as a **CSC 395: Advanced Swift App Development** project at Hampton University. The goal is to turn a tested gameplay prototype into a complete, accessible mobile puzzle game with its own character, visuals, levels, editor, and controls.
 
-Push N Move is an independently developed puzzle game with its own implementation and a combination of original and openly licensed visual assets.
+Push N Move is an independently developed puzzle game with original gameplay code, custom level tools, and openly licensed visual assets.
 
 ## Current features
 
@@ -59,7 +59,7 @@ The prototype editor currently supports widths up to 16 and heights up to 16. St
 
 Imported levels are added as independent local copies. Existing levels are not overwritten. AirDropping a file to a Mac can be used to store or inspect it; this iOS app itself does not currently run natively on macOS.
 
-**Format:** `.pnm` version 1 is a small JSON document containing the level name, grid, every block's color/group/depth, and goal column. It is not compatible with the original 3DS game's level data. See [Native level file format](Docs/Native-Level-Files.md). The compact `PNM1:` QR format remains supported separately.
+**Format:** `.pnm` version 1 is a small JSON document containing the level name, grid, every block's color/group/depth, and goal column. See [Native level file format](Docs/Native-Level-Files.md). The compact `PNM1:` QR format remains supported separately.
 
 ## Project structure
 
@@ -86,11 +86,13 @@ Imported levels are added as independent local copies. Existing levels are not o
 - **Checkpoint 22:** AirDrop / `.pnm` native sharing and import
 - **Checkpoint 23:** Invisible split-screen touch controls: left drag to move, right tap to jump, right hold to grab
 - **Checkpoint 24 (in progress):** Quaternius `Casual2_Male` USDZ character, action-based animation state and local fallback; see [Character Assets](Docs/Character-Assets.md)
-- Smooth block movement, a modeled goal flag, vibrant environments, lighting, audio, and haptics
-- **Perspective / Camera View button:** Switch from the default frontal view to a depth-revealing angled perspective, then return to default. Preserve character position and the same movement rules, keep the wall visible, and offer a clear reset-view action.
-- **360-degree character movement:** Let the character turn and move freely around the play area with continuous directional input, while retaining reliable block interaction, ledge collision, jump targeting, and support checks. Treat analog movement and facing separately from the current four-direction grid rules, and verify diagonal/free movement through dedicated gameplay tests before changing the current rules.
+- **Checkpoint 25 (tested):** switchable front, left, and right camera perspectives; see [Camera Views](Docs/Camera-Views.md)
+- **Checkpoint 26 (tested):** smooth push/pull block motion and an original outdoor toy-garden stage; see [Stage and Block Motion](Docs/Outdoor-Stage-and-Block-Motion.md)
+- **Checkpoint 27 (in progress):** a modeled pennant goal flag, warm stage lighting, and small push/pull and victory sparkle effects; see [Stage Polish](Docs/Stage-Polish.md)
+- Future polish: audio, haptics, richer stage themes, and motion tuning
+- **360-degree character movement:** Let the character turn and move freely around the play area with continuous directional input, while retaining reliable block interaction, ledge collision, jump targeting, and support checks. Treat analog movement and facing separately from the current four-direction grid rules and verify it through dedicated gameplay tests.
 - Animated virtual joystick and buttons; alternate tap-to-move controls; selectable options
-- Future puzzle mechanics: switches, reset pads, transport portals, diagonal jumping, improved collision/footing behavior, and rewind
+- Remaining puzzle mechanics: switches, reset pads, paired transport portals, diagonal jumping, clearer collision/footing behavior, and rewind
 - Improved Studio: block-group previews, more colors and tools, accessories, creator/difficulty/remix permissions, level-revision tracking, and clear-before-sharing
 - Larger campaign with tutorials, progression, accessibility options, and more puzzles
 
@@ -98,8 +100,8 @@ See [QR Sharing](Docs/QR-Sharing.md) for the earlier QR checkpoint.
 
 ## Status and testing
 
-The user verified **137/137 Swift Testing tests and invisible two-finger controls** after Checkpoint 23. Checkpoint 24 adds nine animation and clip-mapping tests, bringing the total to **146 declared tests** pending an Xcode run. Actual USDZ import, skeletal animation and physical-device rendering are still unverified. Automated tests do not replace device verification.
+Checkpoints 25 and 26 were reported working in Xcode, with tests passing. The Checkpoint 27 branch contains **161 declared Swift tests** and is awaiting an Xcode build, test run, and visual verification. The remaining character contact and falling visual issues are deferred. Passing automated tests alone does not verify all on-device animations.
 
 ## Credits and scope
 
-Developed as an original game project for learning and continued development. The character assets selected for Checkpoint 24 come from Quaternius's CC0-licensed Ultimate Animated Character Pack. The project credits creators of openly licensed assets in its documentation.
+Developed as an original game project for learning and continued development. The selected character assets come from Quaternius's CC0-licensed Ultimate Animated Character Pack. See the relevant asset documentation for credits and conversion notes.

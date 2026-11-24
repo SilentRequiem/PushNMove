@@ -79,37 +79,11 @@ struct ContentView: View {
                 targetMarker.isEnabled = false
                 board.addChild(targetMarker)
 
-                // A mint marker identifies the level goal.
+                // A mint pennant shows the actual goal location.
                 if let goal = gameState.goal {
-                    let goalMarker = ModelEntity(
-                        mesh: .generateSphere(
-                            radius: BoardRenderer.blockSize * 0.22
-                        ),
-                        materials: [
-                            SimpleMaterial(
-                                color: .systemMint,
-                                roughness: 0.25,
-                                isMetallic: false
-                            )
-                        ]
+                    board.addChild(
+                        GoalFlag.make(for: goal, in: gameState.level)
                     )
-
-                    goalMarker.name = "GoalMarker"
-
-                    let goalPosition = PlayerState(
-                        column: goal.column,
-                        depth: goal.depth,
-                        elevation: goal.elevation,
-                        facing: .up
-                    )
-
-                    goalMarker.position =
-                        BoardRenderer.playerPosition(
-                            for: goalPosition,
-                            in: gameState.level
-                        ) + SIMD3<Float>(0, 0.045, 0)
-
-                    board.addChild(goalMarker)
                 }
 
                 content.add(board)
@@ -168,6 +142,15 @@ struct ContentView: View {
                         for: playerState,
                         in: level,
                         pose: characterPose
+                    )
+                }
+
+                if let goalFlag = board.findEntity(
+                    named: GoalFlag.rootName
+                ) {
+                    GoalFlag.setCompleted(
+                        gameState.isComplete,
+                        on: goalFlag
                     )
                 }
 
