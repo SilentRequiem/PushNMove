@@ -1,6 +1,18 @@
 import CoreImage.CIFilterBuiltins
+import CoreTransferable
 import SwiftUI
 import UIKit
+
+/// Export a real document, not a file:// link displayed as plain text.
+struct NativeLevelShareItem: Transferable {
+    let url: URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .pushNMoveLevel) { item in
+            SentTransferredFile(item.url)
+        }
+    }
+}
 
 enum LevelQRImage {
     private static let context = CIContext()
@@ -52,6 +64,8 @@ struct LevelShareView: View {
     @State private var showingShare = false
     @State private var copied = false
     @State private var copiedLink = false
+    @State private var fileShareURL: URL?
+    @State private var fileShareError: String?
 
     var body: some View {
         NavigationStack {
@@ -110,9 +124,53 @@ struct LevelShareView: View {
                         description: Text("Check the level and its name.")
                     )
                 }
+
+                VStack(spacing: 10) {
+                    Divider()
+                    Label("Native Level File", systemImage: "square.and.arrow.up")
+                        .font(.headline)
+
+                    if let fileShareURL {
+                        ShareLink(
+                            item: NativeLevelShareItem(url: fileShareURL),
+                            preview: SharePreview(
+                                saved.name,
+                                image: Image(systemName: "doc.text")
+                            )
+                        ) {
+                            Label("Share .pnm File", systemImage: "square.and.arrow.up")
+                        }
+                        .buttonStyle(.borderedProminent)
+                    } else {
+                        Button {
+                            prepareNativeFile()
+                        } label: {
+                            Label("Prepare .pnm File", systemImage: "arrow.clockwise")
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+
+                    Text("Use AirDrop, Messages, or Save to Files. The .pnm file keeps the complete level board and can be imported on another device.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+
+                    if let fileShareError {
+                        Text(fileShareError)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding()
             }
             .navigationTitle("Share Level")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                if fileShareURL == nil {
+                    prepareNativeFile()
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Close") {
@@ -120,6 +178,19 @@ struct LevelShareView: View {
                     }
                 }
             }
+        }
+    }
+
+    private func prepareNativeFile() {
+        do {
+            fileShareURL = try LevelFileCodec.makeTemporaryShareURL(for: saved)
+            fileShareError = nil
+        } catch let error as LevelFileError {
+            fileShareURL = nil
+            fileShareError = error.message
+        } catch {
+            fileShareURL = nil
+            fileShareError = "Unable to prepare the level file for sharing."
         }
     }
 }

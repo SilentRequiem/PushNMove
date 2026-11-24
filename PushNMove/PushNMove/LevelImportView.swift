@@ -2,6 +2,7 @@ import AVFoundation
 import PhotosUI
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 import Vision
 import VisionKit
 
@@ -85,15 +86,18 @@ struct LevelQRScannerView: UIViewControllerRepresentable {
 struct LevelImportView: View {
     let library: CustomLevelLibrary
     let initialCode: String
+    let initialFileData: Data?
     let onImported: (SavedCustomLevel) -> Void
 
     init(
         library: CustomLevelLibrary,
         initialCode: String = "",
+        initialFileData: Data? = nil,
         onImported: @escaping (SavedCustomLevel) -> Void
     ) {
         self.library = library
         self.initialCode = initialCode
+        self.initialFileData = initialFileData
         self.onImported = onImported
     }
 
@@ -102,7 +106,9 @@ struct LevelImportView: View {
     @State private var inputCode = ""
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var showingCamera = false
-    @State private var status = "Scan a QR, select a screenshot, or paste a shared code."
+    @State private var showingFileImporter = false
+    @State private var pendingFile: SavedCustomLevel?
+    @State private var status = "Choose a .pnm file, scan a QR, or paste a sharing code."
 
     var body: some View {
         NavigationStack {
@@ -133,6 +139,26 @@ struct LevelImportView: View {
                         .buttonStyle(.bordered)
                     }
 
+                    VStack(spacing: 10) {
+                        Button {
+                            showingFileImporter = true
+                        } label: {
+                            Label("Choose .pnm File", systemImage: "doc.badge.plus")
+                        }
+                        .buttonStyle(.borderedProminent)
+
+                        if let pendingFile {
+                            Text("Ready: \(pendingFile.name) (\(pendingFile.level.width) × \(pendingFile.level.height))")
+                                .font(.subheadline)
+
+                            Button("Import This File") {
+                                importPreparedFile()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .accessibilityLabel("Import \(pendingFile.name)")
+                        }
+                    }
+
                     TextField("Paste a PNM1 sharing code", text: $inputCode)
                         .textFieldStyle(.roundedBorder)
                         .textInputAutocapitalization(.never)
@@ -154,7 +180,7 @@ struct LevelImportView: View {
                 .padding(20)
                 .frame(maxWidth: .infinity)
             }
-            .navigationTitle("Import QR Level")
+            .navigationTitle("Import Level")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -181,14 +207,27 @@ struct LevelImportView: View {
                 }
             }
         }
+        .fileImporter(
+            isPresented: $showingFileImporter,
+            allowedContentTypes: [.pushNMoveLevel]
+        ) { result in
+            importSelectedFile(result)
+        }
         .onAppear {
             inputCode = initialCode
-            if !initialCode.isEmpty {
+            if let initialFileData {
+                prepareFile(initialFileData)
+            } else if !initialCode.isEmpty {
                 status = "Shared level link received. Tap Import Code to save it."
             }
         }
         .onChange(of: initialCode) { _, newCode in
             inputCode = newCode
+        }
+        .onChange(of: initialFileData) { _, newData in
+            if let newData {
+                prepareFile(newData)
+            }
         }
         .onChange(of: selectedPhoto) { _, item in
             guard let item else { return }
@@ -197,6 +236,60 @@ struct LevelImportView: View {
                 await scanPhoto(item)
             }
         }
+    }
+
+    private func importSelectedFile(_ result: Result<URL, Error>) {
+        switch result {
+        case .success(let url):
+            let hasAccess = url.startAccessingSecurityScopedResource()
+            defer {
+                if hasAccess {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
+
+            do {
+                let level = try LevelFileCodec.read(from: url)
+                pendingFile = level
+                status = "Review the level below, then tap Import This File."
+            } catch let error as LevelFileError {
+                pendingFile = nil
+                status = error.message
+            } catch {
+                pendingFile = nil
+                status = "Unable to read this file from Files."
+            }
+
+        case .failure:
+            status = "No level file was imported."
+        }
+    }
+
+    private func prepareFile(_ data: Data) {
+        do {
+            pendingFile = try LevelFileCodec.decode(data)
+            status = "Level file received. Tap Import This File to save it."
+        } catch let error as LevelFileError {
+            pendingFile = nil
+            status = error.message
+        } catch {
+            pendingFile = nil
+            status = "Unable to read the shared level file."
+        }
+    }
+
+    private func importPreparedFile() {
+        guard let pendingFile else {
+            return
+        }
+
+        guard let imported = library.importShared(pendingFile) else {
+            status = "This level could not be saved."
+            return
+        }
+
+        self.pendingFile = nil
+        onImported(imported)
     }
 
     private func requestCameraAccess() {

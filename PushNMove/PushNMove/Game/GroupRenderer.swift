@@ -14,6 +14,22 @@ enum GroupRenderer {
 
     private static let edgeWidth: Float = 0.006
     private static let edgeDepth: Float = 0.003
+    private static let depthMarkerPrefix = "RenderedDepth_"
+    private static let transitionDuration: TimeInterval = 0.14
+    private static let sparkleName = "BlockMoveSparkles"
+    static let sparkleCount = 5
+
+    static func sparkleFrontOffset(for depth: UInt8) -> Float {
+        blockLength(for: depth) / 2 + 0.008
+    }
+
+    static func blockLength(for depth: UInt8) -> Float {
+        BoardRenderer.blockSize + Float(depth) * BoardRenderer.depthStep
+    }
+
+    static func relativeDepthScale(from old: UInt8, to new: UInt8) -> Float {
+        blockLength(for: old) / blockLength(for: new)
+    }
 
     /// Creates the layer containing all visible block shapes.
     static func makeLayer(from level: Level) -> Entity {
@@ -45,39 +61,146 @@ enum GroupRenderer {
     ) {
         let regions = level.visualRegions()
 
-        let names = Set(
-            regions.map { name(for: $0) }
-        )
+        let names = Set(regions.map { name(for: $0) })
 
-        // Remove shapes that no longer match the level.
-        for child in Array(layer.children) {
-            if !names.contains(child.name) {
-                child.removeFromParent()
-            }
+        for child in Array(layer.children) where !names.contains(child.name) {
+            child.removeFromParent()
         }
 
-        // Keep unchanged shapes instead of rebuilding every frame.
         for region in regions {
             let shapeName = name(for: region)
-
-            if layer.findEntity(named: shapeName) == nil,
-               let shape = makeShape(
-                from: region,
-                in: level
-               ) {
+            if let existing = layer.children.first(where: {
+                $0.name == shapeName
+            }) as? ModelEntity {
+                updateDepth(
+                    of: existing,
+                    to: region,
+                    in: level,
+                    relativeTo: layer
+                )
+            } else if let shape = makeShape(from: region, in: level) {
                 layer.addChild(shape)
             }
         }
     }
 
-    private static func name(
-        for region: BlockVisualRegion
-    ) -> String {
-        guard let first = region.cells.first else {
-            return "EmptyShape"
+    /// Keep shape identity stable while its pull depth changes.
+    static func name(for region: BlockVisualRegion) -> String {
+        guard let first = region.cells.first else { return "EmptyShape" }
+        return "Shape_\(first.x)_\(first.y)_\(region.colorIndex)_\(region.cells.count)"
+    }
+
+    private static func renderedDepthMarker(for depth: UInt8) -> String {
+        depthMarkerPrefix + String(depth)
+    }
+
+    private static func updateDepth(
+        of shape: ModelEntity,
+        to region: BlockVisualRegion,
+        in level: Level,
+        relativeTo layer: Entity
+    ) {
+        guard let marker = shape.children.first(where: {
+            $0.name.hasPrefix(depthMarkerPrefix)
+        }) else {
+            return
         }
 
-        return "Shape_\(first.x)_\(first.y)_\(region.colorIndex)_\(region.pullDepth)_\(region.cells.count)"
+        let oldValue = marker.name.dropFirst(depthMarkerPrefix.count)
+        guard let previousDepth = UInt8(oldValue),
+              previousDepth != region.pullDepth,
+              let newMesh = makeMesh(from: region, in: level),
+              var model = shape.model else {
+            return
+        }
+
+        // Preserve the current appearance if a repeat input interrupts a tween.
+        let previousLength = blockLength(for: previousDepth) * shape.scale.z
+        let previousCenter = shape.position.z
+        let targetLength = blockLength(for: region.pullDepth)
+
+        shape.stopAllAnimations(recursive: false)
+        model.mesh = newMesh
+        shape.model = model
+
+        shape.findEntity(named: "Outline")?.removeFromParent()
+        shape.addChild(makeOutline(for: region, in: level))
+        marker.name = renderedDepthMarker(for: region.pullDepth)
+
+        var start = shape.transform
+        start.translation.z = previousCenter
+        start.scale.z = previousLength / targetLength
+        shape.transform = start
+
+        var destination = start
+        destination.translation.z = BoardRenderer.centerZ(
+            for: region.pullDepth
+        )
+        destination.scale.z = 1
+
+        shape.move(
+            to: destination,
+            relativeTo: layer,
+            duration: transitionDuration,
+            timingFunction: .easeInOut
+        )
+        pulseSparkles(on: shape, at: region.pullDepth)
+    }
+
+    /// A brief reusable, geometry-only gleam for successful depth changes.
+    /// Once faded to near zero size it costs no new persistent entities.
+    private static func pulseSparkles(on shape: Entity, at depth: UInt8) {
+        let root: Entity
+        if let existing = shape.children.first(where: {
+            $0.name == sparkleName
+        }) {
+            root = existing
+        } else {
+            let created = Entity()
+            created.name = sparkleName
+            let colors: [UIColor] = [
+                .white, .systemYellow, .systemMint
+            ]
+            for index in 0..<sparkleCount {
+                let dot = ModelEntity(
+                    mesh: .generateSphere(radius: 0.004),
+                    materials: [
+                        UnlitMaterial(color: colors[index % colors.count])
+                    ]
+                )
+                dot.name = "Sparkle_\(index)"
+                created.addChild(dot)
+            }
+            shape.addChild(created)
+            root = created
+        }
+
+        root.position.z = sparkleFrontOffset(for: depth)
+        root.isEnabled = true
+        let count = Float(sparkleCount)
+        for (index, dot) in root.children.enumerated() {
+            dot.stopAllAnimations(recursive: false)
+            var start = dot.transform
+            start.translation = [0, 0, 0]
+            start.scale = SIMD3<Float>(repeating: 1)
+            dot.transform = start
+
+            let angle = Float(index) * (Float.pi * 2 / count)
+            var destination = start
+            destination.translation = [
+                cos(angle) * 0.034,
+                sin(angle) * 0.034,
+                0.005
+            ]
+            destination.scale = SIMD3<Float>(repeating: 0.02)
+
+            dot.move(
+                to: destination,
+                relativeTo: root,
+                duration: 0.28,
+                timingFunction: .easeOut
+            )
+        }
     }
 
     private static func makeShape(
@@ -112,6 +235,10 @@ enum GroupRenderer {
             )
         )
 
+        let marker = Entity()
+        marker.name = renderedDepthMarker(for: region.pullDepth)
+        shape.addChild(marker)
+
         return shape
     }
 
@@ -123,8 +250,7 @@ enum GroupRenderer {
         let spacing =
             BoardRenderer.blockSize + BoardRenderer.blockGap
 
-        let length = BoardRenderer.blockSize
-            + Float(region.pullDepth) * BoardRenderer.depthStep
+        let length = blockLength(for: region.pullDepth)
 
         let front = length / 2
         let back = -length / 2
@@ -250,8 +376,7 @@ enum GroupRenderer {
         let outline = Entity()
         outline.name = "Outline"
 
-        let length = BoardRenderer.blockSize
-            + Float(region.pullDepth) * BoardRenderer.depthStep
+        let length = blockLength(for: region.pullDepth)
 
         outline.position.z = length / 2 + 0.002
 

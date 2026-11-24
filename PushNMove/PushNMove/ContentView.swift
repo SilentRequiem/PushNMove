@@ -23,9 +23,36 @@ struct ContentView: View {
     @State private var showingSavedLevels = false
     @State private var showingQRImport = false
     @State private var incomingSharedCode = ""
+    @State private var incomingLevelFileData: Data?
     @State private var customLevelLibrary = CustomLevelLibrary()
     @State private var customLevelTitle = "Custom Level: Playtest"
     @State private var boardSceneRevision = 0
+    @State private var cameraMode: GameCameraMode = .front
+    @State private var characterPose: CharacterPose = .idle
+    @State private var characterMotionToken = 0
+    @AppStorage("PushNMove.controlMode.v1")
+    private var controlModeRaw = GameControlMode.invisible.rawValue
+
+    private var selectedControlMode: GameControlMode {
+        GameControlMode(rawValue: controlModeRaw) ?? .invisible
+    }
+
+    private var usingInvisibleControls: Bool {
+        selectedControlMode == .invisible
+    }
+
+    private var usingClassicButtons: Bool {
+        selectedControlMode == .buttons
+    }
+
+    private var usingVisibleJoystick: Bool {
+        selectedControlMode == .joystick
+    }
+
+    private var canReceiveTouchInput: Bool {
+        !showingLevelPicker && !showingEditor && !showingSavedLevels
+            && !showingQRImport && !gameState.isComplete
+    }
 
     var body: some View {
         ZStack {
@@ -39,26 +66,14 @@ struct ContentView: View {
                     from: gameState.level
                 )
 
-                // Temporary character marker.
-                let player = ModelEntity(
-                    mesh: .generateSphere(
-                        radius: BoardRenderer.blockSize * 0.34
-                    ),
-                    materials: [
-                        SimpleMaterial(
-                            color: .systemOrange,
-                            roughness: 0.7,
-                            isMetallic: false
-                        )
-                    ]
+                // Prefer the Quaternius USDZ character; fall back to
+                // an original, code-generated humanoid until it is bundled.
+                board.addChild(
+                    CharacterActor.make(
+                        for: gameState.player,
+                        in: gameState.level
+                    )
                 )
-
-                player.name = "PlayerMarker"
-                player.position = BoardRenderer.playerPosition(
-                    for: gameState.player,
-                    in: gameState.level
-                )
-                board.addChild(player)
 
                 // Shows the block currently being targeted.
                 let targetMarker = ModelEntity(
@@ -76,42 +91,17 @@ struct ContentView: View {
                 targetMarker.isEnabled = false
                 board.addChild(targetMarker)
 
-                // A mint marker identifies the level goal.
+                // A mint pennant shows the actual goal location.
                 if let goal = gameState.goal {
-                    let goalMarker = ModelEntity(
-                        mesh: .generateSphere(
-                            radius: BoardRenderer.blockSize * 0.22
-                        ),
-                        materials: [
-                            SimpleMaterial(
-                                color: .systemMint,
-                                roughness: 0.25,
-                                isMetallic: false
-                            )
-                        ]
+                    board.addChild(
+                        GoalFlag.make(for: goal, in: gameState.level)
                     )
-
-                    goalMarker.name = "GoalMarker"
-
-                    let goalPosition = PlayerState(
-                        column: goal.column,
-                        depth: goal.depth,
-                        elevation: goal.elevation,
-                        facing: .up
-                    )
-
-                    goalMarker.position =
-                        BoardRenderer.playerPosition(
-                            for: goalPosition,
-                            in: gameState.level
-                        ) + SIMD3<Float>(0, 0.045, 0)
-
-                    board.addChild(goalMarker)
                 }
 
                 content.add(board)
 
                 let camera = PerspectiveCamera()
+                camera.name = GameCamera.name
                 let horizontalSpan = Float(gameState.level.width)
                     * (BoardRenderer.blockSize + BoardRenderer.blockGap)
                 let verticalSpan = Float(gameState.level.height)
@@ -138,6 +128,16 @@ struct ContentView: View {
                     return
                 }
 
+                if let camera = content.entities.first(
+                    where: { $0.name == GameCamera.name }
+                ) as? PerspectiveCamera {
+                    GameCamera.apply(
+                        cameraMode,
+                        to: camera,
+                        in: level
+                    )
+                }
+
                
                 // Synchronize the connected visual shapes with the grid.
                 GroupRenderer.sync(
@@ -146,12 +146,23 @@ struct ContentView: View {
                 )
 
 
-                if let player = board.findEntity(
-                    named: "PlayerMarker"
+                if let actor = board.findEntity(
+                    named: CharacterActor.rootName
                 ) {
-                    player.position = BoardRenderer.playerPosition(
+                    CharacterActor.update(
+                        actor,
                         for: playerState,
-                        in: level
+                        in: level,
+                        pose: characterPose
+                    )
+                }
+
+                if let goalFlag = board.findEntity(
+                    named: GoalFlag.rootName
+                ) {
+                    GoalFlag.setCompleted(
+                        gameState.isComplete,
+                        on: goalFlag
                     )
                 }
 
@@ -217,6 +228,76 @@ struct ContentView: View {
             .id(boardSceneRevision)
             .ignoresSafeArea()
 
+            if usingInvisibleControls {
+                InvisibleTouchSurface(
+                    enabled: canReceiveTouchInput,
+                    onAction: { performAction($0) },
+                    isGrabbing: { gameState.isGrabbing }
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .id(boardSceneRevision)
+                .ignoresSafeArea()
+            }
+
+            if usingVisibleJoystick {
+                VStack {
+                    Spacer(minLength: 0)
+                    HStack(alignment: .bottom, spacing: 18) {
+                        VisibleJoystickSurface(
+                            enabled: canReceiveTouchInput,
+                            onMove: { performAction(.move($0)) }
+                        )
+                        .frame(
+                            width: VisibleJoystickRules.size,
+                            height: VisibleJoystickRules.size
+                        )
+                        .accessibilityLabel("Movement joystick")
+
+                        Spacer(minLength: 12)
+
+                        VStack(spacing: 12) {
+                            Button {
+                                performAction(.jump)
+                            } label: {
+                                Label("Jump", systemImage: "arrow.up")
+                                    .labelStyle(.titleAndIcon)
+                                    .frame(width: 86, height: 44)
+                            }
+                            .tint(.cyan)
+                            .accessibilityLabel("Jump")
+
+                            Button {
+                                performAction(
+                                    gameState.isGrabbing ? .releaseGrab : .grab
+                                )
+                            } label: {
+                                Label(
+                                    gameState.isGrabbing ? "Release" : "Grab",
+                                    systemImage: gameState.isGrabbing
+                                        ? "hand.raised.fill" : "hand.point.up.fill"
+                                )
+                                .labelStyle(.titleAndIcon)
+                                .frame(width: 86, height: 44)
+                            }
+                            .tint(gameState.isGrabbing ? .mint : .blue)
+                            .disabled(
+                                !gameState.isGrabbing && !gameState.canGrab
+                            )
+                            .accessibilityLabel(
+                                gameState.isGrabbing
+                                    ? "Release block" : "Grab block"
+                            )
+                        }
+                        .font(.caption.bold())
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.bottom, 148)
+                }
+                .allowsHitTesting(canReceiveTouchInput)
+                .id(boardSceneRevision)
+            }
+
             VStack(spacing: 8) {
                 HStack(spacing: 12) {
                     Text("Push N' Move")
@@ -253,6 +334,12 @@ struct ContentView: View {
                         .foregroundStyle(.mint)
 
                     Menu {
+                        Picker("Controls", selection: $controlModeRaw) {
+                            ForEach(GameControlMode.allCases) { mode in
+                                Text(mode.title).tag(mode.rawValue)
+                            }
+                        }
+
                         Button {
                             incomingSharedCode = ""
                             showingQRImport = true
@@ -284,6 +371,17 @@ struct ContentView: View {
                 )
                 .font(.headline)
                 .foregroundStyle(.white)
+
+                if usingInvisibleControls {
+                    Text("Left drag: Move  ·  Right tap: Jump  ·  Right hold: Grab")
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.65))
+                }
+                if usingVisibleJoystick {
+                    Text("Drag stick: Move  ·  Jump button  ·  Grab toggles grip")
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.75))
+                }
 
                 if showingDebugHUD {
                     Text(LevelCatalog.objective(for: selectedLevelID))
@@ -355,24 +453,26 @@ struct ContentView: View {
                         }
 
                         HStack(spacing: 8) {
-                            Button(gameState.isGrabbing ? "Release" : "Grab") {
-                                gameState.handle(
-                                    gameState.isGrabbing ? .releaseGrab : .grab
-                                )
-                            }
-                            .disabled(!gameState.isGrabbing && !gameState.canGrab)
+                            if usingClassicButtons {
+                                Button(gameState.isGrabbing ? "Release" : "Grab") {
+                                    performAction(
+                                        gameState.isGrabbing ? .releaseGrab : .grab
+                                    )
+                                }
+                                .disabled(!gameState.isGrabbing && !gameState.canGrab)
 
-                            Button("Jump") {
-                                gameState.handle(.jump)
+                                Button("Jump") {
+                                    performAction(.jump)
+                                }
                             }
 
                             Button("Undo") {
-                                gameState.handle(.undo)
+                                performAction(.undo)
                             }
                             .disabled(!gameState.canUndo)
 
                             Button("Reset") {
-                                gameState.handle(.reset)
+                                performAction(.reset)
                             }
                         }
                         .buttonStyle(.borderedProminent)
@@ -382,12 +482,12 @@ struct ContentView: View {
                         if showingDebugHUD {
                             HStack(spacing: 8) {
                                 Button("Push (debug)") {
-                                    gameState.handle(.push)
+                                    performAction(.push)
                                 }
                                 .disabled(!gameState.canPush)
 
                                 Button("Pull (debug)") {
-                                    gameState.handle(.pull)
+                                    performAction(.pull)
                                 }
                                 .disabled(!gameState.canPull)
                             }
@@ -402,31 +502,53 @@ struct ContentView: View {
 
                     Spacer(minLength: 12)
 
-                    VStack(spacing: 4) {
-                        moveButton(
-                            .up,
-                            symbol: "arrow.up",
-                            label: "Move toward wall"
-                        )
+                    Button {
+                        cameraMode = cameraMode.next
+                    } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: "view.3d")
+                                .font(.title3)
+                            Text(cameraMode.title)
+                                .font(.caption2)
+                                .lineLimit(1)
+                        }
+                        .frame(minWidth: 60, minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityLabel(
+                        "Perspective: \(cameraMode.title)"
+                    )
+                    .accessibilityHint(
+                        "Switches between front, left, and right camera views."
+                    )
 
-                        HStack(spacing: 4) {
+                    if usingClassicButtons {
+                        VStack(spacing: 4) {
                             moveButton(
-                                .left,
-                                symbol: "arrow.left",
-                                label: "Move left"
+                                .up,
+                                symbol: "arrow.up",
+                                label: "Move toward wall"
                             )
 
-                            moveButton(
-                                .down,
-                                symbol: "arrow.down",
-                                label: "Move away from wall"
-                            )
+                            HStack(spacing: 4) {
+                                moveButton(
+                                    .left,
+                                    symbol: "arrow.left",
+                                    label: "Move left"
+                                )
 
-                            moveButton(
-                                .right,
-                                symbol: "arrow.right",
-                                label: "Move right"
-                            )
+                                moveButton(
+                                    .down,
+                                    symbol: "arrow.down",
+                                    label: "Move away from wall"
+                                )
+
+                                moveButton(
+                                    .right,
+                                    symbol: "arrow.right",
+                                    label: "Move right"
+                                )
+                            }
                         }
                     }
                 }
@@ -500,20 +622,63 @@ struct ContentView: View {
         .sheet(isPresented: $showingQRImport) {
             LevelImportView(
                 library: customLevelLibrary,
-                initialCode: incomingSharedCode
+                initialCode: incomingSharedCode,
+                initialFileData: incomingLevelFileData
             ) { saved in
                 playSavedLevel(saved)
                 showingQRImport = false
                 incomingSharedCode = ""
+                incomingLevelFileData = nil
             }
         }
         .onOpenURL { url in
+            if url.isFileURL && url.pathExtension.lowercased() == "pnm" {
+                let hasAccess = url.startAccessingSecurityScopedResource()
+                defer {
+                    if hasAccess {
+                        url.stopAccessingSecurityScopedResource()
+                    }
+                }
+
+                // Read before the security scope ends. Large files are
+                // rejected by the importer instead of being fully loaded.
+                let size = (try? url.resourceValues(
+                    forKeys: [.fileSizeKey]
+                ).fileSize) ?? 0
+
+                if size > LevelFileCodec.maxFileBytes {
+                    incomingLevelFileData = Data(
+                        repeating: 0,
+                        count: LevelFileCodec.maxFileBytes + 1
+                    )
+                } else {
+                    incomingLevelFileData = (try? Data(contentsOf: url)) ?? Data()
+                }
+                incomingSharedCode = ""
+                showingQRImport = true
+                return
+            }
+
             guard let code = LevelDeepLink.code(from: url.absoluteString) else {
                 return
             }
 
+            incomingLevelFileData = nil
             incomingSharedCode = code
             showingQRImport = true
+        }
+        .task(id: characterMotionToken) {
+            // Return one-shot poses to idle/grab without a permanent timer.
+            // Repeated walking actions restart this delay.
+            let token = characterMotionToken
+            try? await Task.sleep(for: .milliseconds(320))
+            guard !Task.isCancelled && characterMotionToken == token else {
+                return
+            }
+            characterPose = CharacterMotion.restingPose(
+                isGrabbing: gameState.isGrabbing,
+                isComplete: gameState.isComplete
+            )
         }
         .onChange(of: gameState.isComplete) { _, completed in
             if completed {
@@ -529,6 +694,9 @@ struct ContentView: View {
     private func loadLevel(_ id: Int) {
         selectedLevelID = id
         gameState = LevelCatalog.makeGame(for: id)
+        cameraMode = .front
+        characterPose = .idle
+        characterMotionToken += 1
         boardSceneRevision += 1
     }
 
@@ -536,6 +704,9 @@ struct ContentView: View {
         customLevelTitle = "Custom Level: Playtest"
         selectedLevelID = 0
         gameState = draft.makeGame()
+        cameraMode = .front
+        characterPose = .idle
+        characterMotionToken += 1
         boardSceneRevision += 1
         showingEditor = false
     }
@@ -544,8 +715,29 @@ struct ContentView: View {
         customLevelTitle = saved.name
         selectedLevelID = 0
         gameState = saved.makeGame()
+        cameraMode = .front
+        characterPose = .idle
+        characterMotionToken += 1
         boardSceneRevision += 1
         showingSavedLevels = false
+    }
+
+    private func performAction(_ action: PlayerAction) {
+        let before = gameState.player
+        let beforeLevel = gameState.level
+        let heldBefore = gameState.isGrabbing
+        gameState.handle(action)
+
+        characterPose = CharacterMotion.pose(
+            for: action,
+            before: before,
+            after: gameState.player,
+            levelChanged: beforeLevel != gameState.level,
+            wasGrabbing: heldBefore,
+            isGrabbing: gameState.isGrabbing,
+            isComplete: gameState.isComplete
+        )
+        characterMotionToken += 1
     }
 
     private func moveButton(
@@ -554,7 +746,7 @@ struct ContentView: View {
         label: String
     ) -> some View {
         Button {
-            gameState.handle(.move(direction))
+            performAction(.move(direction))
         } label: {
             Image(systemName: symbol)
                 .frame(width: 40, height: 34)

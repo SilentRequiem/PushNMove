@@ -8,7 +8,7 @@
 
 
 import Foundation
-import Foundation
+import RealityKit
 import Testing
 @testable import PushNMove
 
@@ -2236,5 +2236,724 @@ struct PushNMoveTests {
         game.handle(.reset)
         #expect(!game.isGrabbing)
         #expect(game.player.depth == 2)
+    }
+
+    // MARK: - Checkpoint 22: AirDrop and native .pnm level files
+
+    @Test
+    func nativeFileRoundTripPreservesEntireBoard() throws {
+        var board = Level(width: 16, height: 16)
+        board.setCell(x: 0, y: 15, cell: .block(colorIndex: 1))
+        board.setCell(x: 3, y: 0, cell: .block(colorIndex: 4))
+        board.setCell(
+            x: 6, y: 8,
+            cell: .block(colorIndex: 2, pullDepth: 2, groupID: 7)
+        )
+        let original = SavedCustomLevel(
+            id: UUID(),
+            name: "AirDrop Test",
+            level: board,
+            goalColumn: 3,
+            savedAt: Date.distantPast
+        )
+
+        let data = try LevelFileCodec.encode(original)
+        let received = try LevelFileCodec.decode(data)
+
+        #expect(received.name == original.name)
+        #expect(received.level == original.level)
+        #expect(received.goalColumn == original.goalColumn)
+        #expect(received.id != original.id)
+        #expect(received.level.cell(x: 6, y: 8)?.groupID == 7)
+        #expect(received.level.cell(x: 6, y: 8)?.pullDepth == 2)
+    }
+
+    @Test
+    func nativeFileRejectsUnsupportedVersion() throws {
+        let saved = SavedCustomLevel(
+            id: UUID(),
+            name: "Version Test",
+            level: LevelEditorDraft().level,
+            goalColumn: LevelEditorDraft().goalColumn,
+            savedAt: Date()
+        )
+        let data = try LevelFileCodec.encode(saved)
+        guard var json = try JSONSerialization.jsonObject(with: data)
+            as? [String: Any] else {
+            Issue.record("Couldn't read encoded JSON")
+            return
+        }
+        json["version"] = 999
+        let changed = try JSONSerialization.data(withJSONObject: json)
+
+        #expect(throws: LevelFileError.unsupportedVersion) {
+            try LevelFileCodec.decode(changed)
+        }
+    }
+
+    @Test
+    func nativeFileRejectsDamagedAndOversizedPayloads() {
+        #expect(throws: LevelFileError.invalidFile) {
+            try LevelFileCodec.decode(Data("not a level".utf8))
+        }
+
+        #expect(throws: LevelFileError.fileTooLarge) {
+            try LevelFileCodec.decode(
+                Data(repeating: 0, count: LevelFileCodec.maxFileBytes + 1)
+            )
+        }
+    }
+
+    @Test
+    func nativeFileRejectsInvalidGoalAndWrongSignature() throws {
+        let draft = LevelEditorDraft()
+        let saved = SavedCustomLevel(
+            id: UUID(), name: "Tampering",
+            level: draft.level, goalColumn: draft.goalColumn,
+            savedAt: Date()
+        )
+        let data = try LevelFileCodec.encode(saved)
+        guard var json = try JSONSerialization.jsonObject(with: data)
+            as? [String: Any] else {
+            Issue.record("Couldn't read encoded JSON")
+            return
+        }
+
+        json["goalColumn"] = 500
+        let wrongGoal = try JSONSerialization.data(withJSONObject: json)
+        #expect(throws: LevelFileError.invalidFile) {
+            try LevelFileCodec.decode(wrongGoal)
+        }
+
+        json["goalColumn"] = draft.goalColumn
+        json["format"] = "NotPushNMove"
+        let wrongSignature = try JSONSerialization.data(withJSONObject: json)
+        #expect(throws: LevelFileError.invalidFile) {
+            try LevelFileCodec.decode(wrongSignature)
+        }
+    }
+
+    @Test
+    func nativeFileRejectsUnsupportedCellData() {
+        var level = LevelEditorDraft().level
+        level.setCell(
+            x: 0, y: 1,
+            cell: .block(colorIndex: 200, pullDepth: 4)
+        )
+        let levelWithInvalidCell = SavedCustomLevel(
+            id: UUID(), name: "Invalid Cell",
+            level: level, goalColumn: 2, savedAt: Date()
+        )
+        #expect(throws: LevelFileError.invalidLevel) {
+            try LevelFileCodec.encode(levelWithInvalidCell)
+        }
+    }
+
+    @Test
+    func nativeFileImportCreatesIndependentSavedCopy() throws {
+        let suite = "PushNMove.NativeImport.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let library = CustomLevelLibrary(defaults: defaults)
+        guard let original = library.save(
+            named: "Import Test", draft: LevelEditorDraft()
+        ) else {
+            Issue.record("Could not save test level")
+            return
+        }
+
+        let received = try LevelFileCodec.decode(
+            LevelFileCodec.encode(original)
+        )
+        guard let imported = library.importShared(received) else {
+            Issue.record("Could not import test file")
+            return
+        }
+
+        #expect(library.savedLevels.count == 2)
+        #expect(imported.id != original.id)
+        #expect(imported.level == original.level)
+        #expect(imported.goalColumn == original.goalColumn)
+    }
+
+    @Test
+    func nativeFileExportCreatesReadablePNMFile() throws {
+        let draft = LevelEditorDraft()
+        let saved = SavedCustomLevel(
+            id: UUID(), name: "Level / With : Slashes",
+            level: draft.level, goalColumn: draft.goalColumn,
+            savedAt: Date()
+        )
+
+        let url = try LevelFileCodec.makeTemporaryShareURL(for: saved)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        #expect(url.pathExtension == "pnm")
+        #expect(!url.lastPathComponent.contains("/"))
+        let received = try LevelFileCodec.read(from: url)
+        #expect(received.level == saved.level)
+        #expect(received.name == saved.name)
+    }
+
+    @Test
+    func nativeFileReadRejectsIncorrectExtension() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("not-a-level.txt")
+        #expect(throws: LevelFileError.invalidFile) {
+            try LevelFileCodec.read(from: url)
+        }
+    }
+
+    // MARK: - Checkpoint 23: invisible split-screen touch interpretation
+
+    @Test
+    func touchRegionsStaySplitAtTheScreenMidpoint() {
+        #expect(InvisibleTouchRules.region(for: 0, width: 400) == .movement)
+        #expect(InvisibleTouchRules.region(for: 199, width: 400) == .movement)
+        #expect(InvisibleTouchRules.region(for: 200, width: 400) == .action)
+        #expect(InvisibleTouchRules.region(for: 399, width: 400) == .action)
+    }
+
+    @Test
+    func touchMovementRequiresDeadZone() {
+        #expect(InvisibleTouchRules.direction(
+            for: CGSize(width: 0, height: 0)
+        ) == nil)
+        #expect(InvisibleTouchRules.direction(
+            for: CGSize(width: 17, height: -17)
+        ) == nil)
+        #expect(InvisibleTouchRules.direction(
+            for: CGSize(width: 0, height: -18)
+        ) == .up)
+    }
+
+    @Test
+    func touchVerticalDragsMapToTowardAndAway() {
+        #expect(InvisibleTouchRules.direction(
+            for: CGSize(width: 5, height: -55)
+        ) == .up)
+        #expect(InvisibleTouchRules.direction(
+            for: CGSize(width: -4, height: 50)
+        ) == .down)
+    }
+
+    @Test
+    func touchHorizontalDragsMapToLeftAndRight() {
+        #expect(InvisibleTouchRules.direction(
+            for: CGSize(width: -80, height: 2)
+        ) == .left)
+        #expect(InvisibleTouchRules.direction(
+            for: CGSize(width: 76, height: -8)
+        ) == .right)
+    }
+
+    @Test
+    func touchDiagonalDragsChooseDominantAxis() {
+        #expect(InvisibleTouchRules.direction(
+            for: CGSize(width: -45, height: -22)
+        ) == .left)
+        #expect(InvisibleTouchRules.direction(
+            for: CGSize(width: 20, height: 42)
+        ) == .down)
+        #expect(InvisibleTouchRules.direction(
+            for: CGSize(width: 35, height: -35)
+        ) == .up)
+    }
+
+    @Test
+    func touchQuickRightTapQualifiesAsJump() {
+        #expect(InvisibleTouchRules.isTap(duration: 0.1, travel: 0))
+        #expect(InvisibleTouchRules.isTap(duration: 0.2, travel: 28))
+        #expect(!InvisibleTouchRules.isTap(duration: 0.1, travel: 29))
+    }
+
+    @Test
+    func touchLongRightPressIsNotMistakenForTap() {
+        let threshold = InvisibleTouchRules.holdDuration
+        #expect(!InvisibleTouchRules.isHold(duration: threshold - 0.01))
+        #expect(InvisibleTouchRules.isHold(duration: threshold))
+        #expect(!InvisibleTouchRules.isTap(duration: threshold, travel: 0))
+    }
+
+    @Test
+    func touchRepeatingMovementRespectsCadence() {
+        let repeatAt = InvisibleTouchRules.moveRepeatInterval
+        #expect(!InvisibleTouchRules.shouldRepeat(
+            last: 10, now: 10 + repeatAt - 0.01
+        ))
+        #expect(InvisibleTouchRules.shouldRepeat(
+            last: 10, now: 10 + repeatAt + 0.01
+        ))
+    }
+
+    @Test
+    func controlModesKeepClassicButtonsAsFallback() {
+        #expect(GameControlMode.allCases.count == 3)
+        #expect(GameControlMode.invisible.rawValue == "invisible")
+        #expect(GameControlMode.joystick.rawValue == "joystick")
+        #expect(GameControlMode.buttons.rawValue == "buttons")
+    }
+
+    // MARK: - Checkpoint 24: Quaternius character animation states
+
+    @Test
+    func characterPoseRestingStatesFollowGrabAndLevelCompletion() {
+        #expect(CharacterMotion.restingPose(isGrabbing: false, isComplete: false) == .idle)
+        #expect(CharacterMotion.restingPose(isGrabbing: true, isComplete: false) == .grab)
+        #expect(CharacterMotion.restingPose(isGrabbing: true, isComplete: true) == .celebrate)
+    }
+
+    @Test
+    func characterWalkingRequiresActualMovement() {
+        let before = PlayerState(column: 2, depth: 2, elevation: 0, facing: .up)
+        var next = before
+        next.column = 3
+        #expect(CharacterMotion.pose(
+            for: .move(.right), before: before, after: next,
+            levelChanged: false, wasGrabbing: false,
+            isGrabbing: false, isComplete: false
+        ) == .walk)
+        #expect(CharacterMotion.pose(
+            for: .move(.left), before: before, after: before,
+            levelChanged: false, wasGrabbing: false,
+            isGrabbing: false, isComplete: false
+        ) == .idle)
+    }
+
+    @Test
+    func characterDistinguishesJumpAndFallFromElevation() {
+        let before = PlayerState(column: 2, depth: 2, elevation: 0, facing: .up)
+        var jumped = before
+        jumped.elevation = 1
+        var fell = before
+        fell.elevation = -1
+        #expect(CharacterMotion.pose(
+            for: .jump, before: before, after: jumped,
+            levelChanged: false, wasGrabbing: false,
+            isGrabbing: false, isComplete: false
+        ) == .jump)
+        #expect(CharacterMotion.pose(
+            for: .move(.right), before: jumped, after: before,
+            levelChanged: false, wasGrabbing: false,
+            isGrabbing: false, isComplete: false
+        ) == .fall)
+    }
+
+    @Test
+    func characterGripChangesPoseWithoutChangingGrid() {
+        let player = PlayerState(column: 2, depth: 2, elevation: 0, facing: .up)
+        #expect(CharacterMotion.pose(
+            for: .grab, before: player, after: player,
+            levelChanged: false, wasGrabbing: false,
+            isGrabbing: true, isComplete: false
+        ) == .grab)
+        #expect(CharacterMotion.pose(
+            for: .releaseGrab, before: player, after: player,
+            levelChanged: false, wasGrabbing: true,
+            isGrabbing: false, isComplete: false
+        ) == .idle)
+    }
+
+    @Test
+    func characterShowsPushAndPullWhileHoldingBlock() {
+        let player = PlayerState(column: 2, depth: 2, elevation: 0, facing: .up)
+        #expect(CharacterMotion.pose(
+            for: .move(.up), before: player, after: player,
+            levelChanged: true, wasGrabbing: true,
+            isGrabbing: true, isComplete: false
+        ) == .push)
+        #expect(CharacterMotion.pose(
+            for: .move(.down), before: player, after: player,
+            levelChanged: true, wasGrabbing: true,
+            isGrabbing: true, isComplete: false
+        ) == .pull)
+    }
+
+    @Test
+    func characterFailedBlockMovementKeepsGrabPose() {
+        let player = PlayerState(column: 2, depth: 2, elevation: 0, facing: .up)
+        #expect(CharacterMotion.pose(
+            for: .move(.up), before: player, after: player,
+            levelChanged: false, wasGrabbing: true,
+            isGrabbing: true, isComplete: false
+        ) == .grab)
+    }
+
+    @Test
+    func characterWinTakesPriorityOverOtherAnimation() {
+        let player = PlayerState(column: 2, depth: 2, elevation: 0, facing: .up)
+        #expect(CharacterMotion.pose(
+            for: .jump, before: player, after: player,
+            levelChanged: false, wasGrabbing: false,
+            isGrabbing: false, isComplete: true
+        ) == .celebrate)
+    }
+
+    @Test
+    func quaterniusClipAliasesMatchActualEmbeddedNames() {
+        let packClips = [
+            "Death", "Defeat", "Idle", "Jump", "PickUp", "Punch",
+            "RecieveHit", "Roll", "Run", "Run_Carry", "SitDown",
+            "StandUp", "Victory", "Walk", "Walk_Carry"
+        ]
+        #expect(CharacterMotion.preferredClipName(
+            for: .idle, from: packClips
+        ) == "Idle")
+        #expect(CharacterMotion.preferredClipName(
+            for: .walk, from: packClips
+        ) == "Walk")
+        #expect(CharacterMotion.preferredClipName(
+            for: .grab, from: packClips
+        ) == "PickUp")
+        #expect(CharacterMotion.preferredClipName(
+            for: .push, from: packClips
+        ) == "Walk_Carry")
+        #expect(CharacterMotion.preferredClipName(
+            for: .jump, from: packClips
+        ) == "Jump")
+        #expect(CharacterMotion.preferredClipName(
+            for: .celebrate, from: packClips
+        ) == "Victory")
+    }
+
+    @Test
+    func quaterniusAliasesHandleMissingOrPrefixedClips() {
+        #expect(CharacterMotion.preferredClipName(
+            for: .idle, from: []
+        ) == nil)
+        #expect(CharacterMotion.preferredClipName(
+            for: .walk, from: ["Character_Walk"]
+        ) == "Character_Walk")
+        #expect(CharacterMotion.preferredClipName(
+            for: .land, from: ["Stand_Up"]
+        ) == "Stand_Up")
+    }
+
+    // MARK: - Checkpoint 25: perspective camera controls
+
+    @Test
+    func cameraModesCycleWithoutChangingPuzzleInputs() {
+        #expect(GameCameraMode.allCases.count == 3)
+        #expect(GameCameraMode.front.next == .left)
+        #expect(GameCameraMode.left.next == .right)
+        #expect(GameCameraMode.right.next == .front)
+    }
+
+    @Test
+    func cameraAnglesInspectBothSidesOfThePuzzle() {
+        let level = Level(width: 5, height: 2)
+        let front = GameCamera.eye(for: .front, level: level)
+        let left = GameCamera.eye(for: .left, level: level)
+        let right = GameCamera.eye(for: .right, level: level)
+
+        #expect(left.x < 0)
+        #expect(right.x > 0)
+        #expect(abs(left.x + right.x) < 0.0001)
+        #expect(front.z > 0)
+        #expect(left.z > 0 && right.z > 0)
+        #expect(left.y > front.y && right.y > front.y)
+    }
+
+    @Test
+    func cameraDistanceAccommodatesLargerBoards() {
+        let small = Level(width: 5, height: 2)
+        let large = Level(width: 16, height: 16)
+        #expect(GameCamera.distance(for: small) >= 1.05)
+        #expect(GameCamera.distance(for: large) > GameCamera.distance(for: small))
+    }
+
+    @Test
+    func changingCameraPoseDoesNotChangeGameState() {
+        let game = LevelCatalog.makeGame(for: 1)
+        let player = game.player
+        let board = game.level
+        let count = game.moveCount
+
+        for mode in GameCameraMode.allCases {
+            _ = GameCamera.eye(for: mode, level: board)
+            _ = GameCamera.focus(for: board)
+        }
+
+        #expect(game.player == player)
+        #expect(game.level == board)
+        #expect(game.moveCount == count)
+    }
+
+    // MARK: - Checkpoint 26: stage backdrop and animated block geometry
+
+    @Test
+    func gardenStageScalesWithTheLevelWithoutChangingGridSize() {
+        let small = Level(width: 5, height: 2)
+        let large = Level(width: 16, height: 16)
+        let smallStage = StageEnvironment.dimensions(for: small)
+        let largeStage = StageEnvironment.dimensions(for: large)
+
+        #expect(smallStage.platformWidth > smallStage.boardWidth)
+        #expect(largeStage.platformWidth > largeStage.boardWidth)
+        #expect(largeStage.platformWidth > smallStage.platformWidth)
+        #expect(largeStage.backdropWidth >= smallStage.backdropWidth)
+        #expect(largeStage.backdropHeight >= smallStage.backdropHeight)
+        #expect(smallStage.platformDepth > Float(3) * BoardRenderer.depthStep)
+    }
+
+    @Test
+    func sceneryFloorAlignsWithLogicalPlayerFloor() {
+        let level = Level(width: 5, height: 2)
+        let d = StageEnvironment.dimensions(for: level)
+        let player = PlayerState(
+            column: 2, depth: 1, elevation: 0, facing: .up
+        )
+        let center = BoardRenderer.playerPosition(for: player, in: level)
+        let sphereRadius = BoardRenderer.blockSize * 0.34
+
+        #expect(abs((center.y - sphereRadius) - d.floorY) < 0.0001)
+    }
+
+    @Test
+    func blockLengthsGrowOneDepthStepAtATime() {
+        let start = GroupRenderer.blockLength(for: 0)
+        let first = GroupRenderer.blockLength(for: 1)
+        let last = GroupRenderer.blockLength(for: 3)
+
+        #expect(abs((first - start) - BoardRenderer.depthStep) < 0.0001)
+        #expect(abs((last - start) - 3 * BoardRenderer.depthStep) < 0.0001)
+    }
+
+    @Test
+    func pulledBlockFrontFaceStartsAtItsOldLocationBeforeTween() {
+        let oldDepth: UInt8 = 0
+        let nextDepth: UInt8 = 3
+        let oldCenter = BoardRenderer.centerZ(for: oldDepth)
+        let oldLength = GroupRenderer.blockLength(for: oldDepth)
+        let newLength = GroupRenderer.blockLength(for: nextDepth)
+        let startingScale = GroupRenderer.relativeDepthScale(
+            from: oldDepth, to: nextDepth
+        )
+
+        let oldFront = oldCenter + oldLength / 2
+        let scaledNewFront = oldCenter + newLength * startingScale / 2
+
+        #expect(abs(oldFront - scaledNewFront) < 0.0001)
+        #expect(startingScale > 0 && startingScale < 1)
+    }
+
+    @Test
+    func blockVisualIdentityIsStableAcrossPullDepths() {
+        let positions = [
+            GridCellPosition(x: 1, y: 1),
+            GridCellPosition(x: 1, y: 2)
+        ]
+        let resting = BlockVisualRegion(
+            cells: positions, colorIndex: 2, pullDepth: 0
+        )
+        let pulled = BlockVisualRegion(
+            cells: positions, colorIndex: 2, pullDepth: 3
+        )
+
+        #expect(GroupRenderer.name(for: resting) == GroupRenderer.name(for: pulled))
+    }
+
+    @Test
+    func backwardsPushUsesTheSameScaleMathAsForwardPull() {
+        let outward = GroupRenderer.relativeDepthScale(from: 1, to: 3)
+        let inward = GroupRenderer.relativeDepthScale(from: 3, to: 1)
+
+        #expect(outward < 1)
+        #expect(inward > 1)
+        #expect(abs(outward * inward - 1) < 0.0001)
+    }
+
+    // MARK: - Checkpoint 27: lighting, goal flag, and visual effects
+
+    @Test
+    func gardenLightingUsesAKeyAndASofterFill() {
+        #expect(StageLighting.keyIntensity > StageLighting.fillIntensity)
+        #expect(StageLighting.fillIntensity > 0)
+        let lights = StageLighting.make()
+        #expect(lights.name == StageLighting.rootName)
+        #expect(lights.children.count == 2)
+        #expect(lights.children.contains(where: { $0.name == "WarmSunKey" }))
+        #expect(lights.children.contains(where: { $0.name == "CoolSkyFill" }))
+    }
+
+    @Test
+    func goalFlagBaseMatchesTheLogicalFloor() {
+        let level = Level(width: 5, height: 3)
+        let goal = LevelGoal(column: 2, depth: 1, elevation: 0)
+        let base = GoalFlag.basePosition(for: goal, in: level)
+        let logical = BoardRenderer.playerPosition(
+            for: PlayerState(
+                column: goal.column,
+                depth: goal.depth,
+                elevation: goal.elevation,
+                facing: .up
+            ),
+            in: level
+        )
+        #expect(abs(base.y - (logical.y - BoardRenderer.blockSize * 0.34)) < 0.0001)
+        #expect(abs(base.x - logical.x) < 0.0001)
+        #expect(abs(base.z - logical.z) < 0.0001)
+    }
+
+    @Test
+    func goalFlagContainsAllVisiblePartsAndReusableCelebration() {
+        let level = Level(width: 5, height: 3)
+        let goal = LevelGoal(column: 2, depth: 1, elevation: 1)
+        let flag = GoalFlag.make(for: goal, in: level)
+
+        #expect(flag.name == GoalFlag.rootName)
+        #expect(flag.findEntity(named: "FlagPole") != nil)
+        #expect(flag.findEntity(named: "FlagPennant") != nil)
+        #expect(flag.findEntity(named: "FlagBase") != nil)
+        #expect(GoalFlag.displayHeight < BoardRenderer.blockSize)
+        #expect(flag.findEntity(named: GoalFlag.visualName) != nil)
+        #expect(flag.findEntity(named: GoalFlag.celebrationName)?.parent === flag)
+
+        let burst = flag.findEntity(named: GoalFlag.celebrationName)
+        #expect(burst != nil)
+        #expect(burst?.children.count == GoalFlag.particleCount)
+        #expect(burst?.isEnabled == false)
+    }
+
+    @Test
+    func goalFlagVisualShrinksWithoutMovingTheLogicalGoal() {
+        let level = Level(width: 5, height: 3)
+        let goal = LevelGoal(column: 2, depth: 1, elevation: 1)
+        let expectedBase = GoalFlag.basePosition(for: goal, in: level)
+        let flag = GoalFlag.make(for: goal, in: level)
+
+        #expect(flag.position == expectedBase)
+        #expect(GoalFlag.visualScale < 1)
+        #expect(abs(GoalFlag.displayHeight - 0.07155) < 0.0001)
+
+        let graphic = flag.findEntity(named: GoalFlag.visualName)
+        #expect(graphic != nil)
+        #expect(abs((graphic?.scale.x ?? 0) - GoalFlag.visualScale) < 0.0001)
+    }
+
+    @Test
+    func importedCharacterRetainsCompactPrototypeProportions() {
+        let scale = CharacterSizing.scale(
+            referenceHeight: CharacterSizing.referenceSourceHeight,
+            blockSize: BoardRenderer.blockSize
+        )
+        let renderedHeight =
+            scale * CharacterSizing.referenceSourceHeight
+
+        #expect(CharacterSizing.targetHeightInBlocks == 0.28)
+        #expect(abs(
+            renderedHeight
+                - BoardRenderer.blockSize * CharacterSizing.targetHeightInBlocks
+        ) < 0.0001)
+    }
+
+    @Test
+    func completionAnimationCanBeResetWithoutAffectingTheGoal() {
+        let level = Level(width: 5, height: 3)
+        let goal = LevelGoal(column: 2, depth: 1, elevation: 1)
+        let flag = GoalFlag.make(for: goal, in: level)
+
+        GoalFlag.setCompleted(true, on: flag)
+        #expect(flag.findEntity(named: GoalFlag.celebrationName)?.isEnabled == true)
+        GoalFlag.setCompleted(false, on: flag)
+        #expect(flag.findEntity(named: GoalFlag.celebrationName)?.isEnabled == false)
+        #expect(goal.isReached(by: PlayerState(
+            column: 2, depth: 1, elevation: 1, facing: .down
+        )))
+    }
+
+    @Test
+    func blockSparklesSitAheadOfTheChangingFrontFace() {
+        let initial = GroupRenderer.sparkleFrontOffset(for: 0)
+        let extended = GroupRenderer.sparkleFrontOffset(for: 3)
+        #expect(initial > GroupRenderer.blockLength(for: 0) / 2)
+        #expect(extended > GroupRenderer.blockLength(for: 3) / 2)
+        #expect(extended > initial)
+        #expect(GroupRenderer.sparkleCount == 5)
+    }
+
+    // MARK: - Checkpoint 28: animated virtual joystick
+
+    @Test
+    func visibleJoystickRetainsSavedControlIdentifiers() {
+        #expect(GameControlMode(rawValue: "invisible") == .invisible)
+        #expect(GameControlMode(rawValue: "buttons") == .buttons)
+        #expect(GameControlMode(rawValue: "joystick") == .joystick)
+        #expect(GameControlMode.joystick.title.contains("Joystick"))
+    }
+
+    @Test
+    func visibleJoystickUsesTheSameFourDirectionsAsGridMovement() {
+        #expect(VisibleJoystickRules.direction(
+            for: CGSize(width: 0, height: -45)
+        ) == .up)
+        #expect(VisibleJoystickRules.direction(
+            for: CGSize(width: 0, height: 45)
+        ) == .down)
+        #expect(VisibleJoystickRules.direction(
+            for: CGSize(width: -45, height: 0)
+        ) == .left)
+        #expect(VisibleJoystickRules.direction(
+            for: CGSize(width: 45, height: 0)
+        ) == .right)
+    }
+
+    @Test
+    func visibleJoystickIgnoresSmallAccidentalTouchMovement() {
+        #expect(VisibleJoystickRules.direction(
+            for: CGSize(width: 8, height: 8)
+        ) == nil)
+        #expect(VisibleJoystickRules.direction(
+            for: CGSize(width: 18, height: 0)
+        ) == .right)
+    }
+
+    @Test
+    func visibleJoystickDiagonalsPrioritizeDominantAxis() {
+        #expect(VisibleJoystickRules.direction(
+            for: CGSize(width: 46, height: -22)
+        ) == .right)
+        #expect(VisibleJoystickRules.direction(
+            for: CGSize(width: 20, height: -44)
+        ) == .up)
+    }
+
+    @Test
+    func visibleJoystickKnobIsClampedInsideTheRing() {
+        let offset = VisibleJoystickRules.thumbOffset(
+            for: CGSize(width: 1000, height: 0)
+        )
+        #expect(abs(offset.x - VisibleJoystickRules.maxTravel) < 0.001)
+        #expect(abs(offset.y) < 0.001)
+
+        let diagonal = VisibleJoystickRules.thumbOffset(
+            for: CGSize(width: 100, height: -100)
+        )
+        #expect(hypot(diagonal.x, diagonal.y)
+            <= VisibleJoystickRules.maxTravel + 0.001)
+    }
+
+    @Test
+    func visibleJoystickRecentersAndPreservesNearbyMovement() {
+        let neutral = VisibleJoystickRules.thumbOffset(for: .zero)
+        let close = VisibleJoystickRules.thumbOffset(
+            for: CGSize(width: 12, height: -6)
+        )
+        #expect(neutral == .zero)
+        #expect(abs(close.x - 12) < 0.001)
+        #expect(abs(close.y + 6) < 0.001)
+        #expect(VisibleJoystickRules.size > VisibleJoystickRules.thumbSize)
+    }
+
+    @Test
+    func visibleJoystickRepeatsAtTheSameCadenceAsInvisibleTouch() {
+        let deadline = InvisibleTouchRules.moveRepeatInterval
+        #expect(!InvisibleTouchRules.shouldRepeat(
+            last: 4, now: 4 + deadline * 0.5
+        ))
+        #expect(InvisibleTouchRules.shouldRepeat(
+            last: 4, now: 4 + deadline + 0.01
+        ))
     }
 }
