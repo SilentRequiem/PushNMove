@@ -100,13 +100,26 @@ enum CharacterActor {
                 root.move(
                     to: transform,
                     relativeTo: board,
-                    duration: pose == .jump || pose == .fall ? 0.22 : 0.14,
+                    duration: movementDuration(for: pose),
                     timingFunction: pose == .fall ? .easeIn : .easeInOut
                 )
             }
         }
 
         applyPose(pose, to: root)
+    }
+
+    /// Keep a walking step visibly moving for most of the repeat window.
+    /// Keep the tested jump, fall, grab, and block-contact timing unchanged.
+    static func movementDuration(for pose: CharacterPose) -> TimeInterval {
+        switch pose {
+        case .walk:
+            return 0.30
+        case .jump, .fall:
+            return 0.22
+        default:
+            return 0.14
+        }
     }
 
     private static func orientation(for direction: GridDirection) -> simd_quatf {
