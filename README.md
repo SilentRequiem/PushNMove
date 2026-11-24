@@ -86,7 +86,7 @@ Imported levels are added as independent local copies. Existing levels are not o
 
 - **Checkpoint 22:** AirDrop / `.pnm` native sharing and import
 - **Checkpoint 23:** Invisible split-screen touch controls: left drag to move, right tap to jump, right hold to grab
-- **Checkpoint 24 (in progress):** Quaternius `Casual2_Male` USDZ character, action-based animation state and local fallback; see [Character Assets](Docs/Character-Assets.md)
+- **Checkpoint 24 (regression restoration pending Xcode verification):** preserve Quaternius character clips and stable contact/fall visuals, with a small procedural fallback when USDZ assets are absent; see [Character Assets](Docs/Character-Assets.md) and [Visual Contact Restoration](Docs/Character-Visual-Contact-Restoration.md)
 - **Checkpoint 25 (tested):** switchable front, left, and right camera perspectives; see [Camera Views](Docs/Camera-Views.md)
 - **Checkpoint 26 (tested):** smooth push/pull block motion and an original outdoor toy-garden stage; see [Stage and Block Motion](Docs/Outdoor-Stage-and-Block-Motion.md)
 - **Checkpoint 27 (in progress):** a modeled pennant goal flag, warm stage lighting, and small push/pull and victory sparkle effects; see [Stage Polish](Docs/Stage-Polish.md)
@@ -103,7 +103,7 @@ See [QR Sharing](Docs/QR-Sharing.md) for the earlier QR checkpoint.
 
 ## Status and testing
 
-Checkpoints 25 to 27 were tested in Xcode, and the character animation and collision issues were subsequently reported fixed with passing tests. Checkpoint 28's joystick requires its own device verification. The stacked goal-block branch declares **182 Swift tests** and awaits Xcode build, test, and visual checks. Verify the slower movement, contact sparkles, full-depth outlines, and goal-flag reveal together.
+Checkpoints 25 to 27 were tested in Xcode, and the character animation and collision issues were subsequently reported fixed with passing tests. Checkpoint 28's joystick requires its own device verification. The stacked character-visual restoration branch declares **191 Swift tests** and awaits Xcode build, test, and visual verification. Preserve the earlier working local character code when available. Verify slower walking, stable fall, reachable block contact, the goal flag, contact sparkles and clean full-depth outlines together.
 
 ## Credits and scope
 
