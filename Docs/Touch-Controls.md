@@ -30,6 +30,10 @@ Open **Options → Controls → Classic Buttons (Testing)** to bring back the ex
 
 Undo, Reset, and the menu remain available with either layout. This fallback is useful for accessibility, Xcode Simulator testing, and diagnosing touch issues.
 
+## Checkpoint 28: Animated joystick
+
+Options now includes **Animated Joystick + Buttons**. This third control mode has an animated mint joystick on the left and separate Jump / Grab buttons on the right. Grab toggles until Release is pressed, making push/pull possible without holding two fingers. It uses the same `PlayerAction` movement rules as the other modes. See [Animated Joystick Controls](Animated-Joystick-Controls.md) for layout, testing, and gesture details.
+
 ## Why the implementation uses UIKit
 
 The implementation uses a transparent multi-touch-enabled `UIView` bridged through `UIViewRepresentable`. It receives `touchesBegan`, `touchesMoved`, `touchesEnded`, and `touchesCancelled`, tracking one finger on each side. The UIView dispatches standard `PlayerAction` values and has no dependency on how blocks are rendered.
@@ -53,7 +57,7 @@ See Apple's [multitouch UIKit guide](https://developer.apple.com/documentation/u
 
 ## Deferred work
 
-This checkpoint does not implement tap-to-move pathfinding, an animated visible stick, on-screen button animations, 3D character animation, controller remapping, or accessibility switches. Those remain in the project roadmap.
+Checkpoint 28 implements the animated visible stick and two action buttons. Tap-to-move pathfinding, controller remapping, and additional accessibility switches remain future work.
 
 Checkpoint 25 added a **Perspective / Camera View** button to inspect block depth from the front, left, or right. It switches viewpoints without changing the puzzle state or touch direction mapping.
 
