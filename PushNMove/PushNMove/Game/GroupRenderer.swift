@@ -474,33 +474,37 @@ enum GroupRenderer {
         for region: BlockVisualRegion
     ) -> Set<GridCellPosition> {
         let cells = Set(region.cells)
-        var vertices: Set<GridCellPosition> = []
+        var horizontalEnds: Set<GridCellPosition> = []
+        var verticalEnds: Set<GridCellPosition> = []
 
         for cell in region.cells {
             let x = cell.x * 2
             let y = cell.y * 2
 
-            func add(_ leftX: Int, _ leftY: Int,
-                     _ rightX: Int, _ rightY: Int) {
-                vertices.insert(GridCellPosition(x: leftX, y: leftY))
-                vertices.insert(GridCellPosition(x: rightX, y: rightY))
-            }
-
+            // Only exposed edges contribute to the outer silhouette.
+            // Track their orientation separately so a straight boundary
+            // does not get a depth rail at every internal cell junction.
             if !cells.contains(GridCellPosition(x: cell.x - 1, y: cell.y)) {
-                add(x - 1, y - 1, x - 1, y + 1)
+                verticalEnds.insert(GridCellPosition(x: x - 1, y: y - 1))
+                verticalEnds.insert(GridCellPosition(x: x - 1, y: y + 1))
             }
             if !cells.contains(GridCellPosition(x: cell.x + 1, y: cell.y)) {
-                add(x + 1, y - 1, x + 1, y + 1)
+                verticalEnds.insert(GridCellPosition(x: x + 1, y: y - 1))
+                verticalEnds.insert(GridCellPosition(x: x + 1, y: y + 1))
             }
             if !cells.contains(GridCellPosition(x: cell.x, y: cell.y - 1)) {
-                add(x - 1, y - 1, x + 1, y - 1)
+                horizontalEnds.insert(GridCellPosition(x: x - 1, y: y - 1))
+                horizontalEnds.insert(GridCellPosition(x: x + 1, y: y - 1))
             }
             if !cells.contains(GridCellPosition(x: cell.x, y: cell.y + 1)) {
-                add(x - 1, y + 1, x + 1, y + 1)
+                horizontalEnds.insert(GridCellPosition(x: x - 1, y: y + 1))
+                horizontalEnds.insert(GridCellPosition(x: x + 1, y: y + 1))
             }
         }
 
-        return vertices
+        // A true corner has both horizontal and vertical boundary edges.
+        // Collinear boundary segments do not create lengthwise rails.
+        return horizontalEnds.intersection(verticalEnds)
     }
 
     /// The full width, height, and pull depth of each exposed block surface

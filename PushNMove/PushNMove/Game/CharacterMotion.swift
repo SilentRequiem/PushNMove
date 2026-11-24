@@ -64,7 +64,9 @@ enum CharacterPose: String, Equatable {
                 "runwhilecarrying", "runcarrying", "carry", "walk"
             ]
         case .fall:
-            return ["jump", "fall"]
+            // The bundled Jump clip includes vertical root motion and cannot
+            // be safely combined with the actor's downward world movement.
+            return ["idle", "stand"]
         case .land:
             return ["standup", "land", "idle"]
         case .celebrate:

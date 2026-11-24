@@ -2631,6 +2631,105 @@ struct PushNMoveTests {
         ) == "Stand_Up")
     }
 
+    // MARK: - Recovered character contact and fall regressions
+
+    @Test
+    func originalPushPositionSnapsToReachableFrontFace() {
+        let level = Level(width: 5, height: 5)
+        let player = PlayerState(
+            column: 2, depth: 2, elevation: 0, facing: .up
+        )
+        let logical = BoardRenderer.playerPosition(
+            for: player, in: level
+        )
+        let board = Entity()
+        let actor = Entity()
+        board.addChild(actor)
+
+        CharacterActor.update(
+            actor,
+            for: player,
+            in: level,
+            isAtReachableSurface: true,
+            visualOffset: .zero,
+            pose: .push
+        )
+
+        let reach = BoardRenderer.blockSize * 0.76
+        #expect(abs(actor.position.z - (logical.z - reach)) < 0.0001)
+        #expect(abs(actor.position.x - logical.x) < 0.0001)
+        #expect(abs(actor.position.y - logical.y) < 0.0001)
+    }
+
+    @Test
+    func originalPullUsesTheCorrectSideContactOffset() {
+        let level = Level(width: 5, height: 5)
+        let player = PlayerState(
+            column: 2, depth: 2, elevation: 0, facing: .left
+        )
+        let logical = BoardRenderer.playerPosition(
+            for: player, in: level
+        )
+        let board = Entity()
+        let actor = Entity()
+        board.addChild(actor)
+
+        CharacterActor.update(
+            actor,
+            for: player,
+            in: level,
+            isAtReachableSurface: true,
+            visualOffset: .zero,
+            pose: .pull
+        )
+
+        let reach = BoardRenderer.blockSize * 0.76
+        #expect(abs(actor.position.x - (logical.x - reach)) < 0.0001)
+        #expect(abs(actor.position.z - logical.z) < 0.0001)
+    }
+
+    @Test
+    func originalLandingOffsetIsKeptSeparateFromReachContact() {
+        let level = Level(width: 5, height: 5)
+        let player = PlayerState(
+            column: 2, depth: 2, elevation: 0, facing: .up
+        )
+        let logical = BoardRenderer.playerPosition(
+            for: player, in: level
+        )
+        let landing = SIMD3<Float>(
+            0, 0, -BoardRenderer.depthStep * 0.4
+        )
+        let board = Entity()
+        let actor = Entity()
+        board.addChild(actor)
+
+        CharacterActor.update(
+            actor,
+            for: player,
+            in: level,
+            isAtReachableSurface: false,
+            visualOffset: landing,
+            pose: .push
+        )
+
+        #expect(abs(actor.position.z
+            - (logical.z - BoardRenderer.depthStep * 0.4)) < 0.0001)
+    }
+
+    @Test
+    func originalFallVisualUsesIdleAndNotJump() {
+        #expect(CharacterMotion.preferredClipName(
+            for: .fall, from: ["Jump", "Idle"]
+        ) == "Idle")
+        #expect(CharacterMotion.preferredClipName(
+            for: .jump, from: ["Jump", "Idle"]
+        ) == "Jump")
+        #expect(CharacterMotion.preferredClipName(
+            for: .grab, from: ["PickUp", "Shoot_OneHanded"]
+        ) == "Shoot_OneHanded")
+    }
+
     // MARK: - Checkpoint 25: perspective camera controls
 
     @Test
@@ -3245,9 +3344,49 @@ struct PushNMoveTests {
         )
         let corners = GroupRenderer.outlineBoundaryVertices(for: region)
 
-        #expect(corners.count == 6)
-        #expect(!corners.contains(GridCellPosition(x: 3, y: 2)))
+        #expect(corners.count == 4)
+        #expect(!corners.contains(GridCellPosition(x: 3, y: 1)))
+        #expect(!corners.contains(GridCellPosition(x: 3, y: 3)))
         #expect(corners.contains(GridCellPosition(x: 1, y: 1)))
         #expect(corners.contains(GridCellPosition(x: 5, y: 3)))
+    }
+
+    @Test
+    func stackedCellsDoNotCreateDepthRailsAcrossSideFaces() {
+        var level = Level(width: 4, height: 4)
+        level.setCell(
+            x: 1, y: 1,
+            cell: .block(colorIndex: 2, pullDepth: 2)
+        )
+        level.setCell(
+            x: 1, y: 2,
+            cell: .block(colorIndex: 2, pullDepth: 2)
+        )
+        let shapes = GroupRenderer.makeLayer(from: level)
+        let outline = shapes.findEntity(named: "Outline")
+        let rails = outline?.children.filter {
+            $0.name == "DepthRail"
+        } ?? []
+
+        #expect(rails.count == 4)
+    }
+
+    @Test
+    func concaveCornersStillReceiveFullDepthRails() {
+        let region = BlockVisualRegion(
+            cells: [
+                GridCellPosition(x: 1, y: 1),
+                GridCellPosition(x: 2, y: 1),
+                GridCellPosition(x: 1, y: 2)
+            ],
+            colorIndex: 2,
+            pullDepth: 2
+        )
+        let corners = GroupRenderer.outlineBoundaryVertices(for: region)
+
+        #expect(corners.count == 6)
+        #expect(corners.contains(GridCellPosition(x: 3, y: 3)))
+        #expect(!corners.contains(GridCellPosition(x: 3, y: 1)))
+        #expect(!corners.contains(GridCellPosition(x: 1, y: 3)))
     }
 }
