@@ -93,6 +93,7 @@ Imported levels are added as independent local copies. Existing levels are not o
 - Future polish: audio, haptics, richer stage themes, and motion tuning
 - **360-degree character movement:** Let the character turn and move freely around the play area with continuous directional input, while retaining reliable block interaction, ledge collision, jump targeting, and support checks. Treat analog movement and facing separately from the current four-direction grid rules and verify it through dedicated gameplay tests.
 - **Checkpoint 28 (in progress):** animated virtual joystick with Jump/Grab buttons, preserving the four-direction puzzle engine; see [Animated Joystick](Docs/Animated-Joystick-Controls.md)
+- **Checkpoint 29 (in progress):** a goal emblem on the block face with a pennant that rises when the goal block extends and follows its outer edge; see [Goal Block Reveal](Docs/Goal-Block-Reveal.md)
 - Future alternate control mode: tap-to-move with contextual actions
 - Remaining puzzle mechanics: switches, reset pads, paired transport portals, diagonal jumping, clearer collision/footing behavior, and rewind
 - Improved Studio: block-group previews, more colors and tools, accessories, creator/difficulty/remix permissions, level-revision tracking, and clear-before-sharing
@@ -102,7 +103,7 @@ See [QR Sharing](Docs/QR-Sharing.md) for the earlier QR checkpoint.
 
 ## Status and testing
 
-Checkpoints 25 to 27 were tested in Xcode, and the character animation and collision issues were subsequently reported fixed with passing tests. **Checkpoint 28 declares 170 Swift tests** in its remote branch and awaits a new Xcode test run and joystick device check. Passing tests does not replace on-device multitouch and UI validation.
+Checkpoints 25 to 27 were tested in Xcode, and the character animation and collision issues were subsequently reported fixed with passing tests. Checkpoint 28's joystick requires its own device verification. The stacked goal-block branch declares **182 Swift tests** and awaits Xcode build, test, and visual checks. Verify the slower movement, contact sparkles, full-depth outlines, and goal-flag reveal together.
 
 ## Credits and scope
 

@@ -30,6 +30,7 @@ struct ContentView: View {
     @State private var cameraMode: GameCameraMode = .front
     @State private var characterPose: CharacterPose = .idle
     @State private var characterMotionToken = 0
+    @State private var blockSparkleContact: BlockSparkleContact?
     @AppStorage("PushNMove.controlMode.v1")
     private var controlModeRaw = GameControlMode.invisible.rawValue
 
@@ -91,7 +92,8 @@ struct ContentView: View {
                 targetMarker.isEnabled = false
                 board.addChild(targetMarker)
 
-                // A mint pennant shows the actual goal location.
+                // The goal symbol belongs to its block's front face.
+                // Its pennant rises from the block when pulled outward.
                 if let goal = gameState.goal {
                     board.addChild(
                         GoalFlag.make(for: goal, in: gameState.level)
@@ -142,7 +144,8 @@ struct ContentView: View {
                 // Synchronize the connected visual shapes with the grid.
                 GroupRenderer.sync(
                     in: board,
-                    from: level
+                    from: level,
+                    contact: blockSparkleContact
                 )
 
 
@@ -157,9 +160,15 @@ struct ContentView: View {
                     )
                 }
 
-                if let goalFlag = board.findEntity(
+                if let goal = gameState.goal,
+                   let goalFlag = board.findEntity(
                     named: GoalFlag.rootName
-                ) {
+                   ) {
+                    GoalFlag.sync(
+                        goalFlag,
+                        for: goal,
+                        in: level
+                    )
                     GoalFlag.setCompleted(
                         gameState.isComplete,
                         on: goalFlag
@@ -726,7 +735,22 @@ struct ContentView: View {
         let before = gameState.player
         let beforeLevel = gameState.level
         let heldBefore = gameState.isGrabbing
+        let contactBefore = gameState.targetBlock.map { target in
+            BlockSparkleContact(
+                cell: GridCellPosition(x: target.x, y: target.y),
+                facing: before.facing,
+                playerDepth: before.depth
+            )
+        }
+
         gameState.handle(action)
+
+        // Only successful push/pull actions produce a contact burst.
+        blockSparkleContact = BlockSparkleContact.shouldEmit(
+            for: action,
+            wasGrabbing: heldBefore,
+            changedBlockDepth: beforeLevel != gameState.level
+        ) ? contactBefore : nil
 
         characterPose = CharacterMotion.pose(
             for: action,

@@ -8,6 +8,7 @@
 
 
 import Foundation
+import CoreGraphics
 import RealityKit
 import Testing
 @testable import PushNMove
@@ -2848,6 +2849,112 @@ struct PushNMoveTests {
         ) < 0.0001)
     }
 
+    // MARK: - Goal face marker and retractable flag
+
+    @Test
+    func goalBlockUsesTheCellBelowTheWinningPosition() {
+        var level = Level(width: 5, height: 2)
+        level.setCell(
+            x: 3, y: 0,
+            cell: .block(colorIndex: 1)
+        )
+        let goal = LevelGoal(column: 3, depth: 1, elevation: 2)
+
+        #expect(GoalFlag.goalBlockCell(
+            for: goal, in: level
+        ) == GridCellPosition(x: 3, y: 0))
+        #expect(GoalFlag.facePosition(for: goal, in: level) != nil)
+    }
+
+    @Test
+    func retractedGoalShowsFaceSymbolButHidesFlag() {
+        var level = Level(width: 5, height: 2)
+        level.setCell(
+            x: 2, y: 0,
+            cell: .block(colorIndex: 2, pullDepth: 0)
+        )
+        let goal = LevelGoal(column: 2, depth: 1, elevation: 2)
+        let entity = GoalFlag.make(for: goal, in: level)
+
+        #expect(entity.findEntity(named: GoalFlag.faceBadgeName) != nil)
+        #expect(entity.findEntity(named: "GoalBadgePlate") != nil)
+        #expect(entity.findEntity(named: "GoalBadgeMark") != nil)
+        #expect(entity.findEntity(named: "GoalVisualDepth_0") != nil)
+        #expect(
+            (entity.findEntity(named: GoalFlag.visualName)?.scale.x ?? 1)
+            < 0.01
+        )
+    }
+
+    @Test
+    func extendedGoalPresentsFlagOnFurthestFrontFace() {
+        var level = Level(width: 5, height: 2)
+        let goal = LevelGoal(column: 2, depth: 1, elevation: 2)
+
+        level.setCell(
+            x: 2, y: 0,
+            cell: .block(colorIndex: 1, pullDepth: 0)
+        )
+        let initial = GoalFlag.facePosition(for: goal, in: level)
+
+        level.setCell(
+            x: 2, y: 0,
+            cell: .block(colorIndex: 1, pullDepth: 3)
+        )
+        let extended = GoalFlag.facePosition(for: goal, in: level)
+        let entity = GoalFlag.make(for: goal, in: level)
+
+        #expect(initial != nil)
+        #expect(extended != nil)
+        #expect(abs(
+            (extended?.z ?? 0) - (initial?.z ?? 0)
+                - BoardRenderer.depthStep * 3
+        ) < 0.0001)
+        #expect(entity.position == (extended ?? .zero))
+        #expect(entity.findEntity(named: "GoalVisualDepth_3") != nil)
+        #expect(abs(
+            (entity.findEntity(named: GoalFlag.visualName)?.scale.x ?? 0)
+                - GoalFlag.visualScale
+        ) < 0.0001)
+    }
+
+    @Test
+    func goalVisualUpdatesDepthWithoutChangingWinCoordinates() {
+        var level = Level(width: 5, height: 2)
+        level.setCell(
+            x: 2, y: 0,
+            cell: .block(colorIndex: 1, pullDepth: 0)
+        )
+        let goal = LevelGoal(column: 2, depth: 1, elevation: 2)
+        let entity = GoalFlag.make(for: goal, in: level)
+        level.setCell(
+            x: 2, y: 0,
+            cell: .block(colorIndex: 1, pullDepth: 1)
+        )
+
+        GoalFlag.sync(entity, for: goal, in: level)
+
+        #expect(entity.findEntity(named: "GoalVisualDepth_1") != nil)
+        #expect(goal.isReached(by: PlayerState(
+            column: 2, depth: 1, elevation: 2, facing: .up
+        )))
+        #expect(!goal.isReached(by: PlayerState(
+            column: 2, depth: 0, elevation: 2, facing: .up
+        )))
+    }
+
+    @Test
+    func groundGoalUsesPreviousStandaloneMarker() {
+        let level = Level(width: 5, height: 3)
+        let goal = LevelGoal(column: 2, depth: 1, elevation: 0)
+        let marker = GoalFlag.make(for: goal, in: level)
+
+        #expect(GoalFlag.goalBlockCell(for: goal, in: level) == nil)
+        #expect(marker.findEntity(named: GoalFlag.faceBadgeName) == nil)
+        #expect(marker.position
+            == GoalFlag.basePosition(for: goal, in: level))
+    }
+
     @Test
     func completionAnimationCanBeResetWithoutAffectingTheGoal() {
         let level = Level(width: 5, height: 3)
@@ -2955,5 +3062,192 @@ struct PushNMoveTests {
         #expect(InvisibleTouchRules.shouldRepeat(
             last: 4, now: 4 + deadline + 0.01
         ))
+    }
+
+    // MARK: - Movement pace and block sparkle placement
+
+    @Test
+    func heldMovementHasDeliberatePuzzleStepCadence() {
+        #expect(abs(InvisibleTouchRules.moveRepeatInterval - 0.26) < 0.0001)
+        #expect(!InvisibleTouchRules.shouldRepeat(last: 0, now: 0.17))
+        #expect(InvisibleTouchRules.shouldRepeat(last: 0, now: 0.27))
+    }
+
+    @Test
+    func sparkleAppearsAtThePlayerTouchedBlockNotTheGroupCenter() {
+        let level = Level(width: 5, height: 3)
+        let region = BlockVisualRegion(
+            cells: [
+                GridCellPosition(x: 1, y: 1),
+                GridCellPosition(x: 4, y: 1)
+            ],
+            colorIndex: 2,
+            pullDepth: 2
+        )
+        let contact = BlockSparkleContact(
+            cell: GridCellPosition(x: 4, y: 1),
+            facing: .up,
+            playerDepth: 3
+        )
+
+        let point = GroupRenderer.sparkleContactPoint(
+            for: contact, in: region, level: level
+        )
+        let expected = BoardRenderer.blockCenter(
+            x: 4, y: 1, in: level
+        )
+
+        #expect(point != nil)
+        #expect(abs((point?.x ?? 0) - expected.x) < 0.0001)
+        #expect(abs((point?.y ?? 0) - expected.y) < 0.0001)
+        #expect((point?.x ?? 0) > BoardRenderer.blockSize)
+        #expect(abs(
+            (point?.z ?? 0) - GroupRenderer.sparkleFrontOffset(for: 2)
+        ) < 0.0001)
+    }
+
+    @Test
+    func sparkleUsesTheExposedSideWhenPlayerGrabsFromTheSide() {
+        let level = Level(width: 5, height: 3)
+        let cell = GridCellPosition(x: 1, y: 1)
+        let region = BlockVisualRegion(
+            cells: [cell], colorIndex: 2, pullDepth: 2
+        )
+        let center = BoardRenderer.blockCenter(x: 1, y: 1, in: level)
+
+        let fromRight = GroupRenderer.sparkleContactPoint(
+            for: BlockSparkleContact(
+                cell: cell, facing: .left, playerDepth: 2
+            ),
+            in: region, level: level
+        )
+        let fromLeft = GroupRenderer.sparkleContactPoint(
+            for: BlockSparkleContact(
+                cell: cell, facing: .right, playerDepth: 2
+            ),
+            in: region, level: level
+        )
+
+        #expect((fromRight?.x ?? 0) > center.x)
+        #expect((fromLeft?.x ?? 0) < center.x)
+        #expect(abs((fromRight?.y ?? 0) - center.y) < 0.0001)
+        #expect((fromRight?.z ?? 0) <= GroupRenderer.blockLength(for: 2) / 2)
+    }
+
+    @Test
+    func sparkleRequiresTheActualTouchedCellAndFacing() {
+        let level = Level(width: 5, height: 3)
+        let region = BlockVisualRegion(
+            cells: [GridCellPosition(x: 1, y: 1)],
+            colorIndex: 2, pullDepth: 1
+        )
+        let wrongCell = BlockSparkleContact(
+            cell: GridCellPosition(x: 4, y: 1),
+            facing: .up,
+            playerDepth: 2
+        )
+        let wrongFace = BlockSparkleContact(
+            cell: GridCellPosition(x: 1, y: 1),
+            facing: .down,
+            playerDepth: 2
+        )
+
+        #expect(GroupRenderer.sparkleContactPoint(
+            for: wrongCell, in: region, level: level
+        ) == nil)
+        #expect(GroupRenderer.sparkleContactPoint(
+            for: wrongFace, in: region, level: level
+        ) == nil)
+    }
+
+    @Test
+    func sparkleOnlyOccursAfterARealPushOrPull() {
+        #expect(BlockSparkleContact.shouldEmit(
+            for: .push,
+            wasGrabbing: false,
+            changedBlockDepth: true
+        ))
+        #expect(BlockSparkleContact.shouldEmit(
+            for: .move(.down),
+            wasGrabbing: true,
+            changedBlockDepth: true
+        ))
+        #expect(!BlockSparkleContact.shouldEmit(
+            for: .move(.left),
+            wasGrabbing: true,
+            changedBlockDepth: true
+        ))
+        #expect(!BlockSparkleContact.shouldEmit(
+            for: .move(.up),
+            wasGrabbing: false,
+            changedBlockDepth: true
+        ))
+        #expect(!BlockSparkleContact.shouldEmit(
+            for: .pull,
+            wasGrabbing: true,
+            changedBlockDepth: false
+        ))
+        #expect(!BlockSparkleContact.shouldEmit(
+            for: .undo,
+            wasGrabbing: false,
+            changedBlockDepth: true
+        ))
+    }
+
+    @Test
+    func fullDepthOutlineAddsFourCornerRailsToOneBlock() {
+        let level = Level(width: 5, height: 3)
+        let region = BlockVisualRegion(
+            cells: [GridCellPosition(x: 1, y: 1)],
+            colorIndex: 2, pullDepth: 2
+        )
+        let vertices = GroupRenderer.outlineBoundaryVertices(
+            for: region
+        )
+
+        #expect(vertices.count == 4)
+        #expect(vertices.contains(GridCellPosition(x: 1, y: 1)))
+        #expect(vertices.contains(GridCellPosition(x: 3, y: 3)))
+        #expect(GroupRenderer.blockLength(for: 2)
+            > GroupRenderer.blockLength(for: 0))
+
+        var renderLevel = level
+        renderLevel.setCell(
+            x: 1, y: 1, cell: .block(colorIndex: 2, pullDepth: 2)
+        )
+        let shapeLayer = GroupRenderer.makeLayer(from: renderLevel)
+        let outline = shapeLayer.findEntity(named: "Outline")
+        #expect(outline != nil)
+        let frontCount = outline?.children.filter {
+            $0.name == "FrontEdge"
+        }.count ?? 0
+        let rearCount = outline?.children.filter {
+            $0.name == "BackEdge"
+        }.count ?? 0
+        let railCount = outline?.children.filter {
+            $0.name == "DepthRail"
+        }.count ?? 0
+
+        #expect(frontCount == 4)
+        #expect(rearCount == 4)
+        #expect(railCount == 4)
+    }
+
+    @Test
+    func connectedBlocksShareOnlyAnExteriorDepthOutline() {
+        let region = BlockVisualRegion(
+            cells: [
+                GridCellPosition(x: 1, y: 1),
+                GridCellPosition(x: 2, y: 1)
+            ],
+            colorIndex: 3,
+            pullDepth: 3
+        )
+        let corners = GroupRenderer.outlineBoundaryVertices(for: region)
+
+        #expect(corners.count == 6)
+        #expect(!corners.contains(GridCellPosition(x: 3, y: 2)))
+        #expect(corners.contains(GridCellPosition(x: 1, y: 1)))
+        #expect(corners.contains(GridCellPosition(x: 5, y: 3)))
     }
 }

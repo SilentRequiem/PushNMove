@@ -21,16 +21,16 @@ The clouds, sun, and distant sky shapes use unlit materials, so the backdrop's c
 
 - Cream pole, teal pedestal, yellow tip, mint pennant
 - The base position uses the existing `BoardRenderer.playerPosition` and the gameplay floor anchor
-- It does not move, block, or change the player's goal coordinate
+- The visual marker never alters the player's goal coordinate or collision rules
 - A small reusable confetti burst is attached to the flag but starts disabled
 
-On level completion, `ContentView` calls `GoalFlag.setCompleted(true, on:)`. Eight small dots radiate from the flag and shrink to nearly invisible. Undoing the completed move disables them; loading a new level creates a fresh flag. This is a **one-shot victory effect**, not a new scoring or completion rule.
+On occupied goal blocks, the flag now retracts behind an original goal emblem when the block is flush, and emerges as the block extends. The emblem and flag follow the block's leading edge; see [Goal Block Reveal](Goal-Block-Reveal.md). On level completion, `ContentView` calls `GoalFlag.setCompleted(true, on:)`. Eight small dots radiate from the flag and shrink to nearly invisible. Undoing the completed move disables them; loading a new level creates a fresh flag. This is a **one-shot victory effect**, not a new scoring or completion rule.
 
 ### Block push/pull sparkles
 
-`GroupRenderer.swift` reuses five small colored glimmers on each shape when the existing depth animation starts. The glimmers spread from the newly extended face over 0.28 seconds, then shrink away. There is no particle physics, timer, global animation loop, or per-frame allocation.
+`GroupRenderer.swift` reuses five small colored glimmers on each shape when the existing depth animation starts. The glimmers now originate only where the player touches the block to push or pull, including exposed side faces. They burst outward over 0.30 seconds and shrink to zero. Front and rear face borders are connected by full-depth outline rails, making the width and length visible from angled cameras. There is no particle physics, timer, global animation loop, or per-frame allocation.
 
-**No new gameplay state:** Sparkles happen only when `GroupRenderer` notices an actual depth change, and the depth mesh still follows the existing Checkpoint 26 animation.
+**No new gameplay state:** Sparkles happen only after a successful push or pull changes a block depth. The renderer receives the actual pre-move contact point; Undo, Reset, ordinary movement and failed attempts do not emit sparkles. The depth mesh still follows the existing Checkpoint 26 animation.
 
 ## Test coverage
 
