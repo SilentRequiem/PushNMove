@@ -258,7 +258,8 @@ enum CharacterActor {
         case .fall: return "Jump"
         case .grab: return "Shoot_OneHanded"
         case .push, .pull: return "Walk_Carry"
-        case .land: return "StandUp"
+        case .land, .emergeManhole: return "StandUp"
+        case .enterManhole: return "PickUp"
         case .celebrate: return "Victory"
         }
     }

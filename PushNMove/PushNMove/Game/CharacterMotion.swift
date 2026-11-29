@@ -32,6 +32,8 @@ enum CharacterPose: String, Equatable {
     case pull
     case fall
     case land
+    case enterManhole
+    case emergeManhole
     case celebrate
 
     var loops: Bool {
@@ -69,6 +71,10 @@ enum CharacterPose: String, Equatable {
             return ["jump", "idle", "stand"]
         case .land:
             return ["standup", "land", "idle"]
+        case .enterManhole:
+            return ["pickup", "pick", "jump", "idle"]
+        case .emergeManhole:
+            return ["standup", "jump", "idle"]
         case .celebrate:
             return ["victory", "celebrate", "idle"]
         }
@@ -96,6 +102,10 @@ enum CharacterMotion {
 
     static func acceptsInput(during fall: FallTransition?) -> Bool {
         fall == nil
+    }
+
+    static func acceptsManholeInput(during traversal: ManholeTraversal?) -> Bool {
+        traversal == nil
     }
 
     /// A precise action result chooses the pose, not UI text and not how

@@ -718,11 +718,12 @@ struct PushNMoveTests {
 
     
     @Test
-    func catalogContainsThreeLevels() {
-        #expect(LevelCatalog.levels.count == 3)
+    func catalogContainsTrainingAndDevelopmentLevels() {
+        #expect(LevelCatalog.levels.count == 8)
         #expect(LevelCatalog.nextID(after: 1) == 2)
         #expect(LevelCatalog.nextID(after: 2) == 3)
-        #expect(LevelCatalog.nextID(after: 3) == nil)
+        #expect(LevelCatalog.nextID(after: 3) == 32)
+        #expect(LevelCatalog.nextID(after: 36) == nil)
     }
 
     @Test
@@ -3747,5 +3748,176 @@ struct PushNMoveTests {
         #expect(corners.contains(GridCellPosition(x: 3, y: 3)))
         #expect(!corners.contains(GridCellPosition(x: 3, y: 1)))
         #expect(!corners.contains(GridCellPosition(x: 1, y: 3)))
+    }
+
+    // MARK: - Checkpoint 32: manholes and ladders
+
+    private func makeManholeGame(
+        destinationCovered: Bool = false,
+        includePartner: Bool = true
+    ) -> GameState {
+        var level = Level(width: 5, height: 4)
+        level.setCell(x: 1, y: 3, cell: .block(colorIndex: 1, pullDepth: 2))
+        level.setCell(x: 3, y: 1, cell: .block(colorIndex: 2, pullDepth: 2))
+        let source = Manhole(column: 1, row: 3, colorIndex: 1)
+        level.manholes = [source]
+        if includePartner {
+            level.manholes.append(Manhole(column: 3, row: 1, colorIndex: 1))
+        }
+        if destinationCovered {
+            level.setCell(x: 3, y: 0, cell: .block(colorIndex: 0, pullDepth: 2))
+        }
+        return GameState(
+            level: level,
+            start: PlayerState(column: 1, depth: 2, elevation: 1, facing: .up)
+        )
+    }
+
+    @Test
+    func manholesTraverseBidirectionallyByJumping() {
+        let game = makeManholeGame()
+        game.handle(.jump)
+        #expect(game.player == PlayerState(
+            column: 3, depth: 2, elevation: 3, facing: .up
+        ))
+        #expect(game.lastManholeTraversal != nil)
+        game.handle(.jump)
+        #expect(game.player.column == 1)
+        #expect(game.player.elevation == 1)
+    }
+
+    @Test
+    func differentlyColoredPairsDoNotCrossConnect() {
+        let game = makeManholeGame()
+        var level = game.level
+        level.setCell(x: 0, y: 2, cell: .block(colorIndex: 3, pullDepth: 1))
+        level.setCell(x: 4, y: 2, cell: .block(colorIndex: 4, pullDepth: 1))
+        level.manholes += [
+            Manhole(column: 0, row: 2, colorIndex: 2),
+            Manhole(column: 4, row: 2, colorIndex: 2)
+        ]
+        let multi = GameState(level: level, start: game.player)
+        multi.handle(.jump)
+        #expect(multi.player.column == 3)
+        #expect(multi.level.manholes.count == 4)
+    }
+
+    @Test
+    func coveredDestinationKeepsBothLidsUnavailable() {
+        let game = makeManholeGame(destinationCovered: true)
+        let before = game.player
+        game.handle(.jump)
+        #expect(game.player == before)
+        #expect(game.lastManholeTraversal == nil)
+        #expect(game.statusText.contains("blocked"))
+    }
+
+    @Test
+    func missingAndAmbiguousPairsFailSafely() {
+        let missing = makeManholeGame(includePartner: false)
+        missing.handle(.jump)
+        #expect(missing.player.column == 1)
+
+        let ambiguous = makeManholeGame()
+        ambiguous.level.manholes.append(
+            Manhole(column: 3, row: 1, colorIndex: 1)
+        )
+        ambiguous.handle(.jump)
+        #expect(ambiguous.player.column == 1)
+    }
+
+    @Test
+    func manholePositionsFollowSupportingBlockDepth() {
+        let game = makeManholeGame()
+        let source = game.level.manholes[0]
+        let first = game.playerPosition(at: source)
+        guard var block = game.level.cell(x: 1, y: 3) else {
+            Issue.record("Expected the manhole support block")
+            return
+        }
+        block.pullDepth = 3
+        game.level.setCell(x: 1, y: 3, cell: block)
+        let moved = game.playerPosition(at: source)
+        #expect(first?.depth == 2)
+        #expect(moved?.depth == 3)
+        #expect(ManholeRenderer.position(for: source, in: game.level)?.z
+            == BoardRenderer.depthStep * 3)
+    }
+
+    @Test
+    func traversalIsOneMoveAndCanBeUndoneAndReset() {
+        let game = makeManholeGame()
+        let start = game.player
+        game.handle(.jump)
+        #expect(game.moveCount == 1)
+        game.handle(.undo)
+        #expect(game.player == start)
+        #expect(game.moveCount == 0)
+        game.handle(.jump)
+        game.handle(.reset)
+        #expect(game.player == start)
+        #expect(game.moveCount == 0)
+    }
+
+    @Test
+    func activeTraversalRejectsPresentationInput() {
+        let game = makeManholeGame()
+        game.handle(.jump)
+        #expect(!CharacterMotion.acceptsManholeInput(
+            during: game.lastManholeTraversal
+        ))
+        #expect(CharacterMotion.acceptsManholeInput(
+            during: Optional<ManholeTraversal>.none
+        ))
+    }
+
+    @Test
+    func nativeLevelRoundTripPreservesManholes() throws {
+        let game = makeManholeGame()
+        var level = game.level
+        level.setCell(x: 4, y: 0, cell: .block(colorIndex: 4))
+        let saved = SavedCustomLevel(
+            id: UUID(), name: "Manholes", level: level,
+            goalColumn: 4, savedAt: Date()
+        )
+        let decoded = try LevelFileCodec.decode(LevelFileCodec.encode(saved))
+        #expect(decoded.level.manholes == saved.level.manholes)
+    }
+
+    @Test
+    func qrRoundTripPreservesManholesAndLegacyLevels() throws {
+        var level = Level(width: 3, height: 2)
+        level.setCell(x: 0, y: 1, cell: .block(colorIndex: 1))
+        level.setCell(x: 1, y: 1, cell: .block(colorIndex: 2))
+        level.setCell(x: 2, y: 0, cell: .block(colorIndex: 4))
+        level.manholes = [
+            Manhole(column: 0, row: 1, colorIndex: 1),
+            Manhole(column: 1, row: 1, colorIndex: 1)
+        ]
+        let saved = SavedCustomLevel(
+            id: UUID(), name: "QR Manholes", level: level,
+            goalColumn: 2, savedAt: Date()
+        )
+        let decoded = try LevelShareCodec.decode(LevelShareCodec.encode(saved))
+        #expect(decoded.level.manholes.count == 2)
+
+        var legacyLevel = level
+        legacyLevel.manholes = []
+        let legacy = SavedCustomLevel(
+            id: UUID(), name: "Legacy", level: legacyLevel,
+            goalColumn: 2, savedAt: Date()
+        )
+        #expect(try LevelShareCodec.decode(
+            LevelShareCodec.encode(legacy)
+        ).level.manholes.isEmpty)
+    }
+
+    @Test
+    func levelsWithoutManholesKeepNormalJumpBehavior() {
+        let game = GameState()
+        let before = game.player
+        game.handle(.jump)
+        #expect(game.lastManholeTraversal == nil)
+        #expect(game.player == before || game.player.elevation > before.elevation)
     }
 }

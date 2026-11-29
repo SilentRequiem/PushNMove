@@ -12,6 +12,7 @@ struct Level: Codable, Equatable {
     var width: Int
     var height: Int
     var cells: [LevelCell]
+    var manholes: [Manhole]
 
     init(width: Int, height: Int) {
         self.width = width
@@ -20,6 +21,21 @@ struct Level: Codable, Equatable {
             repeating: .empty,
             count: width * height
         )
+        self.manholes = []
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case width, height, cells, manholes
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        width = try container.decode(Int.self, forKey: .width)
+        height = try container.decode(Int.self, forKey: .height)
+        cells = try container.decode([LevelCell].self, forKey: .cells)
+        manholes = try container.decodeIfPresent(
+            [Manhole].self, forKey: .manholes
+        ) ?? []
     }
 
     func index(x: Int, y: Int) -> Int? {

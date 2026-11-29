@@ -1,0 +1,84 @@
+import RealityKit
+import UIKit
+
+enum ManholeRenderer {
+    static let layerName = "ManholeLayer"
+
+    static func makeLayer(from level: Level) -> Entity {
+        let layer = Entity()
+        layer.name = layerName
+        sync(layer, from: level)
+        return layer
+    }
+
+    static func sync(in board: Entity, from level: Level) {
+        guard let layer = board.findEntity(named: layerName) else { return }
+        sync(layer, from: level)
+    }
+
+    static func position(for manhole: Manhole, in level: Level) -> SIMD3<Float>? {
+        guard let cell = level.cell(x: manhole.column, y: manhole.row),
+              cell.isOccupied else { return nil }
+        let center = BoardRenderer.blockCenter(
+            x: manhole.column, y: manhole.row, in: level
+        )
+        return [center.x,
+                center.y + BoardRenderer.blockSize / 2 + 0.003,
+                Float(cell.pullDepth) * BoardRenderer.depthStep]
+    }
+
+    static func isExposed(_ manhole: Manhole, in level: Level) -> Bool {
+        guard let support = level.cell(x: manhole.column, y: manhole.row),
+              support.isOccupied else { return false }
+        guard manhole.row > 0,
+              let above = level.cell(x: manhole.column, y: manhole.row - 1),
+              above.isOccupied else { return true }
+        return above.pullDepth < support.pullDepth
+    }
+
+    private static func sync(_ layer: Entity, from level: Level) {
+        layer.children.forEach { $0.removeFromParent() }
+        for manhole in level.manholes {
+            guard let position = position(for: manhole, in: level) else { continue }
+            let root = Entity()
+            root.name = "Manhole_\(manhole.id.uuidString)"
+            root.position = position
+            let color = color(for: manhole.colorIndex)
+            let rim = ModelEntity(
+                mesh: .generateCylinder(height: 0.006, radius: 0.034),
+                materials: [SimpleMaterial(
+                    color: color, roughness: 0.3, isMetallic: true
+                )]
+            )
+            root.addChild(rim)
+            let opening = ModelEntity(
+                mesh: .generateCylinder(height: 0.007, radius: 0.025),
+                materials: [UnlitMaterial(color: .black)]
+            )
+            opening.position.y = 0.004
+            root.addChild(opening)
+            if !isExposed(manhole, in: level) {
+                let lid = ModelEntity(
+                    mesh: .generateCylinder(height: 0.006, radius: 0.027),
+                    materials: [SimpleMaterial(
+                        color: color.withAlphaComponent(0.75),
+                        roughness: 0.65, isMetallic: true
+                    )]
+                )
+                lid.position.y = 0.008
+                root.addChild(lid)
+            }
+            layer.addChild(root)
+        }
+    }
+
+    private static func color(for index: UInt8) -> UIColor {
+        switch index {
+        case 1: .systemPink
+        case 2: .systemCyan
+        case 3: .systemGreen
+        case 4: .systemOrange
+        default: .systemPurple
+        }
+    }
+}

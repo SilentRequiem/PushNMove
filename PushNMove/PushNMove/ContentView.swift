@@ -32,6 +32,7 @@ struct ContentView: View {
     @State private var characterMotionToken = 0
     @State private var visualPlayerState: PlayerState?
     @State private var activeFall: CharacterMotion.FallTransition?
+    @State private var activeManholeTraversal: ManholeTraversal?
     @State private var blockSparkleContact: BlockSparkleContact?
     @State private var characterLandingOffset = SIMD3<Float>.zero
     @AppStorage("PushNMove.controlMode.v1")
@@ -56,6 +57,7 @@ struct ContentView: View {
     private var canReceiveTouchInput: Bool {
         !showingLevelPicker && !showingEditor && !showingSavedLevels
             && !showingQRImport && !gameState.isComplete && activeFall == nil
+            && activeManholeTraversal == nil
     }
 
     var body: some View {
@@ -150,6 +152,7 @@ struct ContentView: View {
                     from: level,
                     contact: blockSparkleContact
                 )
+                ManholeRenderer.sync(in: board, from: level)
 
 
                 if let actor = board.findEntity(
@@ -684,6 +687,27 @@ struct ContentView: View {
         }
         .task(id: characterMotionToken) {
             let token = characterMotionToken
+            if let traversal = activeManholeTraversal {
+                visualPlayerState = traversal.start
+                characterPose = .enterManhole
+                characterLandingOffset = [0, -BoardRenderer.blockSize * 0.55, 0]
+                try? await Task.sleep(for: .milliseconds(260))
+                guard !Task.isCancelled && characterMotionToken == token else { return }
+                visualPlayerState = traversal.end
+                characterPose = .emergeManhole
+                try? await Task.sleep(for: .milliseconds(180))
+                guard !Task.isCancelled && characterMotionToken == token else { return }
+                characterLandingOffset = .zero
+                try? await Task.sleep(for: .milliseconds(220))
+                guard !Task.isCancelled && characterMotionToken == token else { return }
+                activeManholeTraversal = nil
+                visualPlayerState = nil
+                characterPose = CharacterMotion.restingPose(
+                    isGrabbing: gameState.isGrabbing,
+                    isComplete: gameState.isComplete
+                )
+                return
+            }
             if let fall = activeFall {
                 try? await Task.sleep(for: .milliseconds(350))
                 guard !Task.isCancelled && characterMotionToken == token else {
@@ -753,6 +777,7 @@ struct ContentView: View {
         characterPose = .idle
         visualPlayerState = nil
         activeFall = nil
+        activeManholeTraversal = nil
         characterLandingOffset = .zero
         characterMotionToken += 1
         boardSceneRevision += 1
@@ -766,6 +791,7 @@ struct ContentView: View {
         characterPose = .idle
         visualPlayerState = nil
         activeFall = nil
+        activeManholeTraversal = nil
         characterLandingOffset = .zero
         characterMotionToken += 1
         boardSceneRevision += 1
@@ -780,6 +806,7 @@ struct ContentView: View {
         characterPose = .idle
         visualPlayerState = nil
         activeFall = nil
+        activeManholeTraversal = nil
         characterLandingOffset = .zero
         characterMotionToken += 1
         boardSceneRevision += 1
@@ -787,7 +814,10 @@ struct ContentView: View {
     }
 
     private func performAction(_ action: PlayerAction) {
-        guard CharacterMotion.acceptsInput(during: activeFall) else { return }
+        guard CharacterMotion.acceptsInput(during: activeFall),
+              CharacterMotion.acceptsManholeInput(
+                during: activeManholeTraversal
+              ) else { return }
 
         let before = gameState.player
         let beforeLevel = gameState.level
@@ -802,6 +832,20 @@ struct ContentView: View {
         }
 
         gameState.handle(action)
+
+        if let traversal = gameState.lastManholeTraversal {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            activeManholeTraversal = traversal
+            visualPlayerState = traversal.start
+            characterPose = .enterManhole
+            characterMotionToken += 1
+            return
+        }
+
+        if case .jump = action,
+           gameState.statusText.localizedCaseInsensitiveContains("manhole") {
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        }
 
         if gameState.player.elevation < before.elevation,
            case .move(let direction) = action {

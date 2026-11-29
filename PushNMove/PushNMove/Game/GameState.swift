@@ -102,6 +102,7 @@ final class GameState {
 
     // Actual movement, jumps and block changes, excluding turns in place.
     private(set) var moveCount = 0
+    private(set) var lastManholeTraversal: ManholeTraversal?
 
     
     
@@ -251,6 +252,7 @@ final class GameState {
     
     /// Handles an action and saves its previous state when something changes.
     func handle(_ action: PlayerAction) {
+        lastManholeTraversal = nil
         
         
         // After winning, only Undo and Reset remain available.
@@ -361,6 +363,7 @@ final class GameState {
         player = previous.player
         moveCount = previous.moveCount
         reachedFlagByWalking = previous.reachedFlagByWalking
+        lastManholeTraversal = nil
         statusText = "Undid the last action."
     }
 
@@ -372,6 +375,7 @@ final class GameState {
         moveCount = 0
         grabbedTarget = nil
         reachedFlagByWalking = false
+        lastManholeTraversal = nil
 
         undoStack.removeAll()
         statusText = "Level restarted."
@@ -551,6 +555,10 @@ final class GameState {
 
     /// Jumps forward and up one step onto a reachable ledge.
     private func jump() {
+        if traverseManholeIfPossible() {
+            return
+        }
+
         var next = stepped(
             from: player,
             toward: player.facing
@@ -567,6 +575,74 @@ final class GameState {
 
         player = next
         statusText = "Jumped onto a ledge."
+    }
+
+    /// The original top-side gadget is entered with Jump. Both lids must be
+    /// exposed, and each color must identify exactly one unambiguous pair.
+    @discardableResult
+    private func traverseManholeIfPossible() -> Bool {
+        guard let source = manhole(at: player) else { return false }
+
+        let matches = level.manholes.filter {
+            $0.colorIndex == source.colorIndex && $0.id != source.id
+        }
+        guard matches.count == 1 else {
+            statusText = "This manhole has no valid matching partner."
+            return true
+        }
+
+        let destination = matches[0]
+        guard isManholeExposed(source), isManholeExposed(destination) else {
+            statusText = "The matching manhole lids are blocked."
+            return true
+        }
+
+        guard let end = playerPosition(at: destination),
+              inBounds(end), !isBlocked(end, in: level),
+              hasSupport(end, in: level) else {
+            statusText = "The matching manhole exit is occupied."
+            return true
+        }
+
+        let start = player
+        player = end
+        player.facing = start.facing
+        lastManholeTraversal = ManholeTraversal(
+            source: source, destination: destination,
+            start: start, end: player
+        )
+        statusText = "Traveled through the matching manhole."
+        return true
+    }
+
+    private func manhole(at position: PlayerState) -> Manhole? {
+        level.manholes.first { manhole in
+            guard let opening = playerPosition(at: manhole) else { return false }
+            return opening.column == position.column
+                && opening.depth == position.depth
+                && opening.elevation == position.elevation
+        }
+    }
+
+    func isManholeExposed(_ manhole: Manhole) -> Bool {
+        guard let support = level.cell(x: manhole.column, y: manhole.row),
+              support.isOccupied else { return false }
+
+        guard manhole.row > 0,
+              let above = level.cell(x: manhole.column, y: manhole.row - 1),
+              above.isOccupied else { return true }
+        return above.pullDepth < support.pullDepth
+    }
+
+    func playerPosition(at manhole: Manhole) -> PlayerState? {
+        guard let support = level.cell(x: manhole.column, y: manhole.row),
+              support.isOccupied else { return nil }
+        return PlayerState(
+            column: manhole.column,
+            depth: Int(support.pullDepth),
+            elevation: level.height - manhole.row,
+            facing: .up
+        )
     }
 
     

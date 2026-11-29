@@ -34,7 +34,7 @@ enum LevelFileCodec {
     static let maxFileBytes = 128 * 1024
 
     private static let signature = "PushNMoveLevel"
-    private static let currentVersion = 1
+    private static let currentVersion = 2
 
     private struct Envelope: Codable {
         let format: String
@@ -88,7 +88,7 @@ enum LevelFileCodec {
         guard payload.format == signature else {
             throw LevelFileError.invalidFile
         }
-        guard payload.version == currentVersion else {
+        guard (1...currentVersion).contains(payload.version) else {
             throw LevelFileError.unsupportedVersion
         }
 
@@ -160,6 +160,13 @@ enum LevelFileCodec {
             }
             return cell.colorIndex <= 4
                 && cell.pullDepth <= GameState.maxPullDepth
+        } && saved.level.manholes.allSatisfy { manhole in
+            (0..<saved.level.width).contains(manhole.column)
+                && (0..<saved.level.height).contains(manhole.row)
+                && manhole.colorIndex <= 4
+                && saved.level.cell(
+                    x: manhole.column, y: manhole.row
+                )?.isOccupied == true
         }
     }
 }

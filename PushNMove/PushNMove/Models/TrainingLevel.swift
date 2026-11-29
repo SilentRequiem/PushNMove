@@ -33,6 +33,31 @@ enum LevelCatalog {
             id: 3,
             title: "Across the Ledge",
             description: "Move sideways across a ledge to reach the goal."
+        ),
+        TrainingLevel(
+            id: 32,
+            title: "Manhole Heights",
+            description: "Jump into a colored opening to emerge at another height."
+        ),
+        TrainingLevel(
+            id: 33,
+            title: "Manhole Colors",
+            description: "Two differently colored pairs connect separate routes."
+        ),
+        TrainingLevel(
+            id: 34,
+            title: "Blocked Exit",
+            description: "A covered matching opening stays closed."
+        ),
+        TrainingLevel(
+            id: 35,
+            title: "Moving Manhole",
+            description: "Pull its supporting block to move and expose the opening."
+        ),
+        TrainingLevel(
+            id: 36,
+            title: "Portal to the Flag",
+            description: "Use a manhole to reach the final flag route."
         )
     ]
 
@@ -58,6 +83,8 @@ enum LevelCatalog {
 
         case 3:
             return makeAcrossTheLedge()
+        case 32...36:
+            return makeManholeTest(id: id)
 
         default:
             return GameState.firstPlayableLevel()
@@ -155,6 +182,48 @@ enum LevelCatalog {
                 depth: 1,
                 elevation: 2
             )
+        )
+    }
+
+    /// Development puzzles kept in the catalog until editor gadget tools land.
+    private static func makeManholeTest(id: Int) -> GameState {
+        var board = Level(width: 6, height: 5)
+        let sourceRow = 4
+        let destinationRow = 2
+        board.setCell(
+            x: 1, y: sourceRow,
+            cell: .block(colorIndex: 1, pullDepth: id == 35 ? 1 : 2)
+        )
+        board.setCell(
+            x: 4, y: destinationRow,
+            cell: .block(colorIndex: 2, pullDepth: 2)
+        )
+        board.manholes = [
+            Manhole(column: 1, row: sourceRow, colorIndex: 1),
+            Manhole(column: 4, row: destinationRow, colorIndex: 1)
+        ]
+
+        if id == 33 {
+            board.setCell(x: 0, y: 3, cell: .block(colorIndex: 3, pullDepth: 1))
+            board.setCell(x: 5, y: 1, cell: .block(colorIndex: 4, pullDepth: 1))
+            board.manholes += [
+                Manhole(column: 0, row: 3, colorIndex: 2),
+                Manhole(column: 5, row: 1, colorIndex: 2)
+            ]
+        }
+        if id == 34 {
+            board.setCell(x: 4, y: 1, cell: .block(colorIndex: 0, pullDepth: 2))
+        }
+
+        return GameState(
+            level: board,
+            start: PlayerState(
+                column: 1,
+                depth: id == 35 ? 1 : 2,
+                elevation: board.height - sourceRow,
+                facing: .up
+            ),
+            goal: LevelGoal(column: 5, depth: 2, elevation: 3)
         )
     }
 }

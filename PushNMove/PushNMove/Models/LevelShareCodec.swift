@@ -10,7 +10,8 @@ enum LevelShareError: Error, Equatable {
 /// Original offline QR format for Push N' Move. No server or account needed.
 enum LevelShareCodec {
     static let prefix = "PNM1:"
-    private static let version: UInt8 = 1
+    private static let legacyVersion: UInt8 = 1
+    private static let manholeVersion: UInt8 = 2
     private static let maxTextLength = 800
 
     static func encode(_ saved: SavedCustomLevel) throws -> String {
@@ -21,6 +22,8 @@ enum LevelShareCodec {
             throw LevelShareError.invalidLevel
         }
 
+        let version = saved.level.manholes.isEmpty
+            ? legacyVersion : manholeVersion
         var bytes: [UInt8] = [
             version,
             UInt8(saved.level.width),
@@ -48,6 +51,23 @@ enum LevelShareCodec {
             let low = index + 1 < nibbleValues.count
                 ? nibbleValues[index + 1] : UInt8(15)
             bytes.append((high << 4) | low)
+        }
+
+        if version == manholeVersion {
+            guard saved.level.manholes.count <= 255 else {
+                throw LevelShareError.invalidLevel
+            }
+            bytes.append(UInt8(saved.level.manholes.count))
+            for manhole in saved.level.manholes {
+                guard (0..<saved.level.width).contains(manhole.column),
+                      (0..<saved.level.height).contains(manhole.row),
+                      manhole.colorIndex <= 4 else {
+                    throw LevelShareError.invalidLevel
+                }
+                bytes.append(UInt8(manhole.column))
+                bytes.append(UInt8(manhole.row))
+                bytes.append(manhole.colorIndex)
+            }
         }
 
         let checksum = checksum32(bytes)
@@ -88,7 +108,8 @@ enum LevelShareCodec {
             throw LevelShareError.invalidCode
         }
 
-        guard bytes[0] == version else {
+        let version = bytes[0]
+        guard version == legacyVersion || version == manholeVersion else {
             throw LevelShareError.unsupportedVersion
         }
 
@@ -105,8 +126,17 @@ enum LevelShareCodec {
         }
 
         let packedCount = (width * height + 1) / 2
-        let expectedCount = 5 + nameLength + packedCount + 4
-
+        let gridEnd = 5 + nameLength + packedCount
+        let gadgetBytes: Int
+        if version == manholeVersion {
+            guard bytes.count > gridEnd + 4 else {
+                throw LevelShareError.invalidCode
+            }
+            gadgetBytes = 1 + Int(bytes[gridEnd]) * 3
+        } else {
+            gadgetBytes = 0
+        }
+        let expectedCount = gridEnd + gadgetBytes + 4
         guard bytes.count == expectedCount else {
             throw LevelShareError.invalidCode
         }
@@ -149,6 +179,27 @@ enum LevelShareCodec {
             }
 
             level.cells[index] = cell
+        }
+
+        if version == manholeVersion {
+            let count = Int(bytes[gridEnd])
+            for index in 0..<count {
+                let offset = gridEnd + 1 + index * 3
+                let manhole = Manhole(
+                    column: Int(bytes[offset]),
+                    row: Int(bytes[offset + 1]),
+                    colorIndex: bytes[offset + 2]
+                )
+                guard (0..<width).contains(manhole.column),
+                      (0..<height).contains(manhole.row),
+                      manhole.colorIndex <= 4,
+                      level.cell(
+                        x: manhole.column, y: manhole.row
+                      )?.isOccupied == true else {
+                    throw LevelShareError.invalidCode
+                }
+                level.manholes.append(manhole)
+            }
         }
 
         let saved = SavedCustomLevel(
