@@ -13,6 +13,7 @@ enum LevelShareCodec {
     private static let legacyVersion: UInt8 = 1
     private static let manholeVersion: UInt8 = 2
     private static let pulloutSwitchVersion: UInt8 = 3
+    private static let resetSwitchVersion: UInt8 = 4
     private static let maxTextLength = 800
 
     static func encode(_ saved: SavedCustomLevel) throws -> String {
@@ -24,8 +25,12 @@ enum LevelShareCodec {
         let switchPositions = Set(saved.level.pulloutSwitches.map {
             GridCellPosition(x: $0.column, y: $0.row)
         })
+        let resetPositions = Set(saved.level.resetSwitches.map {
+            GridCellPosition(x: $0.column, y: $0.depth)
+        })
         guard manholePositions.count == saved.level.manholes.count,
               switchPositions.count == saved.level.pulloutSwitches.count,
+              resetPositions.count == saved.level.resetSwitches.count,
               manholePositions.isDisjoint(with: switchPositions) else {
             throw LevelShareError.invalidLevel
         }
@@ -36,7 +41,9 @@ enum LevelShareCodec {
         }
 
         let version: UInt8
-        if !saved.level.pulloutSwitches.isEmpty {
+        if !saved.level.resetSwitches.isEmpty {
+            version = resetSwitchVersion
+        } else if !saved.level.pulloutSwitches.isEmpty {
             version = pulloutSwitchVersion
         } else if !saved.level.manholes.isEmpty {
             version = manholeVersion
@@ -88,7 +95,7 @@ enum LevelShareCodec {
                 bytes.append(manhole.colorIndex)
             }
         }
-        if version == pulloutSwitchVersion {
+        if version >= pulloutSwitchVersion {
             guard saved.level.pulloutSwitches.count <= 255 else {
                 throw LevelShareError.invalidLevel
             }
@@ -109,6 +116,20 @@ enum LevelShareCodec {
                 bytes.append(UInt8(pulloutSwitch.column))
                 bytes.append(UInt8(pulloutSwitch.row))
                 bytes.append(pulloutSwitch.colorIndex)
+            }
+        }
+        if version >= resetSwitchVersion {
+            guard saved.level.resetSwitches.count <= 255 else {
+                throw LevelShareError.invalidLevel
+            }
+            bytes.append(UInt8(saved.level.resetSwitches.count))
+            for resetSwitch in saved.level.resetSwitches {
+                guard (0..<saved.level.width).contains(resetSwitch.column),
+                      (1...GameState.maxPlayerDepth).contains(resetSwitch.depth) else {
+                    throw LevelShareError.invalidLevel
+                }
+                bytes.append(UInt8(resetSwitch.column))
+                bytes.append(UInt8(resetSwitch.depth))
             }
         }
 
@@ -153,7 +174,8 @@ enum LevelShareCodec {
         let version = bytes[0]
         guard version == legacyVersion
                 || version == manholeVersion
-                || version == pulloutSwitchVersion else {
+                || version == pulloutSwitchVersion
+                || version == resetSwitchVersion else {
             throw LevelShareError.unsupportedVersion
         }
 
@@ -177,13 +199,22 @@ enum LevelShareCodec {
                 throw LevelShareError.invalidCode
             }
             let manholeBytes = 1 + Int(bytes[gridEnd]) * 3
-            if version == pulloutSwitchVersion {
+            if version >= pulloutSwitchVersion {
                 let switchCountIndex = gridEnd + manholeBytes
                 guard bytes.count > switchCountIndex + 4 else {
                     throw LevelShareError.invalidCode
                 }
-                gadgetBytes = manholeBytes
-                    + 1 + Int(bytes[switchCountIndex]) * 3
+                let switchBytes = 1 + Int(bytes[switchCountIndex]) * 3
+                if version >= resetSwitchVersion {
+                    let resetCountIndex = switchCountIndex + switchBytes
+                    guard bytes.count > resetCountIndex + 4 else {
+                        throw LevelShareError.invalidCode
+                    }
+                    gadgetBytes = manholeBytes + switchBytes
+                        + 1 + Int(bytes[resetCountIndex]) * 2
+                } else {
+                    gadgetBytes = manholeBytes + switchBytes
+                }
             } else {
                 gadgetBytes = manholeBytes
             }
@@ -255,7 +286,7 @@ enum LevelShareCodec {
                 level.manholes.append(manhole)
             }
         }
-        if version == pulloutSwitchVersion {
+        if version >= pulloutSwitchVersion {
             let manholeCount = Int(bytes[gridEnd])
             let switchCountIndex = gridEnd + 1 + manholeCount * 3
             let switchCount = Int(bytes[switchCountIndex])
@@ -287,6 +318,29 @@ enum LevelShareCodec {
                     throw LevelShareError.invalidCode
                 }
                 level.pulloutSwitches.append(pulloutSwitch)
+            }
+        }
+        if version >= resetSwitchVersion {
+            let manholeCount = Int(bytes[gridEnd])
+            let switchCountIndex = gridEnd + 1 + manholeCount * 3
+            let switchCount = Int(bytes[switchCountIndex])
+            let resetCountIndex = switchCountIndex + 1 + switchCount * 3
+            let resetCount = Int(bytes[resetCountIndex])
+            for index in 0..<resetCount {
+                let offset = resetCountIndex + 1 + index * 2
+                let resetSwitch = ResetSwitch(
+                    column: Int(bytes[offset]),
+                    depth: Int(bytes[offset + 1])
+                )
+                guard (0..<width).contains(resetSwitch.column),
+                      (1...GameState.maxPlayerDepth).contains(resetSwitch.depth),
+                      !level.resetSwitches.contains(where: {
+                          $0.column == resetSwitch.column
+                              && $0.depth == resetSwitch.depth
+                      }) else {
+                    throw LevelShareError.invalidCode
+                }
+                level.resetSwitches.append(resetSwitch)
             }
         }
 

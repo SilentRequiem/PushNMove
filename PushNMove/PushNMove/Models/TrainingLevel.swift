@@ -83,6 +83,31 @@ enum LevelCatalog {
             id: 41,
             title: "Switch the Portals",
             description: "Extend matching manholes, then portal to the flag."
+        ),
+        TrainingLevel(
+            id: 42,
+            title: "Back to Zero",
+            description: "Jump on the floor switch to retract the puzzle."
+        ),
+        TrainingLevel(
+            id: 43,
+            title: "Reset Every Group",
+            description: "One reset retracts several separated block groups."
+        ),
+        TrainingLevel(
+            id: 44,
+            title: "Try the Colors Again",
+            description: "Reset both colors, then rebuild the route."
+        ),
+        TrainingLevel(
+            id: 45,
+            title: "Close the Portals",
+            description: "Resetting retracts and closes exposed manholes."
+        ),
+        TrainingLevel(
+            id: 46,
+            title: "Gadget Recovery",
+            description: "Recover, rebuild, and use the portal to reach the flag."
         )
     ]
 
@@ -112,6 +137,8 @@ enum LevelCatalog {
             return makeManholeTest(id: id)
         case 37...41:
             return makePulloutSwitchTest(id: id)
+        case 42...46:
+            return makeResetSwitchTest(id: id)
 
         default:
             return GameState.firstPlayableLevel()
@@ -310,5 +337,31 @@ enum LevelCatalog {
                 elevation: id == 41 ? 2 : 1
             )
         )
+    }
+
+    /// Development puzzles for the floor-mounted reset switch. Each begins at
+    /// depth zero; players first alter the board, reset it, and rebuild.
+    private static func makeResetSwitchTest(id: Int) -> GameState {
+        let sourceID: Int
+        switch id {
+        case 43: sourceID = 39
+        case 44: sourceID = 38
+        case 45, 46: sourceID = 41
+        default: sourceID = 37
+        }
+
+        let source = makePulloutSwitchTest(id: sourceID)
+        var board = source.level
+        board.resetSwitches = [ResetSwitch(column: 1, depth: 5)]
+
+        if id == 46 {
+            // A second color makes the recovery path combine every gadget type.
+            board.setCell(x: 2, y: board.height - 1, cell: .block(colorIndex: 2))
+            board.pulloutSwitches.append(
+                PulloutSwitch(column: 2, row: board.height - 1, colorIndex: 2)
+            )
+        }
+
+        return GameState(level: board, start: source.player, goal: source.goal)
     }
 }

@@ -28,6 +28,7 @@ final class GameState {
         let reachedFlagByWalking: Bool
         let manholeTraversal: ManholeTraversal?
         let pulloutSwitchActivation: PulloutSwitchActivation?
+        let resetSwitchActivation: ResetSwitchActivation?
     }
 
     private var undoStack: [Snapshot] = []
@@ -106,6 +107,7 @@ final class GameState {
     private(set) var moveCount = 0
     private(set) var lastManholeTraversal: ManholeTraversal?
     private(set) var lastPulloutSwitchActivation: PulloutSwitchActivation?
+    private(set) var lastResetSwitchActivation: ResetSwitchActivation?
 
     
     
@@ -257,6 +259,7 @@ final class GameState {
     func handle(_ action: PlayerAction) {
         lastManholeTraversal = nil
         lastPulloutSwitchActivation = nil
+        lastResetSwitchActivation = nil
         
         
         // After winning, only Undo and Reset remain available.
@@ -278,7 +281,8 @@ final class GameState {
             moveCount: moveCount,
             reachedFlagByWalking: reachedFlagByWalking,
             manholeTraversal: nil,
-            pulloutSwitchActivation: nil
+            pulloutSwitchActivation: nil,
+            resetSwitchActivation: nil
         )
         let heldBeforeAction = isGrabbing
 
@@ -348,7 +352,8 @@ final class GameState {
                     moveCount: before.moveCount,
                     reachedFlagByWalking: before.reachedFlagByWalking,
                     manholeTraversal: lastManholeTraversal,
-                    pulloutSwitchActivation: lastPulloutSwitchActivation
+                    pulloutSwitchActivation: lastPulloutSwitchActivation,
+                    resetSwitchActivation: lastResetSwitchActivation
                 )
             )
 
@@ -399,6 +404,16 @@ final class GameState {
         } else {
             lastPulloutSwitchActivation = nil
         }
+        if let activation = previous.resetSwitchActivation {
+            lastResetSwitchActivation = ResetSwitchActivation(
+                resetSwitch: activation.resetSwitch,
+                affectedCells: activation.affectedCells,
+                start: currentPlayer,
+                end: previous.player
+            )
+        } else {
+            lastResetSwitchActivation = nil
+        }
         statusText = "Undid the last action."
     }
 
@@ -412,6 +427,7 @@ final class GameState {
         reachedFlagByWalking = false
         lastManholeTraversal = nil
         lastPulloutSwitchActivation = nil
+        lastResetSwitchActivation = nil
 
         undoStack.removeAll()
         statusText = "Level restarted."
@@ -595,6 +611,9 @@ final class GameState {
 
     /// Jumps forward and up one step onto a reachable ledge.
     private func jump() {
+        if activateResetSwitchIfPresent() {
+            return
+        }
         if traverseManholeIfPossible() {
             return
         }
@@ -617,6 +636,47 @@ final class GameState {
         if !activatePulloutSwitchIfPresent() {
             statusText = "Jumped onto a ledge."
         }
+    }
+
+    /// Reset switches are floor gadgets. Jumping onto one moves the character
+    /// onto the switch and retracts every occupied block to depth zero. This is
+    /// intentionally different from the Reset button, which restores the full
+    /// authored starting state and clears history.
+    private func activateResetSwitchIfPresent() -> Bool {
+        guard player.elevation == 0 else { return false }
+        var landing = stepped(from: player, toward: player.facing)
+        landing.elevation = 0
+        guard inBounds(landing),
+              let resetSwitch = level.resetSwitches.first(where: {
+                  $0.column == landing.column && $0.depth == landing.depth
+              }),
+              !isBlocked(landing, in: level) else { return false }
+
+        let start = player
+        var affected: [GridCellPosition] = []
+        for y in 0..<level.height {
+            for x in 0..<level.width {
+                guard var cell = level.cell(x: x, y: y),
+                      cell.isOccupied,
+                      cell.pullDepth > 0 else { continue }
+                affected.append(GridCellPosition(x: x, y: y))
+                cell.pullDepth = 0
+                level.setCell(x: x, y: y, cell: cell)
+            }
+        }
+
+        player = landing
+        grabbedTarget = nil
+        lastResetSwitchActivation = ResetSwitchActivation(
+            resetSwitch: resetSwitch,
+            affectedCells: affected,
+            start: start,
+            end: landing
+        )
+        statusText = affected.isEmpty
+            ? "The blocks are already fully retracted."
+            : "Reset switch activated. All blocks retracted."
+        return true
     }
 
     /// A top-side switch is pressed by landing on it. Every matching color is

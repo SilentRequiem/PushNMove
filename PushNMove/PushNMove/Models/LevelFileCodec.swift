@@ -34,7 +34,7 @@ enum LevelFileCodec {
     static let maxFileBytes = 128 * 1024
 
     private static let signature = "PushNMoveLevel"
-    private static let currentVersion = 3
+    private static let currentVersion = 4
 
     private struct Envelope: Codable {
         let format: String
@@ -160,13 +160,19 @@ enum LevelFileCodec {
         let switchPositions = Set(saved.level.pulloutSwitches.map {
             GridCellPosition(x: $0.column, y: $0.row)
         })
+        let resetPositions = Set(saved.level.resetSwitches.map {
+            GridCellPosition(x: $0.column, y: $0.depth)
+        })
         guard manholePositions.count == saved.level.manholes.count,
               switchPositions.count == saved.level.pulloutSwitches.count,
+              resetPositions.count == saved.level.resetSwitches.count,
               manholePositions.isDisjoint(with: switchPositions),
               Set(saved.level.manholes.map(\.id)).count
                 == saved.level.manholes.count,
               Set(saved.level.pulloutSwitches.map(\.id)).count
-                == saved.level.pulloutSwitches.count else {
+                == saved.level.pulloutSwitches.count,
+              Set(saved.level.resetSwitches.map(\.id)).count
+                == saved.level.resetSwitches.count else {
             return false
         }
 
@@ -193,6 +199,9 @@ enum LevelFileCodec {
                 && saved.level.cells.contains { cell in
                     cell.isOccupied && cell.colorIndex == pulloutSwitch.colorIndex
                 }
+        } && saved.level.resetSwitches.allSatisfy { resetSwitch in
+            (0..<saved.level.width).contains(resetSwitch.column)
+                && (1...GameState.maxPlayerDepth).contains(resetSwitch.depth)
         }
     }
 }

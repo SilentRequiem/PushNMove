@@ -34,6 +34,7 @@ struct ContentView: View {
     @State private var activeFall: CharacterMotion.FallTransition?
     @State private var activeManholeTraversal: ManholeTraversal?
     @State private var activePulloutSwitchActivation: PulloutSwitchActivation?
+    @State private var activeResetSwitchActivation: ResetSwitchActivation?
     @State private var blockSparkleContact: BlockSparkleContact?
     @State private var characterLandingOffset = SIMD3<Float>.zero
     @AppStorage("PushNMove.controlMode.v1")
@@ -60,6 +61,7 @@ struct ContentView: View {
             && !showingQRImport && !gameState.isComplete && activeFall == nil
             && activeManholeTraversal == nil
             && activePulloutSwitchActivation == nil
+            && activeResetSwitchActivation == nil
     }
 
     var body: some View {
@@ -159,6 +161,11 @@ struct ContentView: View {
                     in: board,
                     from: level,
                     activeID: activePulloutSwitchActivation?.pulloutSwitch.id
+                )
+                ResetSwitchRenderer.sync(
+                    in: board,
+                    from: level,
+                    activeID: activeResetSwitchActivation?.resetSwitch.id
                 )
 
 
@@ -786,6 +793,7 @@ struct ContentView: View {
         activeFall = nil
         activeManholeTraversal = nil
         activePulloutSwitchActivation = nil
+        activeResetSwitchActivation = nil
         characterLandingOffset = .zero
         characterMotionToken += 1
         boardSceneRevision += 1
@@ -801,6 +809,7 @@ struct ContentView: View {
         activeFall = nil
         activeManholeTraversal = nil
         activePulloutSwitchActivation = nil
+        activeResetSwitchActivation = nil
         characterLandingOffset = .zero
         characterMotionToken += 1
         boardSceneRevision += 1
@@ -817,6 +826,7 @@ struct ContentView: View {
         activeFall = nil
         activeManholeTraversal = nil
         activePulloutSwitchActivation = nil
+        activeResetSwitchActivation = nil
         characterLandingOffset = .zero
         characterMotionToken += 1
         boardSceneRevision += 1
@@ -829,6 +839,8 @@ struct ContentView: View {
                 during: activeManholeTraversal
               ), CharacterMotion.acceptsPulloutSwitchInput(
                 during: activePulloutSwitchActivation
+              ), CharacterMotion.acceptsResetSwitchInput(
+                during: activeResetSwitchActivation
               ) else { return }
 
         let before = gameState.player
@@ -866,6 +878,23 @@ struct ContentView: View {
                 guard characterMotionToken == presentationToken else { return }
                 visualPlayerState = nil
                 activePulloutSwitchActivation = nil
+                characterPose = .idle
+            }
+            return
+        }
+
+        if let activation = gameState.lastResetSwitchActivation {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            activeResetSwitchActivation = activation
+            visualPlayerState = activation.end
+            characterPose = .land
+            characterMotionToken += 1
+            let presentationToken = characterMotionToken
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(500))
+                guard characterMotionToken == presentationToken else { return }
+                visualPlayerState = nil
+                activeResetSwitchActivation = nil
                 characterPose = .idle
             }
             return

@@ -14,6 +14,7 @@ struct Level: Codable, Equatable {
     var cells: [LevelCell]
     var manholes: [Manhole]
     var pulloutSwitches: [PulloutSwitch]
+    var resetSwitches: [ResetSwitch]
 
     init(width: Int, height: Int) {
         self.width = width
@@ -24,10 +25,11 @@ struct Level: Codable, Equatable {
         )
         self.manholes = []
         self.pulloutSwitches = []
+        self.resetSwitches = []
     }
 
     private enum CodingKeys: String, CodingKey {
-        case width, height, cells, manholes, pulloutSwitches
+        case width, height, cells, manholes, pulloutSwitches, resetSwitches
     }
 
     init(from decoder: Decoder) throws {
@@ -40,6 +42,9 @@ struct Level: Codable, Equatable {
         ) ?? []
         pulloutSwitches = try container.decodeIfPresent(
             [PulloutSwitch].self, forKey: .pulloutSwitches
+        ) ?? []
+        resetSwitches = try container.decodeIfPresent(
+            [ResetSwitch].self, forKey: .resetSwitches
         ) ?? []
     }
 

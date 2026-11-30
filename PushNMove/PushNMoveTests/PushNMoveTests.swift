@@ -719,12 +719,13 @@ struct PushNMoveTests {
     
     @Test
     func catalogContainsTrainingAndDevelopmentLevels() {
-        #expect(LevelCatalog.levels.count == 13)
+        #expect(LevelCatalog.levels.count == 18)
         #expect(LevelCatalog.nextID(after: 1) == 2)
         #expect(LevelCatalog.nextID(after: 2) == 3)
         #expect(LevelCatalog.nextID(after: 3) == 32)
         #expect(LevelCatalog.nextID(after: 36) == 37)
-        #expect(LevelCatalog.nextID(after: 41) == nil)
+        #expect(LevelCatalog.nextID(after: 41) == 42)
+        #expect(LevelCatalog.nextID(after: 46) == nil)
     }
 
     @Test
@@ -4319,6 +4320,232 @@ struct PushNMoveTests {
         for id in 37...41 {
             let game = LevelCatalog.makeGame(for: id)
             solveDevelopmentSwitchLevel(game, id: id)
+            #expect(game.isComplete, "Development level \(id) was not solved")
+        }
+    }
+
+    // MARK: - Checkpoint 34: reset switches
+
+    private func makeResetSwitchGame() -> GameState {
+        var level = Level(width: 5, height: 2)
+        level.setCell(
+            x: 2, y: 1,
+            cell: .block(colorIndex: 1, pullDepth: 3, groupID: 7)
+        )
+        level.setCell(
+            x: 3, y: 1,
+            cell: .block(colorIndex: 1, pullDepth: 3, groupID: 7)
+        )
+        level.setCell(
+            x: 4, y: 0,
+            cell: .block(colorIndex: 4, pullDepth: 2)
+        )
+        level.resetSwitches = [ResetSwitch(column: 2, depth: 4)]
+        return GameState(
+            level: level,
+            start: PlayerState(column: 1, depth: 4, elevation: 0, facing: .right),
+            goal: LevelGoal(column: 4, depth: 1, elevation: 2)
+        )
+    }
+
+    @Test
+    func jumpingOntoResetSwitchRetractsEveryBlock() {
+        let game = makeResetSwitchGame()
+        game.handle(.jump)
+        #expect(game.level.cells.allSatisfy { !$0.isOccupied || $0.pullDepth == 0 })
+        #expect(game.player == PlayerState(
+            column: 2, depth: 4, elevation: 0, facing: .right
+        ))
+        #expect(game.moveCount == 1)
+        #expect(game.lastResetSwitchActivation?.affectedCells.count == 3)
+    }
+
+    @Test
+    func resetSwitchRequiresAJumpAndGroundPosition() {
+        let walking = makeResetSwitchGame()
+        walking.handle(.move(.right))
+        #expect(walking.level.cells.contains { $0.pullDepth > 0 })
+        #expect(walking.lastResetSwitchActivation == nil)
+
+        let elevated = makeResetSwitchGame()
+        elevated.player.elevation = 1
+        elevated.handle(.jump)
+        #expect(elevated.level.cells.contains { $0.pullDepth > 0 })
+        #expect(elevated.lastResetSwitchActivation == nil)
+    }
+
+    @Test
+    func resetSwitchHandlesRepeatedActivationSafely() {
+        let game = makeResetSwitchGame()
+        game.level.resetSwitches.append(ResetSwitch(column: 0, depth: 4))
+        game.handle(.jump)
+        game.handle(.move(.left))
+        game.handle(.jump)
+        #expect(game.level.cells.allSatisfy { !$0.isOccupied || $0.pullDepth == 0 })
+        #expect(game.lastResetSwitchActivation?.affectedCells.isEmpty == true)
+        #expect(game.player.column == 0)
+    }
+
+    @Test
+    func undoRestoresResetBlocksPlayerAndMoveCount() {
+        let game = makeResetSwitchGame()
+        let before = game.level
+        let player = game.player
+        game.handle(.jump)
+        #expect(game.canUndo)
+        game.handle(.undo)
+        #expect(game.level == before)
+        #expect(game.player == player)
+        #expect(game.moveCount == 0)
+        #expect(game.lastResetSwitchActivation?.end == player)
+    }
+
+    @Test
+    func resetButtonStillRestoresAuthoredDepthAndClearsHistory() {
+        let game = makeResetSwitchGame()
+        game.handle(.jump)
+        #expect(game.level.cells.allSatisfy { !$0.isOccupied || $0.pullDepth == 0 })
+        game.handle(.reset)
+        #expect(game.level.cells.filter(\.isOccupied).map(\.pullDepth).sorted() == [2, 3, 3])
+        #expect(game.player.column == 1)
+        #expect(game.moveCount == 0)
+        #expect(!game.canUndo)
+    }
+
+    @Test
+    func resetSwitchClosesManholesAndClearsPulloutResults() {
+        let game = makeResetSwitchGame()
+        let source = Manhole(column: 2, row: 1, colorIndex: 2)
+        let destination = Manhole(column: 3, row: 1, colorIndex: 2)
+        game.level.manholes = [source, destination]
+        game.level.pulloutSwitches = [
+            PulloutSwitch(column: 4, row: 0, colorIndex: 1)
+        ]
+        #expect(game.isManholeExposed(source))
+        game.handle(.jump)
+        #expect(!game.isManholeExposed(source))
+        #expect(!game.isManholeExposed(destination))
+        #expect(game.level.cells.allSatisfy { !$0.isOccupied || $0.pullDepth == 0 })
+    }
+
+    @Test
+    func resetPresentationProtectsInputAndHasStablePosition() {
+        let game = makeResetSwitchGame()
+        let resetSwitch = game.level.resetSwitches[0]
+        let position = ResetSwitchRenderer.position(for: resetSwitch, in: game.level)
+        #expect(position.x.isFinite && position.y.isFinite && position.z.isFinite)
+        let activation = ResetSwitchActivation(
+            resetSwitch: resetSwitch,
+            affectedCells: [],
+            start: game.player,
+            end: game.player
+        )
+        #expect(!CharacterMotion.acceptsResetSwitchInput(during: activation))
+        #expect(CharacterMotion.acceptsResetSwitchInput(during: nil))
+    }
+
+    @Test
+    func nativeAndQRRoundTripsPreserveAllThreeGadgets() throws {
+        var level = Level(width: 4, height: 2)
+        level.setCell(x: 0, y: 1, cell: .block(colorIndex: 0))
+        level.setCell(x: 1, y: 1, cell: .block(colorIndex: 1))
+        level.setCell(x: 2, y: 1, cell: .block(colorIndex: 1))
+        level.setCell(x: 3, y: 0, cell: .block(colorIndex: 4))
+        level.manholes = [
+            Manhole(column: 1, row: 1, colorIndex: 2),
+            Manhole(column: 2, row: 1, colorIndex: 2)
+        ]
+        level.pulloutSwitches = [PulloutSwitch(column: 0, row: 1, colorIndex: 1)]
+        level.resetSwitches = [ResetSwitch(column: 3, depth: 4)]
+        let saved = SavedCustomLevel(
+            id: UUID(), name: "All Gadgets", level: level,
+            goalColumn: 3, savedAt: Date()
+        )
+        let native = try LevelFileCodec.decode(LevelFileCodec.encode(saved))
+        let qr = try LevelShareCodec.decode(LevelShareCodec.encode(saved))
+        #expect(native.level.resetSwitches.map { [$0.column, $0.depth] } == [[3, 4]])
+        #expect(qr.level.manholes.count == 2)
+        #expect(qr.level.pulloutSwitches.count == 1)
+        #expect(qr.level.resetSwitches.map { [$0.column, $0.depth] } == [[3, 4]])
+    }
+
+    @Test
+    func codecsRejectMalformedResetSwitches() {
+        var level = Level(width: 3, height: 2)
+        level.setCell(x: 0, y: 1, cell: .block(colorIndex: 1))
+        level.setCell(x: 2, y: 0, cell: .block(colorIndex: 4))
+        level.resetSwitches = [ResetSwitch(column: 8, depth: 0)]
+        let saved = SavedCustomLevel(
+            id: UUID(), name: "Invalid Reset", level: level,
+            goalColumn: 2, savedAt: Date()
+        )
+        #expect(throws: LevelFileError.invalidLevel) {
+            _ = try LevelFileCodec.encode(saved)
+        }
+        #expect(throws: LevelShareError.invalidLevel) {
+            _ = try LevelShareCodec.encode(saved)
+        }
+    }
+
+    @Test
+    func legacyLevelJSONDefaultsToNoResetSwitches() throws {
+        let data = """
+        {"width":1,"height":1,"cells":[{"isOccupied":true,"colorIndex":0,"pullDepth":0,"groupID":0}]}
+        """.data(using: .utf8)!
+        let level = try JSONDecoder().decode(Level.self, from: data)
+        #expect(level.resetSwitches.isEmpty)
+    }
+
+    @Test
+    func resetDevelopmentLevelsStartRetractedWithAttachedFlags() {
+        for id in 42...46 {
+            let game = LevelCatalog.makeGame(for: id)
+            #expect(game.level.cells.allSatisfy { !$0.isOccupied || $0.pullDepth == 0 })
+            #expect(game.level.resetSwitches.count == 1)
+            #expect(game.goal?.flagBlockCell(in: game.level) != nil)
+        }
+    }
+
+    private func solveDevelopmentResetLevel(_ game: GameState, id: Int) {
+        // Build once, deliberately reset from the front floor switch, rebuild,
+        // then finish using the corresponding Checkpoint 33 route.
+        game.handle(.move(.up))
+        game.handle(.pull)
+        game.handle(.jump)
+        game.handle(.move(.down))
+        game.handle(.move(.down))
+        game.handle(.move(.down))
+        game.handle(.jump)
+
+        for _ in 0..<4 { game.handle(.move(.up)) }
+        game.handle(.pull)
+        game.handle(.jump)
+        if id == 44 { game.handle(.move(.right)) }
+        game.handle(.move(.down))
+        game.handle(.move(.down))
+        game.handle(.move(.down))
+
+        if id >= 45 {
+            game.handle(.move(.right))
+            game.handle(.move(.right))
+            game.handle(.move(.up))
+            game.handle(.jump)
+            game.handle(.jump)
+            game.handle(.move(.right))
+        } else {
+            let rightSteps = id == 44 ? 2 : 3
+            for _ in 0..<rightSteps { game.handle(.move(.right)) }
+            game.handle(.move(.up))
+            game.handle(.jump)
+            game.handle(.move(.right))
+        }
+    }
+
+    @Test
+    func everyDevelopmentResetLevelUsesResetAndReachesFlag() {
+        for id in 42...46 {
+            let game = LevelCatalog.makeGame(for: id)
+            solveDevelopmentResetLevel(game, id: id)
             #expect(game.isComplete, "Development level \(id) was not solved")
         }
     }

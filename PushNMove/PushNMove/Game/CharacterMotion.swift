@@ -114,6 +114,12 @@ enum CharacterMotion {
         activation == nil
     }
 
+    static func acceptsResetSwitchInput(
+        during activation: ResetSwitchActivation?
+    ) -> Bool {
+        activation == nil
+    }
+
     /// A precise action result chooses the pose, not UI text and not how
     /// the block renderer happens to animate.
     static func pose(
