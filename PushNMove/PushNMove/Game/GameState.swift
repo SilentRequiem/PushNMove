@@ -168,20 +168,24 @@ final class GameState {
     }
 
 
-    /// Finds a block in front of or beside the player.
-    var targetBlock: (x: Int, y: Int)? {
+    /// Resolves one unambiguous reachable surface in the facing direction.
+    var targetContact: BlockContact? {
         let row = level.height - 1 - player.elevation
         let targetColumn: Int
+        let face: BlockContactFace
 
         switch player.facing {
         case .up:
             targetColumn = player.column
+            face = .front
 
         case .left:
             targetColumn = player.column - 1
+            face = .right
 
         case .right:
             targetColumn = player.column + 1
+            face = .left
 
         case .down:
             return nil
@@ -208,7 +212,15 @@ final class GameState {
             }
         }
 
-        return (targetColumn, row)
+        return BlockContact(
+            cell: GridCellPosition(x: targetColumn, y: row),
+            face: face,
+            grabDirection: player.facing
+        )
+    }
+
+    var targetBlock: (x: Int, y: Int)? {
+        targetContact.map { ($0.cell.x, $0.cell.y) }
     }
 
 
@@ -606,6 +618,14 @@ final class GameState {
             afterPlayer: player,
             beforeGrabbedTarget: beforeGrabbedTarget,
             afterGrabbedTarget: grabbedTarget,
+            beforeContact: contact(
+                for: beforeGrabbedTarget,
+                facing: beforePlayer.facing
+            ),
+            afterContact: contact(
+                for: grabbedTarget,
+                facing: player.facing
+            ),
             forwardWaypoints: waypoints,
             blockChanges: blockChanges,
             gadget: gadget,
@@ -613,6 +633,21 @@ final class GameState {
             completedBefore: completedBefore,
             completedAfter: isComplete
         )
+    }
+
+    private func contact(
+        for target: GridCellPosition?,
+        facing: GridDirection
+    ) -> BlockContact? {
+        guard let target else { return nil }
+        let face: BlockContactFace
+        switch facing {
+        case .up: face = .front
+        case .left: face = .right
+        case .right: face = .left
+        case .down: return nil
+        }
+        return BlockContact(cell: target, face: face, grabDirection: facing)
     }
 
 

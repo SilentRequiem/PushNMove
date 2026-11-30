@@ -108,6 +108,31 @@ enum LevelCatalog {
             id: 46,
             title: "Gadget Recovery",
             description: "Recover, rebuild, and use the portal to reach the flag."
+        ),
+        TrainingLevel(
+            id: 47,
+            title: "Around the Side",
+            description: "Expose a block, move beside it, and take a side grip."
+        ),
+        TrainingLevel(
+            id: 48,
+            title: "Side Push and Pull",
+            description: "Use the side face to adjust depth in both directions."
+        ),
+        TrainingLevel(
+            id: 49,
+            title: "Side by Side",
+            description: "Move a connected group while holding its exposed side."
+        ),
+        TrainingLevel(
+            id: 50,
+            title: "No Room to Push",
+            description: "Approach the open side and recognize blocked clearance."
+        ),
+        TrainingLevel(
+            id: 51,
+            title: "Gadget Side Route",
+            description: "Use a side grip while keeping a manhole route aligned."
         )
     ]
 
@@ -139,6 +164,8 @@ enum LevelCatalog {
             return makePulloutSwitchTest(id: id)
         case 42...46:
             return makeResetSwitchTest(id: id)
+        case 47...51:
+            return makeAdvancedInteractionTest(id: id)
 
         default:
             return GameState.firstPlayableLevel()
@@ -352,7 +379,9 @@ enum LevelCatalog {
 
         let source = makePulloutSwitchTest(id: sourceID)
         var board = source.level
-        board.resetSwitches = [ResetSwitch(column: 1, depth: 5)]
+        // One walk and one jump from the common starting depth so the floor
+        // switch stays visible inside the useful play area.
+        board.resetSwitches = [ResetSwitch(column: 1, depth: 4)]
 
         if id == 46 {
             // A second color makes the recovery path combine every gadget type.
@@ -363,5 +392,47 @@ enum LevelCatalog {
         }
 
         return GameState(level: board, start: source.player, goal: source.goal)
+    }
+
+    /// Development puzzles for exposed-side interaction. The player must first
+    /// pull the featured group from the front; authored depths remain zero.
+    private static func makeAdvancedInteractionTest(id: Int) -> GameState {
+        var board = Level(width: 6, height: 2)
+        let lowerRow = board.height - 1
+        board.setCell(x: 2, y: lowerRow, cell: .block(
+            colorIndex: 2,
+            groupID: id == 49 ? 49 : 0
+        ))
+        board.setCell(x: 4, y: lowerRow, cell: .block(colorIndex: 1))
+
+        if id == 49 {
+            board.setCell(x: 3, y: lowerRow, cell: .block(
+                colorIndex: 2,
+                groupID: 49
+            ))
+        }
+        if id == 50 {
+            // This neighbor demonstrates that character clearance, rather than
+            // the selected group's depth limit, can stop a side push.
+            board.setCell(x: 1, y: lowerRow, cell: .block(colorIndex: 3))
+        }
+        if id == 51 {
+            board.setCell(x: 5, y: 0, cell: .block(colorIndex: 1))
+            board.manholes = [
+                Manhole(column: 2, row: lowerRow, colorIndex: 3),
+                Manhole(column: 5, row: 0, colorIndex: 3)
+            ]
+        }
+
+        return GameState(
+            level: board,
+            start: PlayerState(
+                column: 2,
+                depth: 2,
+                elevation: 0,
+                facing: .up
+            ),
+            goal: LevelGoal(column: 4, depth: 1, elevation: 1)
+        )
     }
 }

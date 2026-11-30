@@ -1,5 +1,17 @@
 import Foundation
 
+enum BlockContactFace: Equatable {
+    case front
+    case left
+    case right
+}
+
+struct BlockContact: Equatable {
+    let cell: GridCellPosition
+    let face: BlockContactFace
+    let grabDirection: GridDirection
+}
+
 enum GameActionKind: Equatable {
     case walk(GridDirection)
     case turn(GridDirection)
@@ -53,6 +65,8 @@ struct GameActionEvent: Equatable {
     let afterPlayer: PlayerState
     let beforeGrabbedTarget: GridCellPosition?
     let afterGrabbedTarget: GridCellPosition?
+    let beforeContact: BlockContact?
+    let afterContact: BlockContact?
     let forwardWaypoints: [ActionWaypoint]
     let blockChanges: [BlockDepthChange]
     let gadget: GadgetActionMetadata?
@@ -73,6 +87,8 @@ extension GameActionEvent {
             afterPlayer: player,
             beforeGrabbedTarget: nil,
             afterGrabbedTarget: nil,
+            beforeContact: nil,
+            afterContact: nil,
             forwardWaypoints: [],
             blockChanges: [],
             gadget: nil,

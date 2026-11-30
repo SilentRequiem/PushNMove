@@ -719,13 +719,14 @@ struct PushNMoveTests {
     
     @Test
     func catalogContainsTrainingAndDevelopmentLevels() {
-        #expect(LevelCatalog.levels.count == 18)
+        #expect(LevelCatalog.levels.count == 23)
         #expect(LevelCatalog.nextID(after: 1) == 2)
         #expect(LevelCatalog.nextID(after: 2) == 3)
         #expect(LevelCatalog.nextID(after: 3) == 32)
         #expect(LevelCatalog.nextID(after: 36) == 37)
         #expect(LevelCatalog.nextID(after: 41) == 42)
-        #expect(LevelCatalog.nextID(after: 46) == nil)
+        #expect(LevelCatalog.nextID(after: 46) == 47)
+        #expect(LevelCatalog.nextID(after: 51) == nil)
     }
 
     @Test
@@ -4773,5 +4774,118 @@ struct PushNMoveTests {
         await task.value
         #expect(!controller.isRewinding)
         #expect(controller.visualPlayerState == game.player)
+    }
+
+    // MARK: - Checkpoint 35: advanced block interactions
+
+    @Test
+    func directionalTargetingRecordsTheContactFace() {
+        var board = Level(width: 5, height: 2)
+        board.setCell(
+            x: 2, y: 1,
+            cell: .block(colorIndex: 1, pullDepth: 2)
+        )
+
+        let front = GameState(
+            level: board,
+            start: PlayerState(column: 2, depth: 3, elevation: 0, facing: .up)
+        )
+        #expect(front.targetContact?.face == .front)
+
+        let leftSide = GameState(
+            level: board,
+            start: PlayerState(column: 1, depth: 2, elevation: 0, facing: .right)
+        )
+        #expect(leftSide.targetContact?.face == .left)
+
+        let rightSide = GameState(
+            level: board,
+            start: PlayerState(column: 3, depth: 2, elevation: 0, facing: .left)
+        )
+        #expect(rightSide.targetContact?.face == .right)
+
+        let behind = GameState(
+            level: board,
+            start: PlayerState(column: 2, depth: 1, elevation: 0, facing: .down)
+        )
+        #expect(behind.targetContact == nil)
+    }
+
+    @Test
+    func sideGrabAndPullRecordContactForRewind() {
+        var board = Level(width: 5, height: 2)
+        board.setCell(
+            x: 2, y: 1,
+            cell: .block(colorIndex: 1, pullDepth: 1)
+        )
+        let game = GameState(
+            level: board,
+            start: PlayerState(column: 1, depth: 1, elevation: 0, facing: .right)
+        )
+
+        game.handle(.grab)
+        #expect(game.isGrabbing)
+        #expect(game.latestActionEvent?.afterContact?.face == .left)
+        game.handle(.move(.down))
+
+        let pull = game.latestActionEvent
+        #expect(pull?.kind == .pull)
+        #expect(pull?.beforeContact?.face == .left)
+        #expect(pull?.afterContact?.grabDirection == .right)
+        #expect(pull?.movesSimultaneouslyWithBlocks == true)
+
+        _ = game.rewindOne()
+        #expect(game.player.facing == .right)
+        #expect(game.player.depth == 1)
+        #expect(game.isGrabbing)
+        #expect(game.targetContact?.face == .left)
+    }
+
+    @Test
+    func advancedDevelopmentLevelsStartRetractedWithAttachedGoals() {
+        for id in 47...51 {
+            let game = LevelCatalog.makeGame(for: id)
+            #expect(game.level.cells.allSatisfy { !$0.isOccupied || $0.pullDepth == 0 })
+            #expect(game.goal != nil)
+            if let goal = game.goal {
+                let row = game.level.height - goal.elevation
+                #expect(game.level.cell(x: goal.column, y: row)?.isOccupied == true)
+            }
+        }
+    }
+
+    @Test
+    func advancedDevelopmentLevelsHaveAValidatedFlagRoute() {
+        for id in 47...51 {
+            let game = LevelCatalog.makeGame(for: id)
+            [
+                PlayerAction.move(.right),
+                .move(.right),
+                .move(.up),
+                .grab,
+                .move(.down),
+                .move(.down),
+                .releaseGrab,
+                .jump,
+                .move(.up),
+                .move(.down)
+            ].forEach(game.handle)
+            #expect(
+                game.isComplete,
+                "Level \(id) ended at \(game.player): \(game.statusText)"
+            )
+        }
+    }
+
+    @Test
+    func developmentResetSwitchIsReachableFromItsStart() {
+        for id in 42...46 {
+            let game = LevelCatalog.makeGame(for: id)
+            #expect(game.level.resetSwitches.first?.depth == 4)
+            game.handle(.move(.down))
+            game.handle(.jump)
+            #expect(game.lastResetSwitchActivation != nil)
+            #expect(game.player.depth == 4)
+        }
     }
 }
