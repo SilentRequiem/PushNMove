@@ -3754,23 +3754,56 @@ struct PushNMoveTests {
 
     private func makeManholeGame(
         destinationCovered: Bool = false,
-        includePartner: Bool = true
+        includePartner: Bool = true,
+        supportDepth: UInt8 = 2
     ) -> GameState {
         var level = Level(width: 5, height: 4)
-        level.setCell(x: 1, y: 3, cell: .block(colorIndex: 1, pullDepth: 2))
-        level.setCell(x: 3, y: 1, cell: .block(colorIndex: 2, pullDepth: 2))
+        level.setCell(
+            x: 1, y: 3,
+            cell: .block(colorIndex: 1, pullDepth: supportDepth)
+        )
+        level.setCell(
+            x: 3, y: 1,
+            cell: .block(colorIndex: 2, pullDepth: supportDepth)
+        )
         let source = Manhole(column: 1, row: 3, colorIndex: 1)
         level.manholes = [source]
         if includePartner {
             level.manholes.append(Manhole(column: 3, row: 1, colorIndex: 1))
         }
         if destinationCovered {
-            level.setCell(x: 3, y: 0, cell: .block(colorIndex: 0, pullDepth: 2))
+            level.setCell(
+                x: 3, y: 0,
+                cell: .block(colorIndex: 0, pullDepth: supportDepth)
+            )
         }
         return GameState(
             level: level,
-            start: PlayerState(column: 1, depth: 2, elevation: 1, facing: .up)
+            start: PlayerState(
+                column: 1,
+                depth: Int(supportDepth),
+                elevation: 1,
+                facing: .up
+            )
         )
+    }
+
+    private func solveDevelopmentManholeLevel(_ game: GameState) {
+        game.handle(.move(.up))
+        game.handle(.pull)
+        game.handle(.move(.right))
+        game.handle(.move(.right))
+        game.handle(.move(.right))
+        game.handle(.move(.up))
+        game.handle(.pull)
+        game.handle(.move(.left))
+        game.handle(.move(.left))
+        game.handle(.move(.left))
+        game.handle(.move(.down))
+        game.handle(.move(.up))
+        game.handle(.jump)
+        game.handle(.jump)
+        game.handle(.move(.right))
     }
 
     @Test
@@ -3853,6 +3886,8 @@ struct PushNMoveTests {
         game.handle(.undo)
         #expect(game.player == start)
         #expect(game.moveCount == 0)
+        #expect(game.lastManholeTraversal?.start.column == 3)
+        #expect(game.lastManholeTraversal?.end == start)
         game.handle(.jump)
         game.handle(.reset)
         #expect(game.player == start)
@@ -3919,5 +3954,103 @@ struct PushNMoveTests {
         game.handle(.jump)
         #expect(game.lastManholeTraversal == nil)
         #expect(game.player == before || game.player.elevation > before.elevation)
+    }
+
+    @Test
+    func retractedManholesAreMarkedButCannotBeEntered() {
+        let game = makeManholeGame(supportDepth: 0)
+        let source = game.level.manholes[0]
+        #expect(!game.isManholeExposed(source))
+        let before = game.player
+        game.handle(.jump)
+        #expect(game.player == before)
+
+        let layer = ManholeRenderer.makeLayer(from: game.level)
+        #expect(layer.findEntity(named: BlockMechanicIndicator.rootName) != nil)
+        #expect(layer.findEntity(named: BlockMechanicIndicator.symbolName) != nil)
+    }
+
+    @Test
+    func extendingBothSupportsEnablesTraversalAndRetractionDisablesIt() {
+        let game = makeManholeGame(supportDepth: 0)
+        let source = game.level.manholes[0]
+        let destination = game.level.manholes[1]
+        for manhole in [source, destination] {
+            guard var cell = game.level.cell(
+                x: manhole.column, y: manhole.row
+            ) else {
+                Issue.record("Missing manhole support")
+                return
+            }
+            cell.pullDepth = 1
+            game.level.setCell(x: manhole.column, y: manhole.row, cell: cell)
+        }
+        #expect(game.isManholeExposed(source))
+        #expect(game.isManholeExposed(destination))
+
+        game.player = PlayerState(
+            column: 1, depth: 1, elevation: 1, facing: .up
+        )
+        game.handle(.jump)
+        #expect(game.player.column == 3)
+
+        guard var destinationCell = game.level.cell(x: 3, y: 1) else {
+            Issue.record("Missing destination support")
+            return
+        }
+        destinationCell.pullDepth = 0
+        game.level.setCell(x: 3, y: 1, cell: destinationCell)
+        #expect(!game.isManholeExposed(destination))
+    }
+
+    @Test
+    func developmentLevelsStartRetractedAndResetTheirDepths() {
+        for id in 32...36 {
+            let game = LevelCatalog.makeGame(for: id)
+            #expect(game.level.cells.allSatisfy { $0.pullDepth == 0 })
+            game.handle(.move(.up))
+            game.handle(.pull)
+            #expect(game.level.cells.contains { $0.pullDepth > 0 })
+            game.handle(.reset)
+            #expect(game.level.cells.allSatisfy { $0.pullDepth == 0 })
+        }
+    }
+
+    @Test
+    func developmentFlagsAttachToTheirGoalBlocks() {
+        for id in 32...36 {
+            let game = LevelCatalog.makeGame(for: id)
+            let support = game.goal?.flagBlockCell(in: game.level)
+            #expect(support == GridCellPosition(x: 5, y: 2))
+            #expect(game.goal.flatMap {
+                GoalFlag.facePosition(for: $0, in: game.level)
+            } != nil)
+        }
+    }
+
+    @Test
+    func everyDevelopmentManholeLevelCanReachItsFlag() {
+        for id in 32...36 {
+            let game = LevelCatalog.makeGame(for: id)
+            solveDevelopmentManholeLevel(game)
+            #expect(game.isComplete, "Development level \(id) was not solved")
+            #expect(game.player == PlayerState(
+                column: 5, depth: 1, elevation: 3, facing: .right
+            ))
+        }
+    }
+
+    @Test
+    func mechanicIndicatorTracksTheSupportingFrontFace() {
+        let level = makeManholeGame().level
+        let source = level.manholes[0]
+        let depth = level.cell(x: source.column, y: source.row)?.pullDepth ?? 0
+        let position = BlockMechanicIndicator.frontPosition(
+            column: source.column,
+            row: source.row,
+            pullDepth: depth,
+            in: level
+        )
+        #expect(position.z == BoardRenderer.frontZ(for: depth) + 0.006)
     }
 }

@@ -192,38 +192,43 @@ enum LevelCatalog {
         let destinationRow = 2
         board.setCell(
             x: 1, y: sourceRow,
-            cell: .block(colorIndex: 1, pullDepth: id == 35 ? 1 : 2)
+            cell: .block(colorIndex: 1)
         )
-        board.setCell(
-            x: 4, y: destinationRow,
-            cell: .block(colorIndex: 2, pullDepth: 2)
-        )
+
+        // The destination column is one connected movable group. Pulling its
+        // bottom face exposes the higher manhole and its adjacent goal block.
+        for row in destinationRow...sourceRow {
+            board.setCell(x: 4, y: row, cell: .block(colorIndex: 2))
+        }
+        board.setCell(x: 5, y: destinationRow, cell: .block(colorIndex: 2))
         board.manholes = [
             Manhole(column: 1, row: sourceRow, colorIndex: 1),
             Manhole(column: 4, row: destinationRow, colorIndex: 1)
         ]
 
         if id == 33 {
-            board.setCell(x: 0, y: 3, cell: .block(colorIndex: 3, pullDepth: 1))
-            board.setCell(x: 5, y: 1, cell: .block(colorIndex: 4, pullDepth: 1))
+            board.setCell(x: 0, y: sourceRow, cell: .block(colorIndex: 3))
+            board.setCell(x: 2, y: sourceRow, cell: .block(colorIndex: 4))
             board.manholes += [
-                Manhole(column: 0, row: 3, colorIndex: 2),
-                Manhole(column: 5, row: 1, colorIndex: 2)
+                Manhole(column: 0, row: sourceRow, colorIndex: 2),
+                Manhole(column: 2, row: sourceRow, colorIndex: 2)
             ]
         }
         if id == 34 {
-            board.setCell(x: 4, y: 1, cell: .block(colorIndex: 0, pullDepth: 2))
+            // The retracted block above demonstrates destination obstruction;
+            // pulling the manhole group one step exposes its top surface.
+            board.setCell(x: 4, y: 1, cell: .block(colorIndex: 0))
         }
 
         return GameState(
             level: board,
             start: PlayerState(
                 column: 1,
-                depth: id == 35 ? 1 : 2,
-                elevation: board.height - sourceRow,
+                depth: 2,
+                elevation: 0,
                 facing: .up
             ),
-            goal: LevelGoal(column: 5, depth: 2, elevation: 3)
+            goal: LevelGoal(column: 5, depth: 1, elevation: 3)
         )
     }
 }

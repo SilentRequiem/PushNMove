@@ -29,7 +29,8 @@ enum ManholeRenderer {
 
     static func isExposed(_ manhole: Manhole, in level: Level) -> Bool {
         guard let support = level.cell(x: manhole.column, y: manhole.row),
-              support.isOccupied else { return false }
+              support.isOccupied,
+              support.pullDepth > 0 else { return false }
         guard manhole.row > 0,
               let above = level.cell(x: manhole.column, y: manhole.row - 1),
               above.isOccupied else { return true }
@@ -42,21 +43,36 @@ enum ManholeRenderer {
             guard let position = position(for: manhole, in: level) else { continue }
             let root = Entity()
             root.name = "Manhole_\(manhole.id.uuidString)"
-            root.position = position
             let color = color(for: manhole.colorIndex)
+
+            let badge = BlockMechanicIndicator.makeManholeBadge(color: color)
+            guard let support = level.cell(
+                x: manhole.column, y: manhole.row
+            ) else { continue }
+            badge.position = BlockMechanicIndicator.frontPosition(
+                column: manhole.column,
+                row: manhole.row,
+                pullDepth: support.pullDepth,
+                in: level
+            )
+            root.addChild(badge)
+
+            let openingRoot = Entity()
+            openingRoot.name = "ManholeOpening"
+            openingRoot.position = position
             let rim = ModelEntity(
                 mesh: .generateCylinder(height: 0.006, radius: 0.034),
                 materials: [SimpleMaterial(
                     color: color, roughness: 0.3, isMetallic: true
                 )]
             )
-            root.addChild(rim)
+            openingRoot.addChild(rim)
             let opening = ModelEntity(
                 mesh: .generateCylinder(height: 0.007, radius: 0.025),
                 materials: [UnlitMaterial(color: .black)]
             )
             opening.position.y = 0.004
-            root.addChild(opening)
+            openingRoot.addChild(opening)
             if !isExposed(manhole, in: level) {
                 let lid = ModelEntity(
                     mesh: .generateCylinder(height: 0.006, radius: 0.027),
@@ -66,8 +82,9 @@ enum ManholeRenderer {
                     )]
                 )
                 lid.position.y = 0.008
-                root.addChild(lid)
+                openingRoot.addChild(lid)
             }
+            root.addChild(openingRoot)
             layer.addChild(root)
         }
     }

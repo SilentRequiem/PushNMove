@@ -26,6 +26,7 @@ final class GameState {
         let player: PlayerState
         let moveCount: Int
         let reachedFlagByWalking: Bool
+        let manholeTraversal: ManholeTraversal?
     }
 
     private var undoStack: [Snapshot] = []
@@ -272,7 +273,8 @@ final class GameState {
             level: level,
             player: player,
             moveCount: moveCount,
-            reachedFlagByWalking: reachedFlagByWalking
+            reachedFlagByWalking: reachedFlagByWalking,
+            manholeTraversal: nil
         )
         let heldBeforeAction = isGrabbing
 
@@ -335,7 +337,15 @@ final class GameState {
                 moveCount += 1
             }
 
-            undoStack.append(before)
+            undoStack.append(
+                Snapshot(
+                    level: before.level,
+                    player: before.player,
+                    moveCount: before.moveCount,
+                    reachedFlagByWalking: before.reachedFlagByWalking,
+                    manholeTraversal: lastManholeTraversal
+                )
+            )
 
             // Keep only the most recent 100 actions.
             if undoStack.count > Self.maxHistorySteps {
@@ -359,11 +369,21 @@ final class GameState {
             return
         }
 
+        let currentPlayer = player
         level = previous.level
         player = previous.player
         moveCount = previous.moveCount
         reachedFlagByWalking = previous.reachedFlagByWalking
-        lastManholeTraversal = nil
+        if let traversal = previous.manholeTraversal {
+            lastManholeTraversal = ManholeTraversal(
+                source: traversal.destination,
+                destination: traversal.source,
+                start: currentPlayer,
+                end: previous.player
+            )
+        } else {
+            lastManholeTraversal = nil
+        }
         statusText = "Undid the last action."
     }
 
@@ -626,7 +646,8 @@ final class GameState {
 
     func isManholeExposed(_ manhole: Manhole) -> Bool {
         guard let support = level.cell(x: manhole.column, y: manhole.row),
-              support.isOccupied else { return false }
+              support.isOccupied,
+              support.pullDepth > 0 else { return false }
 
         guard manhole.row > 0,
               let above = level.cell(x: manhole.column, y: manhole.row - 1),
