@@ -58,6 +58,31 @@ enum LevelCatalog {
             id: 36,
             title: "Portal to the Flag",
             description: "Use a manhole to reach the final flag route."
+        ),
+        TrainingLevel(
+            id: 37,
+            title: "Pullout Power",
+            description: "Step on the switch to fully extend its matching blocks."
+        ),
+        TrainingLevel(
+            id: 38,
+            title: "Two Colors",
+            description: "Use two colored switches to build the complete route."
+        ),
+        TrainingLevel(
+            id: 39,
+            title: "One-to-Many",
+            description: "One switch extends separate groups of the same color."
+        ),
+        TrainingLevel(
+            id: 40,
+            title: "Rising Switch",
+            description: "Ride safely as the switch's own block extends."
+        ),
+        TrainingLevel(
+            id: 41,
+            title: "Switch the Portals",
+            description: "Extend matching manholes, then portal to the flag."
         )
     ]
 
@@ -85,6 +110,8 @@ enum LevelCatalog {
             return makeAcrossTheLedge()
         case 32...36:
             return makeManholeTest(id: id)
+        case 37...41:
+            return makePulloutSwitchTest(id: id)
 
         default:
             return GameState.firstPlayableLevel()
@@ -229,6 +256,59 @@ enum LevelCatalog {
                 facing: .up
             ),
             goal: LevelGoal(column: 5, depth: 1, elevation: 3)
+        )
+    }
+
+    /// Development puzzles for switch behavior. Every block begins retracted.
+    private static func makePulloutSwitchTest(id: Int) -> GameState {
+        var board = Level(width: 7, height: 3)
+        let floorRow = 2
+        let upperRow = 1
+
+        board.setCell(x: 1, y: floorRow, cell: .block(colorIndex: id == 40 ? 1 : 0))
+        board.setCell(x: 4, y: floorRow, cell: .block(colorIndex: 1))
+        board.setCell(x: 5, y: floorRow, cell: .block(colorIndex: id == 38 ? 2 : 1))
+        board.pulloutSwitches = [
+            PulloutSwitch(column: 1, row: floorRow, colorIndex: 1)
+        ]
+
+        if id == 38 {
+            board.setCell(x: 2, y: floorRow, cell: .block(colorIndex: 0))
+            board.pulloutSwitches.append(
+                PulloutSwitch(column: 2, row: floorRow, colorIndex: 2)
+            )
+        }
+
+        if id == 39 {
+            // A separate matching group confirms color-wide activation.
+            board.setCell(x: 2, y: floorRow, cell: .block(colorIndex: 1))
+        }
+
+        var goalColumn = 5
+        if id == 41 {
+            board.setCell(x: 3, y: floorRow, cell: .block(colorIndex: 1))
+            board.setCell(x: 5, y: upperRow, cell: .block(colorIndex: 1))
+            board.setCell(x: 6, y: upperRow, cell: .block(colorIndex: 1))
+            board.manholes = [
+                Manhole(column: 3, row: floorRow, colorIndex: 2),
+                Manhole(column: 5, row: upperRow, colorIndex: 2)
+            ]
+            goalColumn = 6
+        }
+
+        return GameState(
+            level: board,
+            start: PlayerState(
+                column: 1,
+                depth: 2,
+                elevation: 0,
+                facing: .up
+            ),
+            goal: LevelGoal(
+                column: goalColumn,
+                depth: 1,
+                elevation: id == 41 ? 2 : 1
+            )
         )
     }
 }

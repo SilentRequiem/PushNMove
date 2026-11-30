@@ -27,6 +27,7 @@ final class GameState {
         let moveCount: Int
         let reachedFlagByWalking: Bool
         let manholeTraversal: ManholeTraversal?
+        let pulloutSwitchActivation: PulloutSwitchActivation?
     }
 
     private var undoStack: [Snapshot] = []
@@ -104,6 +105,7 @@ final class GameState {
     // Actual movement, jumps and block changes, excluding turns in place.
     private(set) var moveCount = 0
     private(set) var lastManholeTraversal: ManholeTraversal?
+    private(set) var lastPulloutSwitchActivation: PulloutSwitchActivation?
 
     
     
@@ -254,6 +256,7 @@ final class GameState {
     /// Handles an action and saves its previous state when something changes.
     func handle(_ action: PlayerAction) {
         lastManholeTraversal = nil
+        lastPulloutSwitchActivation = nil
         
         
         // After winning, only Undo and Reset remain available.
@@ -274,7 +277,8 @@ final class GameState {
             player: player,
             moveCount: moveCount,
             reachedFlagByWalking: reachedFlagByWalking,
-            manholeTraversal: nil
+            manholeTraversal: nil,
+            pulloutSwitchActivation: nil
         )
         let heldBeforeAction = isGrabbing
 
@@ -343,7 +347,8 @@ final class GameState {
                     player: before.player,
                     moveCount: before.moveCount,
                     reachedFlagByWalking: before.reachedFlagByWalking,
-                    manholeTraversal: lastManholeTraversal
+                    manholeTraversal: lastManholeTraversal,
+                    pulloutSwitchActivation: lastPulloutSwitchActivation
                 )
             )
 
@@ -384,6 +389,16 @@ final class GameState {
         } else {
             lastManholeTraversal = nil
         }
+        if let activation = previous.pulloutSwitchActivation {
+            lastPulloutSwitchActivation = PulloutSwitchActivation(
+                pulloutSwitch: activation.pulloutSwitch,
+                affectedCells: activation.affectedCells,
+                start: currentPlayer,
+                end: previous.player
+            )
+        } else {
+            lastPulloutSwitchActivation = nil
+        }
         statusText = "Undid the last action."
     }
 
@@ -396,6 +411,7 @@ final class GameState {
         grabbedTarget = nil
         reachedFlagByWalking = false
         lastManholeTraversal = nil
+        lastPulloutSwitchActivation = nil
 
         undoStack.removeAll()
         statusText = "Level restarted."
@@ -568,6 +584,10 @@ final class GameState {
         next.elevation = landed
         player = next
 
+        if activatePulloutSwitchIfPresent() {
+            return
+        }
+
         statusText = fell
             ? "You fell to a lower surface."
             : "Moved one grid step."
@@ -594,7 +614,104 @@ final class GameState {
         }
 
         player = next
-        statusText = "Jumped onto a ledge."
+        if !activatePulloutSwitchIfPresent() {
+            statusText = "Jumped onto a ledge."
+        }
+    }
+
+    /// A top-side switch is pressed by landing on it. Every matching color is
+    /// extended as one atomic board change, including disconnected groups.
+    @discardableResult
+    private func activatePulloutSwitchIfPresent() -> Bool {
+        guard let pulloutSwitch = pulloutSwitch(at: player) else { return false }
+        guard isPulloutSwitchExposed(pulloutSwitch) else {
+            statusText = "Pull the switch block out before using it."
+            return true
+        }
+
+        let targets = level.cells.indices.compactMap { index -> GridCellPosition? in
+            let cell = level.cells[index]
+            guard cell.isOccupied,
+                  cell.colorIndex == pulloutSwitch.colorIndex,
+                  cell.pullDepth < Self.maxPullDepth else { return nil }
+            return GridCellPosition(x: index % level.width, y: index / level.width)
+        }
+        guard !targets.isEmpty else {
+            statusText = "The matching blocks are already fully extended."
+            return true
+        }
+
+        var nextLevel = level
+        for target in targets {
+            guard var cell = nextLevel.cell(x: target.x, y: target.y) else {
+                statusText = "The switch has an invalid target."
+                return true
+            }
+            cell.pullDepth = Self.maxPullDepth
+            nextLevel.setCell(x: target.x, y: target.y, cell: cell)
+        }
+
+        let landing = player
+        var nextPlayer = player
+        if player.elevation > 0 {
+            let support = GridCellPosition(
+                x: player.column,
+                y: level.height - player.elevation
+            )
+            if targets.contains(support) {
+                nextPlayer.depth = Int(Self.maxPullDepth)
+            }
+        }
+
+        guard inBounds(nextPlayer),
+              !isBlocked(nextPlayer, in: nextLevel),
+              hasSupport(nextPlayer, in: nextLevel) else {
+            statusText = "The matching blocks cannot extend safely."
+            return true
+        }
+
+        level = nextLevel
+        player = nextPlayer
+        lastPulloutSwitchActivation = PulloutSwitchActivation(
+            pulloutSwitch: pulloutSwitch,
+            affectedCells: targets,
+            start: landing,
+            end: nextPlayer
+        )
+        statusText = "The matching blocks pulled all the way out."
+        return true
+    }
+
+    private func pulloutSwitch(at position: PlayerState) -> PulloutSwitch? {
+        level.pulloutSwitches.first { pulloutSwitch in
+            guard let top = playerPosition(at: pulloutSwitch) else { return false }
+            return top.column == position.column
+                && top.depth == position.depth
+                && top.elevation == position.elevation
+        }
+    }
+
+    func isPulloutSwitchExposed(_ pulloutSwitch: PulloutSwitch) -> Bool {
+        guard let support = level.cell(
+            x: pulloutSwitch.column, y: pulloutSwitch.row
+        ), support.isOccupied, support.pullDepth > 0 else { return false }
+        guard pulloutSwitch.row > 0,
+              let above = level.cell(
+                x: pulloutSwitch.column, y: pulloutSwitch.row - 1
+              ), above.isOccupied else { return true }
+        return above.pullDepth < support.pullDepth
+    }
+
+    func playerPosition(at pulloutSwitch: PulloutSwitch) -> PlayerState? {
+        guard let support = level.cell(
+            x: pulloutSwitch.column, y: pulloutSwitch.row
+        ), support.isOccupied else { return nil }
+        return PlayerState(
+            column: pulloutSwitch.column,
+            depth: Int(support.pullDepth),
+            elevation: level.height - pulloutSwitch.row,
+            facing: .up
+        )
     }
 
     /// The original top-side gadget is entered with Jump. Both lids must be

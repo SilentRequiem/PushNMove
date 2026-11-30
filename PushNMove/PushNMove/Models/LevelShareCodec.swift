@@ -12,18 +12,37 @@ enum LevelShareCodec {
     static let prefix = "PNM1:"
     private static let legacyVersion: UInt8 = 1
     private static let manholeVersion: UInt8 = 2
+    private static let pulloutSwitchVersion: UInt8 = 3
     private static let maxTextLength = 800
 
     static func encode(_ saved: SavedCustomLevel) throws -> String {
         guard saved.isValid else { throw LevelShareError.invalidLevel }
+
+        let manholePositions = Set(saved.level.manholes.map {
+            GridCellPosition(x: $0.column, y: $0.row)
+        })
+        let switchPositions = Set(saved.level.pulloutSwitches.map {
+            GridCellPosition(x: $0.column, y: $0.row)
+        })
+        guard manholePositions.count == saved.level.manholes.count,
+              switchPositions.count == saved.level.pulloutSwitches.count,
+              manholePositions.isDisjoint(with: switchPositions) else {
+            throw LevelShareError.invalidLevel
+        }
 
         let nameBytes = Array(saved.name.utf8)
         guard !nameBytes.isEmpty, nameBytes.count <= 90 else {
             throw LevelShareError.invalidLevel
         }
 
-        let version = saved.level.manholes.isEmpty
-            ? legacyVersion : manholeVersion
+        let version: UInt8
+        if !saved.level.pulloutSwitches.isEmpty {
+            version = pulloutSwitchVersion
+        } else if !saved.level.manholes.isEmpty {
+            version = manholeVersion
+        } else {
+            version = legacyVersion
+        }
         var bytes: [UInt8] = [
             version,
             UInt8(saved.level.width),
@@ -53,7 +72,7 @@ enum LevelShareCodec {
             bytes.append((high << 4) | low)
         }
 
-        if version == manholeVersion {
+        if version >= manholeVersion {
             guard saved.level.manholes.count <= 255 else {
                 throw LevelShareError.invalidLevel
             }
@@ -67,6 +86,29 @@ enum LevelShareCodec {
                 bytes.append(UInt8(manhole.column))
                 bytes.append(UInt8(manhole.row))
                 bytes.append(manhole.colorIndex)
+            }
+        }
+        if version == pulloutSwitchVersion {
+            guard saved.level.pulloutSwitches.count <= 255 else {
+                throw LevelShareError.invalidLevel
+            }
+            bytes.append(UInt8(saved.level.pulloutSwitches.count))
+            for pulloutSwitch in saved.level.pulloutSwitches {
+                guard (0..<saved.level.width).contains(pulloutSwitch.column),
+                      (0..<saved.level.height).contains(pulloutSwitch.row),
+                      pulloutSwitch.colorIndex <= 4,
+                      saved.level.cell(
+                        x: pulloutSwitch.column, y: pulloutSwitch.row
+                      )?.isOccupied == true,
+                      saved.level.cells.contains(where: {
+                        $0.isOccupied
+                            && $0.colorIndex == pulloutSwitch.colorIndex
+                      }) else {
+                    throw LevelShareError.invalidLevel
+                }
+                bytes.append(UInt8(pulloutSwitch.column))
+                bytes.append(UInt8(pulloutSwitch.row))
+                bytes.append(pulloutSwitch.colorIndex)
             }
         }
 
@@ -109,7 +151,9 @@ enum LevelShareCodec {
         }
 
         let version = bytes[0]
-        guard version == legacyVersion || version == manholeVersion else {
+        guard version == legacyVersion
+                || version == manholeVersion
+                || version == pulloutSwitchVersion else {
             throw LevelShareError.unsupportedVersion
         }
 
@@ -128,11 +172,21 @@ enum LevelShareCodec {
         let packedCount = (width * height + 1) / 2
         let gridEnd = 5 + nameLength + packedCount
         let gadgetBytes: Int
-        if version == manholeVersion {
+        if version >= manholeVersion {
             guard bytes.count > gridEnd + 4 else {
                 throw LevelShareError.invalidCode
             }
-            gadgetBytes = 1 + Int(bytes[gridEnd]) * 3
+            let manholeBytes = 1 + Int(bytes[gridEnd]) * 3
+            if version == pulloutSwitchVersion {
+                let switchCountIndex = gridEnd + manholeBytes
+                guard bytes.count > switchCountIndex + 4 else {
+                    throw LevelShareError.invalidCode
+                }
+                gadgetBytes = manholeBytes
+                    + 1 + Int(bytes[switchCountIndex]) * 3
+            } else {
+                gadgetBytes = manholeBytes
+            }
         } else {
             gadgetBytes = 0
         }
@@ -181,7 +235,7 @@ enum LevelShareCodec {
             level.cells[index] = cell
         }
 
-        if version == manholeVersion {
+        if version >= manholeVersion {
             let count = Int(bytes[gridEnd])
             for index in 0..<count {
                 let offset = gridEnd + 1 + index * 3
@@ -199,6 +253,40 @@ enum LevelShareCodec {
                     throw LevelShareError.invalidCode
                 }
                 level.manholes.append(manhole)
+            }
+        }
+        if version == pulloutSwitchVersion {
+            let manholeCount = Int(bytes[gridEnd])
+            let switchCountIndex = gridEnd + 1 + manholeCount * 3
+            let switchCount = Int(bytes[switchCountIndex])
+            for index in 0..<switchCount {
+                let offset = switchCountIndex + 1 + index * 3
+                let pulloutSwitch = PulloutSwitch(
+                    column: Int(bytes[offset]),
+                    row: Int(bytes[offset + 1]),
+                    colorIndex: bytes[offset + 2]
+                )
+                guard (0..<width).contains(pulloutSwitch.column),
+                      (0..<height).contains(pulloutSwitch.row),
+                      pulloutSwitch.colorIndex <= 4,
+                      level.cell(
+                        x: pulloutSwitch.column, y: pulloutSwitch.row
+                      )?.isOccupied == true,
+                      level.cells.contains(where: {
+                        $0.isOccupied
+                            && $0.colorIndex == pulloutSwitch.colorIndex
+                      }),
+                      !level.pulloutSwitches.contains(where: {
+                        $0.column == pulloutSwitch.column
+                            && $0.row == pulloutSwitch.row
+                      }),
+                      !level.manholes.contains(where: {
+                        $0.column == pulloutSwitch.column
+                            && $0.row == pulloutSwitch.row
+                      }) else {
+                    throw LevelShareError.invalidCode
+                }
+                level.pulloutSwitches.append(pulloutSwitch)
             }
         }
 

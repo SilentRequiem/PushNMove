@@ -55,6 +55,7 @@ enum BoardRenderer {
             GroupRenderer.makeLayer(from: level)
         )
         boardRoot.addChild(ManholeRenderer.makeLayer(from: level))
+        boardRoot.addChild(PulloutSwitchRenderer.makeLayer(from: level))
 
         return boardRoot
     }

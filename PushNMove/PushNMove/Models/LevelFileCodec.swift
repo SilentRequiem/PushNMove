@@ -34,7 +34,7 @@ enum LevelFileCodec {
     static let maxFileBytes = 128 * 1024
 
     private static let signature = "PushNMoveLevel"
-    private static let currentVersion = 2
+    private static let currentVersion = 3
 
     private struct Envelope: Codable {
         let format: String
@@ -154,6 +154,22 @@ enum LevelFileCodec {
             return false
         }
 
+        let manholePositions = Set(saved.level.manholes.map {
+            GridCellPosition(x: $0.column, y: $0.row)
+        })
+        let switchPositions = Set(saved.level.pulloutSwitches.map {
+            GridCellPosition(x: $0.column, y: $0.row)
+        })
+        guard manholePositions.count == saved.level.manholes.count,
+              switchPositions.count == saved.level.pulloutSwitches.count,
+              manholePositions.isDisjoint(with: switchPositions),
+              Set(saved.level.manholes.map(\.id)).count
+                == saved.level.manholes.count,
+              Set(saved.level.pulloutSwitches.map(\.id)).count
+                == saved.level.pulloutSwitches.count else {
+            return false
+        }
+
         return saved.level.cells.allSatisfy { cell in
             if !cell.isOccupied {
                 return cell == .empty
@@ -167,6 +183,16 @@ enum LevelFileCodec {
                 && saved.level.cell(
                     x: manhole.column, y: manhole.row
                 )?.isOccupied == true
+        } && saved.level.pulloutSwitches.allSatisfy { pulloutSwitch in
+            (0..<saved.level.width).contains(pulloutSwitch.column)
+                && (0..<saved.level.height).contains(pulloutSwitch.row)
+                && pulloutSwitch.colorIndex <= 4
+                && saved.level.cell(
+                    x: pulloutSwitch.column, y: pulloutSwitch.row
+                )?.isOccupied == true
+                && saved.level.cells.contains { cell in
+                    cell.isOccupied && cell.colorIndex == pulloutSwitch.colorIndex
+                }
         }
     }
 }

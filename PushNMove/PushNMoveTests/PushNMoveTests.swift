@@ -719,11 +719,12 @@ struct PushNMoveTests {
     
     @Test
     func catalogContainsTrainingAndDevelopmentLevels() {
-        #expect(LevelCatalog.levels.count == 8)
+        #expect(LevelCatalog.levels.count == 13)
         #expect(LevelCatalog.nextID(after: 1) == 2)
         #expect(LevelCatalog.nextID(after: 2) == 3)
         #expect(LevelCatalog.nextID(after: 3) == 32)
-        #expect(LevelCatalog.nextID(after: 36) == nil)
+        #expect(LevelCatalog.nextID(after: 36) == 37)
+        #expect(LevelCatalog.nextID(after: 41) == nil)
     }
 
     @Test
@@ -4052,5 +4053,273 @@ struct PushNMoveTests {
             in: level
         )
         #expect(position.z == BoardRenderer.frontZ(for: depth) + 0.006)
+    }
+
+    private func makePulloutSwitchGame(
+        supportColor: UInt8 = 0,
+        targetColor: UInt8 = 1,
+        obstructPlayer: Bool = false,
+        includeSecondGroup: Bool = false
+    ) -> GameState {
+        var level = Level(width: 5, height: 3)
+        level.setCell(
+            x: 1, y: 2,
+            cell: .block(colorIndex: supportColor, pullDepth: 1)
+        )
+        level.setCell(
+            x: 3, y: 2,
+            cell: .block(colorIndex: targetColor)
+        )
+        if includeSecondGroup {
+            level.setCell(
+                x: 4, y: 1,
+                cell: .block(colorIndex: targetColor, pullDepth: 2)
+            )
+        }
+        if obstructPlayer {
+            level.setCell(
+                x: 1, y: 1,
+                cell: .block(colorIndex: targetColor)
+            )
+        }
+        level.pulloutSwitches = [
+            PulloutSwitch(column: 1, row: 2, colorIndex: targetColor)
+        ]
+        return GameState(
+            level: level,
+            start: PlayerState(
+                column: 1, depth: 2, elevation: 0, facing: .up
+            )
+        )
+    }
+
+    @Test
+    func pulloutSwitchFullyExtendsMatchingColor() {
+        let game = makePulloutSwitchGame()
+        game.handle(.jump)
+        #expect(game.level.cell(x: 3, y: 2)?.pullDepth == 3)
+        #expect(game.lastPulloutSwitchActivation?.affectedCells == [
+            GridCellPosition(x: 3, y: 2)
+        ])
+        #expect(game.moveCount == 1)
+    }
+
+    @Test
+    func pulloutSwitchIgnoresOtherColorsAndMovesSeparateGroups() {
+        let game = makePulloutSwitchGame(includeSecondGroup: true)
+        game.level.setCell(x: 2, y: 2, cell: .block(colorIndex: 2))
+        game.handle(.jump)
+        #expect(game.level.cell(x: 3, y: 2)?.pullDepth == 3)
+        #expect(game.level.cell(x: 4, y: 1)?.pullDepth == 3)
+        #expect(game.level.cell(x: 2, y: 2)?.pullDepth == 0)
+        #expect(game.lastPulloutSwitchActivation?.affectedCells.count == 2)
+    }
+
+    @Test
+    func multipleSwitchesActivateOnlyTheirOwnColors() {
+        var level = Level(width: 5, height: 3)
+        level.setCell(x: 0, y: 2, cell: .block(colorIndex: 0, pullDepth: 1))
+        level.setCell(x: 1, y: 2, cell: .block(colorIndex: 0, pullDepth: 1))
+        level.setCell(x: 3, y: 2, cell: .block(colorIndex: 1))
+        level.setCell(x: 4, y: 2, cell: .block(colorIndex: 2))
+        level.pulloutSwitches = [
+            PulloutSwitch(column: 0, row: 2, colorIndex: 1),
+            PulloutSwitch(column: 1, row: 2, colorIndex: 2)
+        ]
+        let game = GameState(
+            level: level,
+            start: PlayerState(column: 0, depth: 2, elevation: 0, facing: .up)
+        )
+        game.handle(.jump)
+        #expect(game.level.cell(x: 3, y: 2)?.pullDepth == 3)
+        #expect(game.level.cell(x: 4, y: 2)?.pullDepth == 0)
+        game.handle(.move(.right))
+        #expect(game.level.cell(x: 4, y: 2)?.pullDepth == 3)
+    }
+
+    @Test
+    func retractedAndCoveredPulloutSwitchesDoNotActivate() {
+        let retracted = makePulloutSwitchGame()
+        retracted.level.setCell(x: 1, y: 2, cell: .block(colorIndex: 0))
+        let gadget = retracted.level.pulloutSwitches[0]
+        #expect(!retracted.isPulloutSwitchExposed(gadget))
+
+        let covered = makePulloutSwitchGame()
+        covered.level.setCell(x: 1, y: 1, cell: .block(colorIndex: 0, pullDepth: 1))
+        #expect(!covered.isPulloutSwitchExposed(covered.level.pulloutSwitches[0]))
+        covered.handle(.jump)
+        #expect(covered.level.cell(x: 3, y: 2)?.pullDepth == 0)
+    }
+
+    @Test
+    func switchRejectsExtensionThatWouldClipCharacter() {
+        let game = makePulloutSwitchGame(obstructPlayer: true)
+        game.handle(.jump)
+        #expect(game.level.cell(x: 1, y: 1)?.pullDepth == 0)
+        #expect(game.level.cell(x: 3, y: 2)?.pullDepth == 0)
+        #expect(game.lastPulloutSwitchActivation == nil)
+        #expect(game.statusText.contains("safely"))
+    }
+
+    @Test
+    func characterRidesMatchingSwitchSupportToMaximumDepth() {
+        let game = makePulloutSwitchGame(supportColor: 1)
+        game.handle(.jump)
+        #expect(game.level.cell(x: 1, y: 2)?.pullDepth == 3)
+        #expect(game.player.depth == 3)
+        #expect(game.player.elevation == 1)
+    }
+
+    @Test
+    func repeatedActivationDoesNotExceedMaximumDepth() {
+        let game = makePulloutSwitchGame()
+        game.handle(.jump)
+        game.handle(.move(.down))
+        game.handle(.move(.up))
+        game.handle(.jump)
+        #expect(game.level.cell(x: 3, y: 2)?.pullDepth == 3)
+        #expect(game.lastPulloutSwitchActivation == nil)
+    }
+
+    @Test
+    func pulloutSwitchActivationCanBeUndoneAndReset() {
+        let game = makePulloutSwitchGame()
+        game.handle(.jump)
+        #expect(game.level.cell(x: 3, y: 2)?.pullDepth == 3)
+        game.handle(.undo)
+        #expect(game.level.cell(x: 3, y: 2)?.pullDepth == 0)
+        #expect(game.lastPulloutSwitchActivation != nil)
+        game.handle(.jump)
+        game.handle(.reset)
+        #expect(game.level.cell(x: 3, y: 2)?.pullDepth == 0)
+        #expect(game.moveCount == 0)
+    }
+
+    @Test
+    func switchPresentationRejectsInputUntilItFinishes() {
+        let game = makePulloutSwitchGame()
+        game.handle(.jump)
+        #expect(!CharacterMotion.acceptsPulloutSwitchInput(
+            during: game.lastPulloutSwitchActivation
+        ))
+        #expect(CharacterMotion.acceptsPulloutSwitchInput(during: nil))
+    }
+
+    @Test
+    func switchIndicatorAndModelTrackSupportingDepth() {
+        let game = makePulloutSwitchGame()
+        let gadget = game.level.pulloutSwitches[0]
+        let modelPosition = PulloutSwitchRenderer.position(for: gadget, in: game.level)
+        let badgePosition = BlockMechanicIndicator.frontPosition(
+            column: gadget.column,
+            row: gadget.row,
+            pullDepth: 1,
+            in: game.level
+        )
+        #expect(modelPosition?.z == BoardRenderer.depthStep)
+        #expect(badgePosition.z == BoardRenderer.frontZ(for: 1) + 0.006)
+    }
+
+    @Test
+    func nativeAndQRRoundTripsPreserveBothGadgetTypes() throws {
+        var level = Level(width: 4, height: 2)
+        level.setCell(x: 0, y: 1, cell: .block(colorIndex: 0))
+        level.setCell(x: 1, y: 1, cell: .block(colorIndex: 1))
+        level.setCell(x: 2, y: 1, cell: .block(colorIndex: 1))
+        level.setCell(x: 3, y: 0, cell: .block(colorIndex: 4))
+        level.manholes = [
+            Manhole(column: 1, row: 1, colorIndex: 2),
+            Manhole(column: 2, row: 1, colorIndex: 2)
+        ]
+        level.pulloutSwitches = [
+            PulloutSwitch(column: 0, row: 1, colorIndex: 1)
+        ]
+        let saved = SavedCustomLevel(
+            id: UUID(), name: "Both Gadgets", level: level,
+            goalColumn: 3, savedAt: Date()
+        )
+        let native = try LevelFileCodec.decode(LevelFileCodec.encode(saved))
+        #expect(native.level.manholes.count == 2)
+        #expect(native.level.pulloutSwitches.count == 1)
+        let qr = try LevelShareCodec.decode(LevelShareCodec.encode(saved))
+        #expect(qr.level.manholes.count == 2)
+        #expect(qr.level.pulloutSwitches.count == 1)
+    }
+
+    @Test
+    func codecsRejectMalformedPulloutSwitches() {
+        var level = Level(width: 3, height: 2)
+        level.setCell(x: 0, y: 1, cell: .block(colorIndex: 1))
+        level.setCell(x: 2, y: 0, cell: .block(colorIndex: 4))
+        level.pulloutSwitches = [
+            PulloutSwitch(column: 8, row: 1, colorIndex: 3)
+        ]
+        let saved = SavedCustomLevel(
+            id: UUID(), name: "Invalid Switch", level: level,
+            goalColumn: 2, savedAt: Date()
+        )
+        #expect(throws: LevelFileError.invalidLevel) {
+            _ = try LevelFileCodec.encode(saved)
+        }
+        #expect(throws: LevelShareError.invalidLevel) {
+            _ = try LevelShareCodec.encode(saved)
+        }
+    }
+
+    @Test
+    func switchDevelopmentLevelsStartRetractedWithAttachedFlags() {
+        for id in 37...41 {
+            let game = LevelCatalog.makeGame(for: id)
+            #expect(game.level.cells.allSatisfy { !$0.isOccupied || $0.pullDepth == 0 })
+            #expect(!game.level.pulloutSwitches.isEmpty)
+            #expect(game.goal?.flagBlockCell(in: game.level) != nil)
+        }
+    }
+
+    private func solveDevelopmentSwitchLevel(_ game: GameState, id: Int) {
+        func action(_ value: PlayerAction) {
+            game.handle(value)
+        }
+        action(.move(.up))
+        action(.pull)
+        action(.jump)
+        if id == 38 {
+            game.handle(.move(.right))
+        }
+
+        if id == 40 {
+            action(.move(.down))
+        } else {
+            action(.move(.down))
+            action(.move(.down))
+            action(.move(.down))
+        }
+
+        if id == 41 {
+            action(.move(.right))
+            game.handle(.move(.right))
+            game.handle(.move(.up))
+            game.handle(.jump)
+            game.handle(.jump)
+            game.handle(.move(.right))
+            return
+        }
+
+        let rightSteps = id == 38 ? 2 : 3
+        for _ in 0..<rightSteps {
+            game.handle(.move(.right))
+        }
+        action(.move(.up))
+        action(.jump)
+        action(.move(.right))
+    }
+
+    @Test
+    func everyDevelopmentSwitchLevelCanReachItsFlag() {
+        for id in 37...41 {
+            let game = LevelCatalog.makeGame(for: id)
+            solveDevelopmentSwitchLevel(game, id: id)
+            #expect(game.isComplete, "Development level \(id) was not solved")
+        }
     }
 }
