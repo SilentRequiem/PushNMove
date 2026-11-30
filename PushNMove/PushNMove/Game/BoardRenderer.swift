@@ -50,6 +50,7 @@ enum BoardRenderer {
         // collision and level geometry completely separate.
         boardRoot.addChild(StageEnvironment.make(for: level))
         boardRoot.addChild(StageLighting.make())
+        boardRoot.addChild(BackboardRenderer.make(for: level))
 
         boardRoot.addChild(
             GroupRenderer.makeLayer(from: level)

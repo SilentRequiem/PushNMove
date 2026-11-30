@@ -2792,6 +2792,122 @@ struct PushNMoveTests {
         #expect(game.moveCount == count)
     }
 
+    // MARK: - Checkpoint 35.1: backboard and camera refinement
+
+    @Test
+    func backboardScalesAndStaysBehindRetractedBlocks() {
+        let small = Level(width: 3, height: 2)
+        let large = Level(width: 12, height: 15)
+        let smallSize = BackboardRenderer.dimensions(for: small)
+        let largeSize = BackboardRenderer.dimensions(for: large)
+
+        #expect(largeSize.width > smallSize.width)
+        #expect(largeSize.height > smallSize.height)
+        #expect(BackboardRenderer.frontZ < -BoardRenderer.blockSize / 2)
+        #expect(smallSize.centerZ < BackboardRenderer.frontZ)
+    }
+
+    @Test
+    func boardContainsExactlyOnePresentationOnlyBackboard() {
+        let board = BoardRenderer.makeBoard(from: Level(width: 5, height: 3))
+        let backboards = board.children.filter {
+            $0.name == BackboardRenderer.rootName
+        }
+
+        #expect(backboards.count == 1)
+        #expect(backboards[0].findEntity(named: BackboardRenderer.panelName) != nil)
+        #expect(backboards[0].components[CollisionComponent.self] == nil)
+    }
+
+    @Test
+    func refinedCameraUsesLongLensFramingAndSymmetricAngles() {
+        let level = Level(width: 10, height: 6)
+        let left = GameCamera.eye(for: .left, level: level)
+        let right = GameCamera.eye(for: .right, level: level)
+
+        #expect(GameCamera.fieldOfViewDegrees < 60)
+        #expect(GameCamera.distance(for: level) >= 1.72)
+        #expect(abs(left.x + right.x) < 0.0001)
+        #expect(abs(left.y - right.y) < 0.0001)
+        #expect(abs(left.z - right.z) < 0.0001)
+    }
+
+    @Test
+    func cameraLeavesClearanceForMaximumBlockExtension() {
+        let level = Level(width: 16, height: 16)
+        let cameraZ = GameCamera.eye(for: .front, level: level).z
+        let maximumFrontZ = BoardRenderer.frontZ(for: 3)
+
+        #expect(cameraZ - maximumFrontZ > 1)
+        #expect(maximumFrontZ == BoardRenderer.blockSize / 2
+            + 3 * BoardRenderer.depthStep)
+    }
+
+    @Test
+    func followCameraDeadZoneIgnoresSmallRenderedMotion() {
+        let level = Level(width: 8, height: 8)
+        let initial = SIMD3<Float>(0, 0, 0.07)
+        let player = SIMD3<Float>(
+            GameCamera.horizontalDeadZone * 0.5,
+            GameCamera.verticalDeadZone * 0.5,
+            0.06
+        )
+        let next = GameCamera.followFocus(
+            previous: initial,
+            renderedPlayerPosition: player,
+            level: level
+        )
+
+        #expect(abs(next.x - initial.x) < 0.0001)
+        #expect(abs(next.y - initial.y) < 0.0001)
+    }
+
+    @Test
+    func followCameraTracksRenderedWaypointsAndClampsToBoard() {
+        let level = Level(width: 6, height: 10)
+        let initial = GameCamera.fixedFocus(for: level)
+        let first = GameCamera.followFocus(
+            previous: initial,
+            renderedPlayerPosition: [10, 10, 0.36],
+            level: level
+        )
+        let bounds = GameCamera.focusBounds(for: level)
+
+        #expect(first.x == bounds.maximum.x)
+        #expect(first.y == bounds.maximum.y)
+        #expect(first.z <= bounds.maximum.z)
+
+        let rewindWaypoint = GameCamera.followFocus(
+            previous: first,
+            renderedPlayerPosition: [-10, -10, 0.06],
+            level: level
+        )
+        #expect(rewindWaypoint.x == bounds.minimum.x)
+        #expect(rewindWaypoint.y == bounds.minimum.y)
+        #expect(GameCamera.followDuration(from: first, to: rewindWaypoint)
+            == GameCamera.longFollowTransitionDuration)
+    }
+
+    @Test
+    func cameraTrackingModeRoundTripsForPreferenceStorage() {
+        for mode in CameraTrackingMode.allCases {
+            #expect(CameraTrackingMode(rawValue: mode.rawValue) == mode)
+        }
+        #expect(CameraTrackingMode.fixed.next == .follow)
+        #expect(CameraTrackingMode.follow.next == .fixed)
+    }
+
+    @Test
+    func cameraReframesAcrossWideAndTallLevelTransitions() {
+        let wide = Level(width: 16, height: 3)
+        let tall = Level(width: 3, height: 16)
+
+        #expect(GameCamera.spans(for: wide).x > GameCamera.spans(for: tall).x)
+        #expect(GameCamera.spans(for: tall).y > GameCamera.spans(for: wide).y)
+        #expect(GameCamera.distance(for: wide) > 1.72)
+        #expect(GameCamera.distance(for: tall) > 1.72)
+    }
+
     // MARK: - Checkpoint 26: stage backdrop and animated block geometry
 
     @Test

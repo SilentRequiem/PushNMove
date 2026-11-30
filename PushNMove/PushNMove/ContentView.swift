@@ -44,9 +44,15 @@ struct ContentView: View {
     @State private var characterLandingOffset = SIMD3<Float>.zero
     @AppStorage("PushNMove.controlMode.v1")
     private var controlModeRaw = GameControlMode.invisible.rawValue
+    @AppStorage("PushNMove.cameraTrackingMode.v1")
+    private var cameraTrackingModeRaw = CameraTrackingMode.fixed.rawValue
 
     private var selectedControlMode: GameControlMode {
         GameControlMode(rawValue: controlModeRaw) ?? .invisible
+    }
+
+    private var cameraTrackingMode: CameraTrackingMode {
+        CameraTrackingMode(rawValue: cameraTrackingModeRaw) ?? .fixed
     }
 
     private var usingInvisibleControls: Bool {
@@ -119,19 +125,7 @@ struct ContentView: View {
 
                 let camera = PerspectiveCamera()
                 camera.name = GameCamera.name
-                let horizontalSpan = Float(gameState.level.width)
-                    * (BoardRenderer.blockSize + BoardRenderer.blockGap)
-                let verticalSpan = Float(gameState.level.height)
-                    * (BoardRenderer.blockSize + BoardRenderer.blockGap)
-                let distance = max(
-                    1.05,
-                    max(horizontalSpan * 1.25, verticalSpan * 1.7)
-                )
-                camera.look(
-                    at: [0, -0.05, 0.05],
-                    from: [0.22, 0.15, distance],
-                    relativeTo: nil
-                )
+                GameCamera.configureInitial(camera, in: gameState.level)
                 content.add(camera)
 
             } update: { content in
@@ -151,6 +145,13 @@ struct ContentView: View {
                 ) as? PerspectiveCamera {
                     GameCamera.apply(
                         cameraMode,
+                        tracking: cameraTrackingMode,
+                        renderedPlayerPosition: BoardRenderer.playerPosition(
+                            for: playerState,
+                            in: level
+                        ) + characterLandingOffset + [
+                            0, rewindController.verticalOffset, 0
+                        ],
                         to: camera,
                         in: level
                     )
@@ -555,25 +556,48 @@ struct ContentView: View {
 
                     Spacer(minLength: 12)
 
-                    Button {
-                        cameraMode = cameraMode.next
-                    } label: {
-                        VStack(spacing: 4) {
-                            Image(systemName: "view.3d")
-                                .font(.title3)
-                            Text(cameraMode.title)
-                                .font(.caption2)
-                                .lineLimit(1)
+                    HStack(spacing: 8) {
+                        Button {
+                            cameraMode = cameraMode.next
+                        } label: {
+                            VStack(spacing: 4) {
+                                Image(systemName: "view.3d")
+                                    .font(.title3)
+                                Text(cameraMode.title)
+                                    .font(.caption2)
+                                    .lineLimit(1)
+                            }
+                            .frame(minWidth: 60, minHeight: 44)
                         }
-                        .frame(minWidth: 60, minHeight: 44)
+                        .accessibilityLabel(
+                            "Perspective: \(cameraMode.title)"
+                        )
+                        .accessibilityHint(
+                            "Switches between front, left, and right camera views."
+                        )
+
+                        Button {
+                            let next = cameraTrackingMode.next
+                            cameraTrackingModeRaw = next.rawValue
+                        } label: {
+                            VStack(spacing: 4) {
+                                Image(systemName: cameraTrackingMode == .fixed
+                                    ? "rectangle.center.inset.filled"
+                                    : "figure.walk.motion")
+                                    .font(.title3)
+                                Text(cameraTrackingMode.title)
+                                    .font(.caption2)
+                            }
+                            .frame(minWidth: 58, minHeight: 44)
+                        }
+                        .accessibilityLabel(
+                            "Camera tracking: \(cameraTrackingMode.title)"
+                        )
+                        .accessibilityHint(
+                            "Switches between full-puzzle and character-follow views."
+                        )
                     }
                     .buttonStyle(.borderedProminent)
-                    .accessibilityLabel(
-                        "Perspective: \(cameraMode.title)"
-                    )
-                    .accessibilityHint(
-                        "Switches between front, left, and right camera views."
-                    )
 
                     if usingClassicButtons {
                         VStack(spacing: 4) {
