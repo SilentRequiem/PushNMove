@@ -13,6 +13,8 @@ import UIKit
 
 struct ContentView: View {
 
+    @Environment(\.scenePhase) private var scenePhase
+
     @State private var gameState = LevelCatalog.makeGame(for: 1)
     @State private var selectedLevelID = 1
     @State private var showingLevelPicker = false
@@ -35,6 +37,9 @@ struct ContentView: View {
     @State private var activeManholeTraversal: ManholeTraversal?
     @State private var activePulloutSwitchActivation: PulloutSwitchActivation?
     @State private var activeResetSwitchActivation: ResetSwitchActivation?
+    @State private var rewindController = RewindPresentationController()
+    @State private var rewindTask: Task<Void, Never>?
+    @State private var isHoldingRewind = false
     @State private var blockSparkleContact: BlockSparkleContact?
     @State private var characterLandingOffset = SIMD3<Float>.zero
     @AppStorage("PushNMove.controlMode.v1")
@@ -62,6 +67,7 @@ struct ContentView: View {
             && activeManholeTraversal == nil
             && activePulloutSwitchActivation == nil
             && activeResetSwitchActivation == nil
+            && !rewindController.isRewinding
     }
 
     var body: some View {
@@ -130,7 +136,8 @@ struct ContentView: View {
 
             } update: { content in
                 let level = gameState.level
-                let playerState = visualPlayerState ?? gameState.player
+                let playerState = rewindController.visualPlayerState
+                    ?? visualPlayerState ?? gameState.player
                 let target = gameState.targetBlock
 
                 guard let board = content.entities.first(
@@ -161,11 +168,13 @@ struct ContentView: View {
                     in: board,
                     from: level,
                     activeID: activePulloutSwitchActivation?.pulloutSwitch.id
+                        ?? rewindPulloutSwitchID
                 )
                 ResetSwitchRenderer.sync(
                     in: board,
                     from: level,
                     activeID: activeResetSwitchActivation?.resetSwitch.id
+                        ?? rewindResetSwitchID
                 )
 
 
@@ -178,8 +187,11 @@ struct ContentView: View {
                         in: level,
                         isAtReachableSurface: activeFall == nil && target != nil
                             && characterLandingOffset == .zero,
-                        visualOffset: characterLandingOffset,
-                        pose: characterPose
+                        visualOffset: characterLandingOffset + [
+                            0, rewindController.verticalOffset, 0
+                        ],
+                        pose: rewindController.isRewinding
+                            ? rewindController.pose : characterPose
                     )
                 }
 
@@ -498,10 +510,19 @@ struct ContentView: View {
                                 }
                             }
 
-                            Button("Undo") {
-                                performAction(.undo)
+                            RewindPressControl(
+                                enabled: gameState.canUndo,
+                                onTap: requestSingleRewind,
+                                onHoldStart: startContinuousRewind,
+                                onHoldEnd: stopContinuousRewind
+                            ) {
+                                Text("Rewind")
+                                    .font(.callout.weight(.semibold))
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .foregroundStyle(.white)
+                                    .background(.blue, in: Capsule())
                             }
-                            .disabled(!gameState.canUndo)
 
                             Button("Reset") {
                                 performAction(.reset)
@@ -781,10 +802,19 @@ struct ContentView: View {
                 )
             }
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active {
+                cancelRewindPresentation()
+            }
+        }
+        .onDisappear {
+            cancelRewindPresentation()
+        }
     }
 
     /// Loading a level also gives it fresh Undo history.
     private func loadLevel(_ id: Int) {
+        cancelRewindPresentation()
         selectedLevelID = id
         gameState = LevelCatalog.makeGame(for: id)
         cameraMode = .front
@@ -800,6 +830,7 @@ struct ContentView: View {
     }
 
     private func playtestDraft(_ draft: LevelEditorDraft) {
+        cancelRewindPresentation()
         customLevelTitle = "Custom Level: Playtest"
         selectedLevelID = 0
         gameState = draft.makeGame()
@@ -817,6 +848,7 @@ struct ContentView: View {
     }
 
     private func playSavedLevel(_ saved: SavedCustomLevel) {
+        cancelRewindPresentation()
         customLevelTitle = saved.name
         selectedLevelID = 0
         gameState = saved.makeGame()
@@ -834,6 +866,13 @@ struct ContentView: View {
     }
 
     private func performAction(_ action: PlayerAction) {
+        if case .undo = action {
+            requestSingleRewind()
+            return
+        }
+        if case .reset = action, rewindController.isRewinding || isHoldingRewind {
+            cancelRewindPresentation()
+        }
         guard CharacterMotion.acceptsInput(during: activeFall),
               CharacterMotion.acceptsManholeInput(
                 during: activeManholeTraversal
@@ -841,7 +880,7 @@ struct ContentView: View {
                 during: activePulloutSwitchActivation
               ), CharacterMotion.acceptsResetSwitchInput(
                 during: activeResetSwitchActivation
-              ) else { return }
+              ), !rewindController.isRewinding else { return }
 
         let before = gameState.player
         let beforeLevel = gameState.level
@@ -939,6 +978,82 @@ struct ContentView: View {
             characterPose = nextPose
         }
         characterMotionToken += 1
+    }
+
+    private var rewindPulloutSwitchID: UUID? {
+        guard case .pulloutSwitch(let activation) = rewindController.event?.gadget
+        else { return nil }
+        return activation.pulloutSwitch.id
+    }
+
+    private var rewindResetSwitchID: UUID? {
+        guard case .resetSwitch(let activation) = rewindController.event?.gadget
+        else { return nil }
+        return activation.resetSwitch.id
+    }
+
+    private func requestSingleRewind() {
+        guard !rewindController.isRewinding, gameState.canUndo else { return }
+        rewindTask?.cancel()
+        rewindTask = Task { @MainActor in
+            await rewindNextEvent()
+        }
+    }
+
+    private func startContinuousRewind() {
+        guard !isHoldingRewind, gameState.canUndo else { return }
+        isHoldingRewind = true
+        rewindTask?.cancel()
+        rewindTask = Task { @MainActor in
+            while !Task.isCancelled && isHoldingRewind && gameState.canUndo {
+                await rewindNextEvent()
+                if !gameState.canUndo { break }
+                try? await Task.sleep(
+                    for: .seconds(RewindPresentationController.interEventDelay)
+                )
+            }
+            isHoldingRewind = false
+        }
+    }
+
+    private func stopContinuousRewind() {
+        // Finish the current event at a safe boundary, then stop the loop.
+        isHoldingRewind = false
+    }
+
+    private func rewindNextEvent() async {
+        guard !rewindController.isRewinding,
+              let transaction = gameState.rewindOne() else { return }
+        cancelForwardPresentationForRewind()
+        await rewindController.play(transaction)
+        guard !Task.isCancelled else { return }
+        rewindController.clearVisualOverride()
+        characterPose = CharacterMotion.restingPose(
+            isGrabbing: gameState.isGrabbing,
+            isComplete: gameState.isComplete
+        )
+    }
+
+    private func cancelForwardPresentationForRewind() {
+        characterMotionToken += 1
+        activeFall = nil
+        activeManholeTraversal = nil
+        activePulloutSwitchActivation = nil
+        activeResetSwitchActivation = nil
+        visualPlayerState = nil
+        characterLandingOffset = .zero
+        blockSparkleContact = nil
+    }
+
+    private func cancelRewindPresentation() {
+        isHoldingRewind = false
+        rewindTask?.cancel()
+        rewindTask = nil
+        rewindController.cancelAndReconcile(
+            to: gameState.player,
+            isGrabbing: gameState.isGrabbing
+        )
+        rewindController.clearVisualOverride()
     }
 
     private func visualLandingOffset(

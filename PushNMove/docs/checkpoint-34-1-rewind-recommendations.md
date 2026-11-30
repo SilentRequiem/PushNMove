@@ -43,3 +43,29 @@ waypoints in reverse, then reconcile every entity to the restored snapshot.
 Suggested nominal timing is 0.18 seconds for block depth transitions, 0.30 seconds for a
 walk step, 0.35 seconds for jump or fall segments, and the existing staged portal timing
 for manholes. Playback should scale these values consistently when a rewind speed changes.
+
+## Implemented architecture
+
+`GameActionEvent` is compact metadata attached to the existing 100-entry snapshot stack.
+It records the action kind, player and grab states, ordered waypoints, block depth deltas,
+gadget metadata, simultaneous movement, and completion state. `GameState.rewindOne()`
+restores the authoritative snapshot without executing gameplay rules and returns a
+`RewindTransaction` for presentation.
+
+`RewindPresentationController` owns reverse playback and cancellation. It holds visuals at
+the action's after-state while the logical snapshot is restored, then plays waypoints in
+reverse. Portal transfer occurs only while the character is hidden. Cancellation tokens
+prevent stale forward or reverse tasks from changing a reconciled state.
+
+The reference control is hold-to-rewind. Push N Move additionally supports a short tap for
+one event. A 0.32-second threshold separates the gestures, so a hold cannot also produce a
+tap. Releasing a hold finishes the active event and stops at that safe boundary. Reverse
+presentation uses 72 percent of forward segment durations plus 60 milliseconds between
+continuous events; forward gameplay timing is unchanged.
+
+## Extension points
+
+Waypoints contain complete `PlayerState` values plus a presentation offset rather than
+assuming a four-direction straight line. Future diagonal jumps can add horizontal launch,
+apex, and landing waypoints, and future free movement can store sampled or authored path
+points without changing snapshot restoration, gadget transactions, or controller ordering.

@@ -2068,7 +2068,7 @@ struct PushNMoveTests {
 
         game.handle(.grab)
         #expect(game.isGrabbing)
-        #expect(game.historyCount == beforeGrabHistory)
+        #expect(game.historyCount == beforeGrabHistory + 1)
 
         game.handle(.move(.down))
         #expect(game.level.cell(x: 2, y: 4)?.pullDepth == 1)
@@ -4548,5 +4548,230 @@ struct PushNMoveTests {
             solveDevelopmentResetLevel(game, id: id)
             #expect(game.isComplete, "Development level \(id) was not solved")
         }
+    }
+
+    // MARK: - Checkpoint 34.1: action-based rewind
+
+    @Test
+    func walkingEventRestoresExactSnapshotAndReverseOrder() {
+        let game = GameState()
+        let before = game.player
+        game.handle(.move(.left))
+        let after = game.player
+        let event = game.latestActionEvent
+        #expect(event?.kind == .walk(.left))
+        #expect(event?.forwardWaypoints.map(\.player) == [before, after])
+        #expect(event?.reverseWaypoints.map(\.player) == [after, before])
+
+        let transaction = game.rewindOne()
+        #expect(transaction?.event == event)
+        #expect(game.player == before)
+        #expect(game.moveCount == 0)
+        #expect(game.historyCount == 0)
+    }
+
+    @Test
+    func turningAndGrabEventsRestoreFacingAndContact() {
+        let game = GameState()
+        game.handle(.move(.up))
+        game.handle(.grab)
+        let target = game.grabbedTarget
+        #expect(game.latestActionEvent?.kind == .grab)
+        #expect(game.latestActionEvent?.afterGrabbedTarget == target)
+        #expect(game.moveCount == 1)
+
+        game.handle(.releaseGrab)
+        #expect(game.latestActionEvent?.kind == .releaseGrab)
+        _ = game.rewindOne()
+        #expect(game.grabbedTarget == target)
+        #expect(game.isGrabbing)
+        _ = game.rewindOne()
+        #expect(!game.isGrabbing)
+        #expect(game.player.facing == .up)
+    }
+
+    @Test
+    func jumpEventRecordsApexAndReverseArc() {
+        let game = GameState()
+        game.handle(.move(.up))
+        game.handle(.pull)
+        let launch = game.player
+        game.handle(.jump)
+        guard let event = game.latestActionEvent else {
+            Issue.record("Missing jump event")
+            return
+        }
+        #expect(event.kind == .jump)
+        #expect(event.forwardWaypoints.count == 3)
+        #expect(event.forwardWaypoints[0].player == launch)
+        #expect(event.forwardWaypoints[1].verticalOffset > 0)
+        #expect(event.reverseWaypoints.last?.player == launch)
+    }
+
+    @Test
+    func fallEventReversesVerticalSegmentBeforeStepOff() {
+        let game = GameState()
+        game.handle(.move(.up))
+        game.handle(.pull)
+        game.handle(.jump)
+        let ledge = game.player
+        game.handle(.move(.right))
+        guard let event = game.latestActionEvent else {
+            Issue.record("Missing fall event")
+            return
+        }
+        #expect(event.kind == .fall(.right))
+        #expect(event.forwardWaypoints.count == 3)
+        #expect(event.forwardWaypoints[1].player.elevation == ledge.elevation)
+        #expect(event.forwardWaypoints[2].player.elevation < ledge.elevation)
+        #expect(event.reverseWaypoints[1].player.elevation == ledge.elevation)
+        #expect(event.reverseWaypoints[2].player == ledge)
+    }
+
+    @Test
+    func blockEventRecordsEveryConnectedDepthAndContactMotion() {
+        let game = GameState()
+        game.handle(.move(.left))
+        game.handle(.move(.up))
+        game.handle(.grab)
+        let playerBefore = game.player
+        game.handle(.move(.down))
+        guard let event = game.latestActionEvent else {
+            Issue.record("Missing pull event")
+            return
+        }
+        #expect(event.kind == .pull)
+        #expect(event.blockChanges.count == 2)
+        #expect(event.movesSimultaneouslyWithBlocks)
+        #expect(event.beforePlayer == playerBefore)
+        _ = game.rewindOne()
+        #expect(game.player == playerBefore)
+        #expect(game.isGrabbing)
+        #expect(game.level.cell(x: 1, y: 4)?.pullDepth == 0)
+        #expect(game.level.cell(x: 2, y: 4)?.pullDepth == 0)
+    }
+
+    @Test
+    func manholeRewindUsesPortalMetadataWithoutBoardInterpolation() {
+        let game = makeManholeGame()
+        let source = game.player
+        game.handle(.jump)
+        guard let event = game.latestActionEvent else {
+            Issue.record("Missing manhole event")
+            return
+        }
+        #expect(event.kind == .manhole)
+        #expect(event.gadget == .manhole(game.lastManholeTraversal!))
+        let destination = game.player
+        #expect(event.reverseWaypoints.first?.player == destination)
+        #expect(event.reverseWaypoints.last?.player == source)
+        _ = game.rewindOne()
+        #expect(game.player == source)
+    }
+
+    @Test
+    func pulloutAndResetEventsRestoreAllAffectedDepths() {
+        let pullout = makePulloutSwitchGame(includeSecondGroup: true)
+        let originalPullout = pullout.level
+        pullout.handle(.jump)
+        #expect(pullout.latestActionEvent?.kind == .pulloutSwitch)
+        #expect(pullout.latestActionEvent?.blockChanges.count == 2)
+        _ = pullout.rewindOne()
+        #expect(pullout.level == originalPullout)
+
+        let reset = makeResetSwitchGame()
+        let originalReset = reset.level
+        reset.handle(.jump)
+        #expect(reset.latestActionEvent?.kind == .resetSwitch)
+        #expect(reset.latestActionEvent?.blockChanges.count == 3)
+        _ = reset.rewindOne()
+        #expect(reset.level == originalReset)
+    }
+
+    @Test
+    func completionRewindRestoresPlayableStateAndMoveCount() {
+        let game = LevelCatalog.makeGame(for: 1)
+        let setup: [PlayerAction] = [
+            .move(.up), .pull, .pull, .jump,
+            .move(.up), .pull, .jump, .move(.up)
+        ]
+        for action in setup { game.handle(action) }
+        let movesBeforeFlag = game.moveCount
+        game.handle(.move(.down))
+        #expect(game.isComplete)
+        #expect(game.latestActionEvent?.completedAfter == true)
+        _ = game.rewindOne()
+        #expect(!game.isComplete)
+        #expect(game.moveCount == movesBeforeFlag)
+        game.handle(.move(.down))
+        #expect(game.isComplete)
+    }
+
+    @Test
+    func repeatedRewindIsLIFOAndDoesNotCreateHistory() {
+        let game = GameState()
+        let start = game.player
+        game.handle(.move(.left))
+        let first = game.player
+        game.handle(.move(.right))
+        #expect(game.historyCount == 2)
+        _ = game.rewindOne()
+        #expect(game.player == first)
+        #expect(game.historyCount == 1)
+        _ = game.rewindOne()
+        #expect(game.player == start)
+        #expect(game.historyCount == 0)
+        #expect(game.rewindOne() == nil)
+        #expect(game.historyCount == 0)
+    }
+
+    @Test
+    func rewindHistoryRemainsBoundedWithCompactEvents() {
+        let game = GameState()
+        for _ in 0..<70 {
+            game.handle(.move(.left))
+            game.handle(.move(.right))
+        }
+        #expect(game.historyCount == GameState.maxHistorySteps)
+        #expect(game.latestActionEvent?.blockChanges.isEmpty == true)
+    }
+
+    @Test
+    @MainActor
+    func presentationControllerGatesInputAndReconciles() async {
+        let game = GameState()
+        game.handle(.move(.left))
+        guard let transaction = game.rewindOne() else {
+            Issue.record("Missing rewind transaction")
+            return
+        }
+        let controller = RewindPresentationController()
+        let task = Task { await controller.play(transaction) }
+        await Task.yield()
+        #expect(controller.isRewinding)
+        #expect(controller.visualPlayerState?.column == transaction.restoredPlayer.column)
+        #expect(controller.visualPlayerState?.depth == transaction.restoredPlayer.depth)
+        #expect(controller.visualPlayerState?.facing == transaction.event.afterPlayer.facing)
+        await task.value
+        #expect(!controller.isRewinding)
+        #expect(controller.visualPlayerState == transaction.restoredPlayer)
+        controller.clearVisualOverride()
+        #expect(controller.visualPlayerState == nil)
+    }
+
+    @Test
+    @MainActor
+    func presentationCancellationAlwaysUnlocksControls() async {
+        let game = makeManholeGame()
+        game.handle(.jump)
+        let transaction = game.rewindOne()!
+        let controller = RewindPresentationController()
+        let task = Task { await controller.play(transaction) }
+        await Task.yield()
+        controller.cancelAndReconcile(to: game.player, isGrabbing: false)
+        task.cancel()
+        await task.value
+        #expect(!controller.isRewinding)
+        #expect(controller.visualPlayerState == game.player)
     }
 }

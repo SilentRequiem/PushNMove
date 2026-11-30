@@ -20,3 +20,9 @@ enum PlayerAction {
     case reset
 }
 
+extension PlayerAction {
+    var isJump: Bool {
+        if case .jump = self { return true }
+        return false
+    }
+}

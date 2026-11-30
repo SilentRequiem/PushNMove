@@ -9,6 +9,7 @@
 
 import Foundation
 import Observation
+import simd
 
 /// Holds the puzzle rules. RealityKit only displays the result.
 @Observable
@@ -26,6 +27,8 @@ final class GameState {
         let player: PlayerState
         let moveCount: Int
         let reachedFlagByWalking: Bool
+        let grabbedTarget: GridCellPosition?
+        let event: GameActionEvent
         let manholeTraversal: ManholeTraversal?
         let pulloutSwitchActivation: PulloutSwitchActivation?
         let resetSwitchActivation: ResetSwitchActivation?
@@ -103,11 +106,16 @@ final class GameState {
         undoStack.count
     }
 
+    var latestActionEvent: GameActionEvent? {
+        undoStack.last?.event
+    }
+
     // Actual movement, jumps and block changes, excluding turns in place.
     private(set) var moveCount = 0
     private(set) var lastManholeTraversal: ManholeTraversal?
     private(set) var lastPulloutSwitchActivation: PulloutSwitchActivation?
     private(set) var lastResetSwitchActivation: ResetSwitchActivation?
+    private(set) var lastRewindTransaction: RewindTransaction?
 
     
     
@@ -260,6 +268,7 @@ final class GameState {
         lastManholeTraversal = nil
         lastPulloutSwitchActivation = nil
         lastResetSwitchActivation = nil
+        lastRewindTransaction = nil
         
         
         // After winning, only Undo and Reset remain available.
@@ -275,11 +284,14 @@ final class GameState {
         }
 
         
+        let completedBefore = isComplete
         let before = Snapshot(
             level: level,
             player: player,
             moveCount: moveCount,
             reachedFlagByWalking: reachedFlagByWalking,
+            grabbedTarget: grabbedTarget,
+            event: GameActionEvent.placeholder(player: player),
             manholeTraversal: nil,
             pulloutSwitchActivation: nil,
             resetSwitchActivation: nil
@@ -337,7 +349,8 @@ final class GameState {
         }
 
         // Failed actions do not change the saved history.
-        if level != before.level || player != before.player {
+        if level != before.level || player != before.player
+            || grabbedTarget != before.grabbedTarget {
             if level != before.level
                 || player.column != before.player.column
                 || player.depth != before.player.depth
@@ -345,12 +358,21 @@ final class GameState {
                 moveCount += 1
             }
 
+            let event = makeActionEvent(
+                action: action,
+                beforeLevel: before.level,
+                beforePlayer: before.player,
+                beforeGrabbedTarget: before.grabbedTarget,
+                completedBefore: completedBefore
+            )
             undoStack.append(
                 Snapshot(
                     level: before.level,
                     player: before.player,
                     moveCount: before.moveCount,
                     reachedFlagByWalking: before.reachedFlagByWalking,
+                    grabbedTarget: before.grabbedTarget,
+                    event: event,
                     manholeTraversal: lastManholeTraversal,
                     pulloutSwitchActivation: lastPulloutSwitchActivation,
                     resetSwitchActivation: lastResetSwitchActivation
@@ -373,10 +395,12 @@ final class GameState {
     }
 
     /// Restores the game state from before the last recorded action.
-    private func undo() {
+    @discardableResult
+    func rewindOne() -> RewindTransaction? {
         guard let previous = undoStack.popLast() else {
             statusText = "Nothing to undo."
-            return
+            lastRewindTransaction = nil
+            return nil
         }
 
         let currentPlayer = player
@@ -384,6 +408,7 @@ final class GameState {
         player = previous.player
         moveCount = previous.moveCount
         reachedFlagByWalking = previous.reachedFlagByWalking
+        grabbedTarget = previous.grabbedTarget
         if let traversal = previous.manholeTraversal {
             lastManholeTraversal = ManholeTraversal(
                 source: traversal.destination,
@@ -414,7 +439,20 @@ final class GameState {
         } else {
             lastResetSwitchActivation = nil
         }
+        let transaction = RewindTransaction(
+            event: previous.event,
+            restoredLevel: previous.level,
+            restoredPlayer: previous.player,
+            restoredMoveCount: previous.moveCount
+        )
+        lastRewindTransaction = transaction
         statusText = "Undid the last action."
+        return transaction
+    }
+
+    /// Compatibility entry point for PlayerAction-based callers and tests.
+    private func undo() {
+        _ = rewindOne()
     }
 
     
@@ -428,9 +466,153 @@ final class GameState {
         lastManholeTraversal = nil
         lastPulloutSwitchActivation = nil
         lastResetSwitchActivation = nil
+        lastRewindTransaction = nil
 
         undoStack.removeAll()
         statusText = "Level restarted."
+    }
+
+    private func makeActionEvent(
+        action: PlayerAction,
+        beforeLevel: Level,
+        beforePlayer: PlayerState,
+        beforeGrabbedTarget: GridCellPosition?,
+        completedBefore: Bool
+    ) -> GameActionEvent {
+        let changedPosition = beforePlayer.column != player.column
+            || beforePlayer.depth != player.depth
+            || beforePlayer.elevation != player.elevation
+        let gadget: GadgetActionMetadata?
+        let kind: GameActionKind
+
+        if let traversal = lastManholeTraversal {
+            gadget = .manhole(traversal)
+            kind = .manhole
+        } else if let activation = lastResetSwitchActivation {
+            gadget = .resetSwitch(activation)
+            kind = .resetSwitch
+        } else if let activation = lastPulloutSwitchActivation {
+            gadget = .pulloutSwitch(activation)
+            kind = .pulloutSwitch
+        } else {
+            gadget = nil
+            switch action {
+            case .move(let direction):
+                if beforeGrabbedTarget != nil && beforeLevel != level {
+                    kind = direction == .up ? .push : .pull
+                } else if player.elevation < beforePlayer.elevation {
+                    kind = .fall(direction)
+                } else if changedPosition {
+                    kind = .walk(direction)
+                } else {
+                    kind = .turn(direction)
+                }
+            case .jump: kind = .jump
+            case .grab: kind = .grab
+            case .releaseGrab: kind = .releaseGrab
+            case .pull: kind = .pull
+            case .push: kind = .push
+            case .undo, .reset: kind = .turn(beforePlayer.facing)
+            }
+        }
+
+        let pose: CharacterPose
+        switch kind {
+        case .walk, .turn: pose = .walk
+        case .jump: pose = .jump
+        case .fall: pose = .fall
+        case .grab: pose = .grab
+        case .releaseGrab: pose = .idle
+        case .push: pose = .push
+        case .pull: pose = .pull
+        case .manhole: pose = .enterManhole
+        case .pulloutSwitch: pose = changedPosition ? .jump : .idle
+        case .resetSwitch: pose = .jump
+        }
+
+        var waypoints = [ActionWaypoint(
+            player: beforePlayer,
+            pose: pose,
+            duration: 0
+        )]
+        if case .fall = kind {
+            var ledge = player
+            ledge.elevation = beforePlayer.elevation
+            waypoints.append(ActionWaypoint(
+                player: ledge,
+                pose: .walk,
+                duration: CharacterActor.movementDuration(for: .walk)
+            ))
+            waypoints.append(ActionWaypoint(
+                player: player,
+                pose: .fall,
+                duration: CharacterActor.movementDuration(
+                    for: .fall,
+                    distance: simd_distance(
+                        BoardRenderer.playerPosition(for: ledge, in: level),
+                        BoardRenderer.playerPosition(for: player, in: level)
+                    )
+                )
+            ))
+        } else if kind == .jump || kind == .resetSwitch
+            || (kind == .pulloutSwitch && action.isJump) {
+            waypoints.append(ActionWaypoint(
+                player: beforePlayer,
+                pose: .jump,
+                duration: 0.11,
+                verticalOffset: 0.04
+            ))
+            waypoints.append(ActionWaypoint(
+                player: player,
+                pose: .land,
+                duration: 0.11
+            ))
+        } else if kind == .manhole {
+            waypoints.append(ActionWaypoint(
+                player: player,
+                pose: .emergeManhole,
+                duration: 0.66
+            ))
+        } else {
+            let duration: TimeInterval = switch kind {
+            case .push, .pull: 0.25
+            default: CharacterActor.movementDuration(for: pose)
+            }
+            waypoints.append(ActionWaypoint(
+                player: player,
+                pose: pose,
+                duration: duration
+            ))
+        }
+
+        let blockChanges: [BlockDepthChange] = beforeLevel.cells.indices.compactMap {
+            index -> BlockDepthChange? in
+            let old = beforeLevel.cells[index]
+            let new = level.cells[index]
+            guard old.pullDepth != new.pullDepth else { return nil }
+            return BlockDepthChange(
+                cell: GridCellPosition(
+                    x: index % beforeLevel.width,
+                    y: index / beforeLevel.width
+                ),
+                before: old.pullDepth,
+                after: new.pullDepth
+            )
+        }
+
+        return GameActionEvent(
+            kind: kind,
+            beforePlayer: beforePlayer,
+            afterPlayer: player,
+            beforeGrabbedTarget: beforeGrabbedTarget,
+            afterGrabbedTarget: grabbedTarget,
+            forwardWaypoints: waypoints,
+            blockChanges: blockChanges,
+            gadget: gadget,
+            movesSimultaneouslyWithBlocks: !blockChanges.isEmpty,
+            completedBefore: completedBefore,
+            completedAfter: isComplete
+        )
     }
 
 
