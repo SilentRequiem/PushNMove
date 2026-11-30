@@ -106,7 +106,7 @@ extension BoardRenderer {
         let totalWidth = Float(level.width - 1) * spacing
         let totalHeight = Float(level.height - 1) * spacing
 
-        let x = Float(player.column) * spacing
+        let x = player.preciseColumn * spacing
             - totalWidth / 2
 
         // Place the player's feet below the bottom wall row.
@@ -116,7 +116,7 @@ extension BoardRenderer {
             + Float(player.elevation) * spacing
 
         // Positive Z moves outward, toward the camera.
-        let z = Float(player.depth) * depthStep
+        let z = player.preciseDepth * depthStep
             + blockSize * 0.6
 
         return SIMD3<Float>(x, y, z)

@@ -186,7 +186,8 @@ struct ContentView: View {
                         actor,
                         for: playerState,
                         in: level,
-                        isAtReachableSurface: activeFall == nil && target != nil
+                        isAtReachableSurface: activeFall == nil
+                            && gameState.isGrabbing && target != nil
                             && characterLandingOffset == .zero,
                         visualOffset: characterLandingOffset + [
                             0, rewindController.verticalOffset, 0
@@ -277,6 +278,7 @@ struct ContentView: View {
                 InvisibleTouchSurface(
                     enabled: canReceiveTouchInput,
                     onAction: { performAction($0) },
+                    onDirectionalInput: handleDirectionalInput,
                     isGrabbing: { gameState.isGrabbing }
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -290,7 +292,7 @@ struct ContentView: View {
                     HStack(alignment: .bottom, spacing: 18) {
                         VisibleJoystickSurface(
                             enabled: canReceiveTouchInput,
-                            onMove: { performAction(.move($0)) }
+                            onMove: handleDirectionalInput
                         )
                         .frame(
                             width: VisibleJoystickRules.size,
@@ -890,6 +892,7 @@ struct ContentView: View {
     }
 
     private func performAction(_ action: PlayerAction) {
+        gameState.endContinuousMovement()
         if case .undo = action {
             requestSingleRewind()
             return
@@ -1004,6 +1007,50 @@ struct ContentView: View {
         characterMotionToken += 1
     }
 
+    private func handleDirectionalInput(
+        _ input: DirectionalInput,
+        phase: ContinuousInputPhase,
+        deltaTime: TimeInterval
+    ) {
+        switch phase {
+        case .began:
+            guard canReceiveTouchInput else { return }
+            gameState.beginContinuousMovement()
+
+        case .changed:
+            guard canReceiveTouchInput else {
+                gameState.endContinuousMovement()
+                return
+            }
+            let before = gameState.player
+            gameState.updateContinuousMovement(input, deltaTime: deltaTime)
+            if let fall = CharacterMotion.fallTransition(
+                before: before,
+                after: gameState.player
+            ) {
+                gameState.endContinuousMovement()
+                characterLandingOffset = .zero
+                activeFall = fall
+                visualPlayerState = fall.ledge
+                characterPose = .walk
+                characterMotionToken += 1
+                return
+            }
+            if input.isActive && !gameState.isGrabbing {
+                characterPose = .walk
+                characterMotionToken += 1
+            }
+
+        case .ended, .cancelled:
+            gameState.endContinuousMovement()
+            characterPose = CharacterMotion.restingPose(
+                isGrabbing: gameState.isGrabbing,
+                isComplete: gameState.isComplete
+            )
+            characterMotionToken += 1
+        }
+    }
+
     private var rewindPulloutSwitchID: UUID? {
         guard case .pulloutSwitch(let activation) = rewindController.event?.gadget
         else { return nil }
@@ -1070,6 +1117,7 @@ struct ContentView: View {
     }
 
     private func cancelRewindPresentation() {
+        gameState.endContinuousMovement()
         isHoldingRewind = false
         rewindTask?.cancel()
         rewindTask = nil

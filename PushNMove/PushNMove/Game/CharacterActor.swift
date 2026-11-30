@@ -26,7 +26,7 @@ enum CharacterActor {
         let root = Entity()
         root.name = rootName
         root.position = BoardRenderer.playerPosition(for: player, in: level)
-        root.orientation = orientation(for: player.facing)
+        root.orientation = orientation(forAngle: player.facingAngle)
 
         // Prefer the optional all-in-one USDZ with multiple named clips.
         if Bundle.main.url(forResource: assetName, withExtension: "usdz") != nil,
@@ -85,7 +85,7 @@ enum CharacterActor {
                 isAtReachableSurface: isAtReachableSurface
             )
             + visualOffset
-        let facing = orientation(for: player.facing)
+        let facing = orientation(forAngle: player.facingAngle)
 
         if simd_distance(root.position, position) > 0.0005 ||
             simd_length(root.orientation.vector - facing.vector) > 0.001 {
@@ -162,6 +162,10 @@ enum CharacterActor {
             angle = .pi / 2
         }
         return simd_quatf(angle: angle, axis: [0, 1, 0])
+    }
+
+    private static func orientation(forAngle angle: Float) -> simd_quatf {
+        simd_quatf(angle: angle, axis: [0, 1, 0])
     }
 
     /// The logical player position leaves enough depth for unobstructed

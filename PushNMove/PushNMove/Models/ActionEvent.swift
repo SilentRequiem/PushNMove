@@ -14,6 +14,7 @@ struct BlockContact: Equatable {
 
 enum GameActionKind: Equatable {
     case walk(GridDirection)
+    case continuousWalk
     case turn(GridDirection)
     case jump
     case fall(GridDirection)

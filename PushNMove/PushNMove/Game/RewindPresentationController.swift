@@ -84,6 +84,7 @@ final class RewindPresentationController {
         // The character retraces the step while still facing the direction of
         // the recorded walk. The pre-action facing is restored at reconciliation.
         moving.facing = action.afterPlayer.facing
+        moving.facingAngle = action.afterPlayer.facingAngle
         return moving
     }
 
@@ -109,7 +110,7 @@ final class RewindPresentationController {
         fallback: CharacterPose
     ) -> CharacterPose {
         switch kind {
-        case .walk, .turn: .walk
+        case .walk, .continuousWalk, .turn: .walk
         case .jump, .resetSwitch: .jump
         case .fall: segment <= 1 ? .fall : .walk
         case .grab: .idle

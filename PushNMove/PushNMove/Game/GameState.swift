@@ -35,6 +35,16 @@ final class GameState {
     }
 
     private var undoStack: [Snapshot] = []
+    private var continuousStart: Snapshot?
+    private var continuousWaypoints: [ActionWaypoint] = []
+    private var continuousElapsed: TimeInterval = 0
+    private var lastContinuousWaypointAt: TimeInterval = 0
+    private var lastGrabAnalogStepAt: TimeInterval = -.infinity
+
+    static let continuousWalkingSpeed: Float = 1 / 0.35
+    static let continuousCollisionRadius: Float = 0.28
+    static let maximumSimulationStep: Float = 0.10
+    static let maximumTurningSpeed: Float = .pi * 4
 
     /// The block held by the player. Grabbing is an input state, not a move.
     private(set) var grabbedTarget: GridCellPosition?
@@ -346,6 +356,11 @@ final class GameState {
             return
         }
 
+        // Discrete compatibility actions intentionally return to exact grid
+        // coordinates. Fractional ground motion is handled by the continuous
+        // input transaction API below.
+        player.synchronizePrecisePosition()
+
         // A raised flag is collected only by walking into its outermost
         // position from somewhere else. Jumping onto the supporting block,
         // landing on it, or standing behind the visible pole is not enough.
@@ -404,6 +419,301 @@ final class GameState {
             statusText = "Level complete! You reached the flag."
         }
 
+    }
+
+    func beginContinuousMovement() {
+        guard continuousStart == nil, !isComplete else { return }
+        lastManholeTraversal = nil
+        lastPulloutSwitchActivation = nil
+        lastResetSwitchActivation = nil
+        lastRewindTransaction = nil
+        let placeholder = GameActionEvent.placeholder(player: player)
+        continuousStart = Snapshot(
+            level: level,
+            player: player,
+            moveCount: moveCount,
+            reachedFlagByWalking: reachedFlagByWalking,
+            grabbedTarget: grabbedTarget,
+            event: placeholder,
+            manholeTraversal: nil,
+            pulloutSwitchActivation: nil,
+            resetSwitchActivation: nil
+        )
+        continuousWaypoints = [
+            ActionWaypoint(player: player, pose: .walk, duration: 0)
+        ]
+        continuousElapsed = 0
+        lastContinuousWaypointAt = 0
+    }
+
+    func updateContinuousMovement(
+        _ input: DirectionalInput,
+        deltaTime: TimeInterval
+    ) {
+        guard input.isActive, deltaTime > 0, !isComplete else { return }
+        if continuousStart == nil { beginContinuousMovement() }
+
+        if isGrabbing {
+            continuousElapsed += deltaTime
+            guard continuousElapsed - lastGrabAnalogStepAt
+                    >= InvisibleTouchRules.moveRepeatInterval,
+                  let direction = input.nearestCardinal else { return }
+            lastGrabAnalogStepAt = continuousElapsed
+            // Held block movement remains a deliberate grid-depth action.
+            endContinuousMovement(cancelled: true)
+            handle(.move(direction))
+            return
+        }
+
+        let clampedTime = min(deltaTime, 0.10)
+        let displacement = input.gridVelocity
+            * Self.continuousWalkingSpeed * Float(clampedTime)
+        let distance = simd_length(displacement)
+        let steps = max(1, Int(ceil(distance / Self.maximumSimulationStep)))
+        let substep = displacement / Float(steps)
+        var moved = false
+
+        for _ in 0..<steps {
+            let start = SIMD2<Float>(player.preciseColumn, player.preciseDepth)
+            let full = start + substep
+            let resolved: SIMD2<Float>
+            if canOccupyContinuous(full, elevation: player.elevation) {
+                resolved = full
+            } else {
+                let xOnly = start + [substep.x, 0]
+                let depthOnly = start + [0, substep.y]
+                if canOccupyContinuous(xOnly, elevation: player.elevation) {
+                    resolved = xOnly
+                } else if canOccupyContinuous(depthOnly, elevation: player.elevation) {
+                    resolved = depthOnly
+                } else {
+                    resolved = start
+                }
+            }
+            if simd_distance(start, resolved) > 0.0001 {
+                player.preciseColumn = resolved.x
+                player.preciseDepth = resolved.y
+                moved = true
+            }
+        }
+
+        let desiredAngle = input.facingAngle
+        let rawDifference = desiredAngle - player.facingAngle
+        let shortestDifference = atan2(sin(rawDifference), cos(rawDifference))
+        let maximumTurn = Self.maximumTurningSpeed * Float(clampedTime)
+        player.facingAngle += min(max(shortestDifference, -maximumTurn), maximumTurn)
+        if let direction = input.nearestCardinal { player.facing = direction }
+        player.column = Int(player.preciseColumn.rounded())
+        player.depth = Int(player.preciseDepth.rounded())
+        continuousElapsed += clampedTime
+
+        if moved {
+            statusText = "Walking freely."
+            if continuousElapsed - lastContinuousWaypointAt >= 0.08 {
+                continuousWaypoints.append(
+                    ActionWaypoint(
+                        player: player,
+                        pose: .walk,
+                        duration: continuousElapsed - lastContinuousWaypointAt
+                    )
+                )
+                if continuousWaypoints.count > 18 {
+                    continuousWaypoints.remove(at: 1)
+                }
+                lastContinuousWaypointAt = continuousElapsed
+            }
+            updateContinuousSupport()
+            updateContinuousGoalAndGadgets()
+        }
+    }
+
+    func endContinuousMovement(cancelled: Bool = false) {
+        guard let before = continuousStart else { return }
+        defer {
+            continuousStart = nil
+            continuousWaypoints = []
+            continuousElapsed = 0
+            lastContinuousWaypointAt = 0
+            lastGrabAnalogStepAt = -.infinity
+        }
+        guard !cancelled,
+              simd_distance(
+                SIMD2<Float>(before.player.preciseColumn, before.player.preciseDepth),
+                SIMD2<Float>(player.preciseColumn, player.preciseDepth)
+              ) > 0.001 else { return }
+
+        if continuousWaypoints.last?.player != player {
+            continuousWaypoints.append(
+                ActionWaypoint(
+                    player: player,
+                    pose: .walk,
+                    duration: max(0.01, continuousElapsed - lastContinuousWaypointAt)
+                )
+            )
+        }
+        moveCount += 1
+        let eventKind: GameActionKind = player.elevation < before.player.elevation
+            ? .fall(player.facing) : .continuousWalk
+        let blockChanges: [BlockDepthChange] = before.level.cells.indices.compactMap {
+            index -> BlockDepthChange? in
+            let old = before.level.cells[index]
+            let new = level.cells[index]
+            guard old.pullDepth != new.pullDepth else { return nil }
+            return BlockDepthChange(
+                cell: GridCellPosition(
+                    x: index % before.level.width,
+                    y: index / before.level.width
+                ),
+                before: old.pullDepth,
+                after: new.pullDepth
+            )
+        }
+        let gadget = lastPulloutSwitchActivation.map {
+            GadgetActionMetadata.pulloutSwitch($0)
+        }
+        let event = GameActionEvent(
+            kind: eventKind,
+            beforePlayer: before.player,
+            afterPlayer: player,
+            beforeGrabbedTarget: before.grabbedTarget,
+            afterGrabbedTarget: grabbedTarget,
+            beforeContact: nil,
+            afterContact: targetContact,
+            forwardWaypoints: continuousWaypoints,
+            blockChanges: blockChanges,
+            gadget: gadget,
+            movesSimultaneouslyWithBlocks: !blockChanges.isEmpty,
+            completedBefore: false,
+            completedAfter: isComplete
+        )
+        undoStack.append(
+            Snapshot(
+                level: before.level,
+                player: before.player,
+                moveCount: before.moveCount,
+                reachedFlagByWalking: before.reachedFlagByWalking,
+                grabbedTarget: before.grabbedTarget,
+                event: event,
+                manholeTraversal: nil,
+                pulloutSwitchActivation: lastPulloutSwitchActivation,
+                resetSwitchActivation: nil
+            )
+        )
+        if undoStack.count > Self.maxHistorySteps { undoStack.removeFirst() }
+    }
+
+    private func canOccupyContinuous(
+        _ position: SIMD2<Float>,
+        elevation: Int
+    ) -> Bool {
+        let radius = Self.continuousCollisionRadius
+        guard position.x >= radius - 0.5,
+              position.x <= Float(level.width) - 0.5 - radius,
+              position.y >= radius - 0.5,
+              position.y <= Float(Self.maxPlayerDepth) + 0.5 - radius else {
+            return false
+        }
+
+        let row = level.height - 1 - elevation
+        guard row >= 0 else { return true }
+        for column in 0..<level.width {
+            guard let cell = level.cell(x: column, y: row), cell.isOccupied else {
+                continue
+            }
+            let minimum = SIMD2<Float>(Float(column) - 0.5, -0.5)
+            let maximum = SIMD2<Float>(
+                Float(column) + 0.5,
+                Float(cell.pullDepth) + 0.5
+            )
+            let closest = simd_clamp(position, minimum, maximum)
+            if simd_distance(position, closest) < radius { return false }
+        }
+
+        if elevation > 0 && !hasContinuousSupport(position, elevation: elevation) {
+            // Permit the step-off; support reconciliation immediately starts
+            // the existing vertical fall from the closest deterministic cell.
+            return true
+        }
+        return true
+    }
+
+    private func hasContinuousSupport(
+        _ position: SIMD2<Float>,
+        elevation: Int
+    ) -> Bool {
+        guard elevation > 0 else { return true }
+        let row = level.height - elevation
+        for column in 0..<level.width
+        where abs(position.x - Float(column)) <= 0.5 {
+            guard let cell = level.cell(x: column, y: row),
+                  cell.isOccupied else { continue }
+            if position.y >= -0.45
+                && position.y <= Float(cell.pullDepth) + 0.45 {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func updateContinuousSupport() {
+        let position = SIMD2<Float>(player.preciseColumn, player.preciseDepth)
+        guard player.elevation > 0,
+              !hasContinuousSupport(position, elevation: player.elevation) else {
+            return
+        }
+        let previousElevation = player.elevation
+        if let landed = landingHeight(for: player, in: level) {
+            var ledge = player
+            ledge.elevation = previousElevation
+            continuousWaypoints.append(ActionWaypoint(
+                player: ledge,
+                pose: .walk,
+                duration: max(0.01, continuousElapsed - lastContinuousWaypointAt)
+            ))
+            player.elevation = landed
+            continuousWaypoints.append(ActionWaypoint(
+                player: player,
+                pose: .fall,
+                duration: CharacterActor.movementDuration(
+                    for: .fall,
+                    distance: Float(previousElevation - landed)
+                        * BoardRenderer.blockSize
+                )
+            ))
+            lastContinuousWaypointAt = continuousElapsed
+            statusText = landed < previousElevation
+                ? "You fell to a lower surface." : statusText
+        }
+    }
+
+    private func updateContinuousGoalAndGadgets() {
+        if let goal,
+           let flagCell = goal.flagBlockCell(in: level),
+           let support = level.cell(x: flagCell.x, y: flagCell.y),
+           support.pullDepth > 0,
+           player.elevation == goal.elevation {
+            let flagPosition = SIMD2<Float>(
+                Float(goal.column),
+                Float(support.pullDepth)
+            )
+            let position = SIMD2<Float>(
+                player.preciseColumn,
+                player.preciseDepth
+            )
+            if simd_distance(position, flagPosition) <= 0.42 {
+                reachedFlagByWalking = true
+            }
+        }
+        if let pulloutSwitch = pulloutSwitch(at: player),
+           let top = playerPosition(at: pulloutSwitch) {
+            let position = SIMD2<Float>(
+                player.preciseColumn,
+                player.preciseDepth
+            )
+            let center = SIMD2<Float>(Float(top.column), Float(top.depth))
+            guard simd_distance(position, center) <= 0.38 else { return }
+            _ = activatePulloutSwitchIfPresent()
+        }
     }
 
     /// Restores the game state from before the last recorded action.
@@ -530,7 +840,7 @@ final class GameState {
 
         let pose: CharacterPose
         switch kind {
-        case .walk, .turn: pose = .walk
+        case .walk, .continuousWalk, .turn: pose = .walk
         case .jump: pose = .jump
         case .fall: pose = .fall
         case .grab: pose = .grab
@@ -938,6 +1248,9 @@ final class GameState {
             if targets.contains(support) {
                 nextPlayer.depth = Int(Self.maxPullDepth)
             }
+        }
+        if nextPlayer.column != player.column || nextPlayer.depth != player.depth {
+            nextPlayer.synchronizePrecisePosition()
         }
 
         guard inBounds(nextPlayer),

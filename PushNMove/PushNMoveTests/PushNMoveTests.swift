@@ -5004,4 +5004,218 @@ struct PushNMoveTests {
             #expect(game.player.depth == 4)
         }
     }
+
+    @Test
+    func directionalInputPreservesArbitraryAnglesAndNormalizesMagnitude() {
+        let diagonal = DirectionalInput(x: 1, y: 1)
+        #expect(abs(diagonal.magnitude - 1) < 0.0001)
+        #expect(abs(diagonal.vector.x - diagonal.vector.y) < 0.0001)
+
+        let shallow = DirectionalInput(x: 0.8, y: 0.3)
+        #expect(shallow.vector.x > shallow.vector.y)
+        #expect(shallow.vector.y > 0)
+    }
+
+    @Test
+    func directionalInputDeadZoneSuppressesJitter() {
+        #expect(DirectionalInput(x: 0.04, y: 0.03, deadZone: 0.1) == .zero)
+        #expect(DirectionalInput(x: 0.2, y: 0, deadZone: 0.1).isActive)
+    }
+
+    @Test
+    func continuousDiagonalSpeedMatchesCardinalSpeed() {
+        let level = Level(width: 8, height: 1)
+        let start = PlayerState(column: 3, depth: 3, elevation: 0, facing: .down)
+        let cardinal = GameState(level: level, start: start)
+        let diagonal = GameState(level: level, start: start)
+
+        cardinal.beginContinuousMovement()
+        cardinal.updateContinuousMovement(
+            DirectionalInput(x: 1, y: 0),
+            deltaTime: 0.1
+        )
+        diagonal.beginContinuousMovement()
+        diagonal.updateContinuousMovement(
+            DirectionalInput(x: 1, y: -1),
+            deltaTime: 0.1
+        )
+
+        let cardinalDistance = hypot(
+            cardinal.player.preciseColumn - start.preciseColumn,
+            cardinal.player.preciseDepth - start.preciseDepth
+        )
+        let diagonalDistance = hypot(
+            diagonal.player.preciseColumn - start.preciseColumn,
+            diagonal.player.preciseDepth - start.preciseDepth
+        )
+        #expect(abs(cardinalDistance - diagonalDistance) < 0.001)
+    }
+
+    @Test
+    func continuousMovementIsFrameRateIndependent() {
+        let level = Level(width: 8, height: 1)
+        let start = PlayerState(column: 3, depth: 3, elevation: 0, facing: .right)
+        let coarse = GameState(level: level, start: start)
+        let fine = GameState(level: level, start: start)
+        let input = DirectionalInput(x: 0.6, y: -0.8)
+
+        coarse.beginContinuousMovement()
+        coarse.updateContinuousMovement(input, deltaTime: 0.1)
+        fine.beginContinuousMovement()
+        for _ in 0..<10 {
+            fine.updateContinuousMovement(input, deltaTime: 0.01)
+        }
+
+        #expect(abs(coarse.player.preciseColumn - fine.player.preciseColumn) < 0.001)
+        #expect(abs(coarse.player.preciseDepth - fine.player.preciseDepth) < 0.001)
+    }
+
+    @Test
+    func continuousCollisionPreventsCornerCuttingAndAllowsWallSliding() {
+        var level = Level(width: 5, height: 1)
+        level.setCell(
+            x: 2, y: 0,
+            cell: .block(colorIndex: 1, pullDepth: 3)
+        )
+        let game = GameState(
+            level: level,
+            start: PlayerState(column: 1, depth: 1, elevation: 0, facing: .right)
+        )
+
+        game.beginContinuousMovement()
+        for _ in 0..<8 {
+            game.updateContinuousMovement(
+                DirectionalInput(x: 1, y: -1),
+                deltaTime: 0.05
+            )
+        }
+
+        #expect(game.player.preciseColumn < 1.23)
+        #expect(game.player.preciseDepth > 1.4)
+    }
+
+    @Test
+    func continuousMovementRecordsOneBoundedRewindEvent() {
+        let game = GameState(
+            level: Level(width: 8, height: 1),
+            start: PlayerState(column: 3, depth: 3, elevation: 0, facing: .down)
+        )
+        let before = game.player
+        game.beginContinuousMovement()
+        for _ in 0..<40 {
+            game.updateContinuousMovement(
+                DirectionalInput(x: 0.4, y: -0.2),
+                deltaTime: 0.01
+            )
+        }
+        game.endContinuousMovement()
+
+        #expect(game.historyCount == 1)
+        #expect(game.moveCount == 1)
+        #expect(game.latestActionEvent?.kind == .continuousWalk)
+        #expect((game.latestActionEvent?.forwardWaypoints.count ?? 0) <= 19)
+
+        _ = game.rewindOne()
+        #expect(game.player == before)
+        #expect(game.moveCount == 0)
+    }
+
+    @Test
+    func classicMovementResynchronizesFractionalRuntimePosition() {
+        let game = GameState(
+            level: Level(width: 8, height: 1),
+            start: PlayerState(column: 3, depth: 3, elevation: 0, facing: .down)
+        )
+        game.beginContinuousMovement()
+        game.updateContinuousMovement(
+            DirectionalInput(x: 1, y: 0),
+            deltaTime: 0.05
+        )
+        game.endContinuousMovement()
+        game.handle(.move(.down))
+
+        #expect(game.player.preciseColumn == Float(game.player.column))
+        #expect(game.player.preciseDepth == Float(game.player.depth))
+        #expect(game.player.facingAngle == game.player.facing.angle)
+    }
+
+    @Test
+    func playerStateEncodingKeepsLegacyRuntimeFormat() throws {
+        let player = PlayerState(
+            column: 2, depth: 3, elevation: 1, facing: .left,
+            preciseColumn: 2.25, preciseDepth: 2.75, facingAngle: 0.4
+        )
+        let data = try JSONEncoder().encode(player)
+        let object = try #require(
+            JSONSerialization.jsonObject(with: data) as? [String: Any]
+        )
+        #expect(object["preciseColumn"] == nil)
+        #expect(object["preciseDepth"] == nil)
+        #expect(object["facingAngle"] == nil)
+
+        let decoded = try JSONDecoder().decode(PlayerState.self, from: data)
+        #expect(decoded.preciseColumn == 2)
+        #expect(decoded.preciseDepth == 3)
+        #expect(decoded.facingAngle == GridDirection.left.angle)
+    }
+
+    @Test
+    func continuousFacingRotatesTowardInputWithoutCardinalSnap() {
+        let game = GameState(
+            level: Level(width: 8, height: 1),
+            start: PlayerState(column: 3, depth: 3, elevation: 0, facing: .down)
+        )
+        game.beginContinuousMovement()
+        game.updateContinuousMovement(
+            DirectionalInput(x: 1, y: 0),
+            deltaTime: 0.01
+        )
+
+        #expect(game.player.facing == .right)
+        #expect(game.player.facingAngle > 0)
+        #expect(game.player.facingAngle < .pi / 2)
+    }
+
+    @Test
+    func arbitraryAngleLedgeExitRecordsTwoPhaseFall() {
+        var level = Level(width: 4, height: 2)
+        level.setCell(
+            x: 1, y: 1,
+            cell: .block(colorIndex: 1, pullDepth: 2)
+        )
+        let game = GameState(
+            level: level,
+            start: PlayerState(column: 1, depth: 2, elevation: 1, facing: .right)
+        )
+        game.beginContinuousMovement()
+        for _ in 0..<5 {
+            game.updateContinuousMovement(
+                DirectionalInput(x: 1, y: -0.15),
+                deltaTime: 0.05
+            )
+        }
+        game.endContinuousMovement()
+
+        #expect(game.player.elevation == 0)
+        guard let event = game.latestActionEvent else {
+            Issue.record("Expected a continuous fall event")
+            return
+        }
+        #expect(event.kind == .fall(.right))
+        #expect(event.forwardWaypoints.contains {
+            $0.pose == .walk && $0.player.elevation == 1
+        })
+        #expect(event.forwardWaypoints.contains {
+            $0.pose == .fall && $0.player.elevation == 0
+        })
+    }
+
+    @Test
+    func cancellingEmptyContinuousInputCreatesNoHistory() {
+        let game = GameState()
+        game.beginContinuousMovement()
+        game.endContinuousMovement(cancelled: true)
+        #expect(game.historyCount == 0)
+        #expect(game.moveCount == 0)
+    }
 }

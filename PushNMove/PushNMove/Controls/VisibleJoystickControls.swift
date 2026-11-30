@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Joystick presentation only. Grid movement continues through PlayerAction.
+/// Joystick presentation and normalized analog input conversion.
 enum VisibleJoystickRules {
     static let size: CGFloat = 136
     static let thumbSize: CGFloat = 54
@@ -9,6 +9,14 @@ enum VisibleJoystickRules {
 
     static func direction(for translation: CGSize) -> GridDirection? {
         InvisibleTouchRules.direction(for: translation)
+    }
+
+    static func input(for translation: CGSize) -> DirectionalInput {
+        DirectionalInput(
+            translation: translation,
+            radius: maxTravel,
+            deadZone: 9
+        )
     }
 
     static func thumbOffset(for translation: CGSize) -> CGPoint {
@@ -26,7 +34,7 @@ enum VisibleJoystickRules {
 /// buttons on the other side can receive touches at the same time.
 struct VisibleJoystickSurface: UIViewRepresentable {
     let enabled: Bool
-    let onMove: (GridDirection) -> Void
+    let onMove: (DirectionalInput, ContinuousInputPhase, TimeInterval) -> Void
 
     func makeUIView(context: Context) -> VisibleJoystickCaptureView {
         let surface = VisibleJoystickCaptureView()
@@ -52,14 +60,14 @@ struct VisibleJoystickSurface: UIViewRepresentable {
 }
 
 final class VisibleJoystickCaptureView: UIView {
-    var onMove: ((GridDirection) -> Void)?
+    var onMove: ((DirectionalInput, ContinuousInputPhase, TimeInterval) -> Void)?
 
     private let ring = UIView()
     private let thumb = UIView()
     private var inputEnabled = true
     private var activeTouch: UITouch?
-    private var currentDirection: GridDirection?
-    private var lastMovementAt: TimeInterval?
+    private var currentInput = DirectionalInput.zero
+    private var lastTickAt: TimeInterval?
     private var tickTimer: Timer?
     private var currentOffset = CGPoint.zero
 
@@ -78,7 +86,7 @@ final class VisibleJoystickCaptureView: UIView {
         isOpaque = false
         isMultipleTouchEnabled = true
         accessibilityLabel = "Movement joystick"
-        accessibilityHint = "Drag to move in four directions."
+        accessibilityHint = "Drag to move in any direction."
         accessibilityTraits = .allowsDirectInteraction
 
         ring.backgroundColor = UIColor(
@@ -139,7 +147,8 @@ final class VisibleJoystickCaptureView: UIView {
         guard inputEnabled, activeTouch == nil,
               let touch = touches.first else { return }
         activeTouch = touch
-        lastMovementAt = nil
+        lastTickAt = Date.timeIntervalSinceReferenceDate
+        onMove?(.zero, .began, 0)
         updateDirection(for: touch)
         startTimerIfNeeded()
     }
@@ -158,6 +167,8 @@ final class VisibleJoystickCaptureView: UIView {
         with event: UIEvent?
     ) {
         if let activeTouch, touches.contains(activeTouch) {
+            onMove?(.zero, .ended, 0)
+            self.activeTouch = nil
             cancelInput()
         }
     }
@@ -167,14 +178,20 @@ final class VisibleJoystickCaptureView: UIView {
         with event: UIEvent?
     ) {
         if let activeTouch, touches.contains(activeTouch) {
+            onMove?(.zero, .cancelled, 0)
+            self.activeTouch = nil
             cancelInput()
         }
     }
 
     func cancelInput() {
+        let wasActive = activeTouch != nil
         activeTouch = nil
-        currentDirection = nil
-        lastMovementAt = nil
+        if wasActive {
+            onMove?(.zero, .cancelled, 0)
+        }
+        currentInput = .zero
+        lastTickAt = nil
         tickTimer?.invalidate()
         tickTimer = nil
 
@@ -209,26 +226,12 @@ final class VisibleJoystickCaptureView: UIView {
             y: bounds.midY + currentOffset.y
         )
 
-        let direction = VisibleJoystickRules.direction(
-            for: translation
-        )
-        if direction != currentDirection {
-            currentDirection = direction
-            if let direction {
-                let now = Date.timeIntervalSinceReferenceDate
-                if InvisibleTouchRules.canStep(
-                    last: lastMovementAt, now: now
-                ) {
-                    onMove?(direction)
-                    lastMovementAt = now
-                }
-            }
-        }
+        currentInput = VisibleJoystickRules.input(for: translation)
     }
 
     private func startTimerIfNeeded() {
         guard tickTimer == nil else { return }
-        let timer = Timer(timeInterval: 0.04, repeats: true) {
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) {
             [weak self] _ in
             self?.tick()
         }
@@ -242,13 +245,8 @@ final class VisibleJoystickCaptureView: UIView {
             return
         }
         let now = Date.timeIntervalSinceReferenceDate
-        if let currentDirection,
-           InvisibleTouchRules.canStep(
-                last: lastMovementAt,
-                now: now
-           ) {
-            onMove?(currentDirection)
-            lastMovementAt = now
-        }
+        let previous = lastTickAt ?? now
+        lastTickAt = now
+        onMove?(currentInput, .changed, min(max(now - previous, 0), 0.05))
     }
 }

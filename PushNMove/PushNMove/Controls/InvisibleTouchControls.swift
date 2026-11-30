@@ -30,6 +30,7 @@ enum InvisibleTouchRules {
     }
 
     static let movementDeadZone: CGFloat = 18
+    static let movementRadius: CGFloat = 72
     static let holdDuration: TimeInterval = 0.28
     static let tapTravelLimit: CGFloat = 28
     // Deliberate puzzle steps. Also used by the animated joystick.
@@ -75,11 +76,13 @@ enum InvisibleTouchRules {
 struct InvisibleTouchSurface: UIViewRepresentable {
     let enabled: Bool
     let onAction: (PlayerAction) -> Void
+    let onDirectionalInput: (DirectionalInput, ContinuousInputPhase, TimeInterval) -> Void
     let isGrabbing: () -> Bool
 
     func makeUIView(context: Context) -> InvisibleTouchCaptureView {
         let surface = InvisibleTouchCaptureView()
         surface.onAction = onAction
+        surface.onDirectionalInput = onDirectionalInput
         surface.isGrabbing = isGrabbing
         surface.setInputEnabled(enabled)
         return surface
@@ -87,6 +90,7 @@ struct InvisibleTouchSurface: UIViewRepresentable {
 
     func updateUIView(_ uiView: InvisibleTouchCaptureView, context: Context) {
         uiView.onAction = onAction
+        uiView.onDirectionalInput = onDirectionalInput
         uiView.isGrabbing = isGrabbing
         uiView.setInputEnabled(enabled)
     }
@@ -101,13 +105,14 @@ struct InvisibleTouchSurface: UIViewRepresentable {
 
 final class InvisibleTouchCaptureView: UIView {
     var onAction: ((PlayerAction) -> Void)?
+    var onDirectionalInput: ((DirectionalInput, ContinuousInputPhase, TimeInterval) -> Void)?
     var isGrabbing: (() -> Bool)?
 
     private var inputEnabled = true
     private var leftTouch: UITouch?
     private var leftOrigin = CGPoint.zero
-    private var heldDirection: GridDirection?
-    private var lastMovementAt: TimeInterval?
+    private var directionalInput = DirectionalInput.zero
+    private var lastDirectionalTick: TimeInterval?
 
     private var rightTouch: UITouch?
     private var rightOrigin = CGPoint.zero
@@ -152,8 +157,9 @@ final class InvisibleTouchCaptureView: UIView {
                 guard leftTouch == nil else { continue }
                 leftTouch = touch
                 leftOrigin = location
-                heldDirection = nil
-                lastMovementAt = nil
+                directionalInput = .zero
+                lastDirectionalTick = now
+                onDirectionalInput?(.zero, .began, 0)
             } else {
                 guard rightTouch == nil else { continue }
                 rightTouch = touch
@@ -175,19 +181,11 @@ final class InvisibleTouchCaptureView: UIView {
                 width: position.x - leftOrigin.x,
                 height: position.y - leftOrigin.y
             )
-            let newDirection = InvisibleTouchRules.direction(for: translation)
-            if newDirection != heldDirection {
-                heldDirection = newDirection
-                if let newDirection {
-                    let now = Date.timeIntervalSinceReferenceDate
-                    if InvisibleTouchRules.canStep(
-                        last: lastMovementAt, now: now
-                    ) {
-                        onAction?(.move(newDirection))
-                        lastMovementAt = now
-                    }
-                }
-            }
+            directionalInput = DirectionalInput(
+                translation: translation,
+                radius: InvisibleTouchRules.movementRadius,
+                deadZone: InvisibleTouchRules.movementDeadZone
+            )
         }
 
         if let touch = rightTouch, touches.contains(touch) {
@@ -207,13 +205,17 @@ final class InvisibleTouchCaptureView: UIView {
     }
 
     func cancelAllTouches() {
+        let wasMoving = leftTouch != nil
         if rightDidHold && (isGrabbing?() ?? false) {
             onAction?(.releaseGrab)
         }
         leftTouch = nil
         rightTouch = nil
-        heldDirection = nil
-        lastMovementAt = nil
+        if wasMoving {
+            onDirectionalInput?(.zero, .cancelled, 0)
+        }
+        directionalInput = .zero
+        lastDirectionalTick = nil
         rightDidHold = false
         rightTravel = 0
         tickTimer?.invalidate()
@@ -223,7 +225,9 @@ final class InvisibleTouchCaptureView: UIView {
     private func finish(_ touches: Set<UITouch>, cancelled: Bool) {
         if let touch = leftTouch, touches.contains(touch) {
             leftTouch = nil
-            heldDirection = nil
+            directionalInput = .zero
+            lastDirectionalTick = nil
+            onDirectionalInput?(.zero, cancelled ? .cancelled : .ended, 0)
         }
 
         if let touch = rightTouch, touches.contains(touch) {
@@ -258,7 +262,7 @@ final class InvisibleTouchCaptureView: UIView {
 
     private func startTimerIfNeeded() {
         guard tickTimer == nil else { return }
-        let timer = Timer(timeInterval: 0.04, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
             self?.tick()
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -278,10 +282,11 @@ final class InvisibleTouchCaptureView: UIView {
             onAction?(.grab)
         }
 
-        if leftTouch != nil, let heldDirection,
-           InvisibleTouchRules.canStep(last: lastMovementAt, now: now) {
-            onAction?(.move(heldDirection))
-            lastMovementAt = now
+        if leftTouch != nil {
+            let previous = lastDirectionalTick ?? now
+            let delta = min(max(now - previous, 0), 0.05)
+            lastDirectionalTick = now
+            onDirectionalInput?(directionalInput, .changed, delta)
         }
     }
 }
