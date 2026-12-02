@@ -1,0 +1,118 @@
+import CoreGraphics
+import CoreImage
+import Foundation
+import ImageIO
+import Vision
+
+enum ImagePuzzleImageError: LocalizedError {
+    case invalidData
+    case decodingFailed
+    case maskUnavailable
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidData: "The selected file is not a supported image."
+        case .decodingFailed: "The image could not be decoded."
+        case .maskUnavailable: "Automatic subject detection was unavailable."
+        }
+    }
+}
+
+nonisolated struct ImagePuzzleImageProcessor: Sendable {
+    static let maximumDecodeDimension = 1_024
+
+    /// ImageIO creates an orientation-correct thumbnail without first decoding the full-resolution image.
+    func decode(_ data: Data, maximumDimension: Int = maximumDecodeDimension) throws -> ImagePixelBuffer {
+        guard !data.isEmpty,
+              let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+            throw ImagePuzzleImageError.invalidData
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: min(max(maximumDimension, 32), Self.maximumDecodeDimension),
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            throw ImagePuzzleImageError.decodingFailed
+        }
+        return try pixels(from: image)
+    }
+
+    func foregroundMask(for image: ImagePixelBuffer) throws -> [UInt8] {
+        guard #available(iOS 17.0, *) else { throw ImagePuzzleImageError.maskUnavailable }
+        let cgImage = try makeCGImage(from: image)
+        let request = VNGenerateForegroundInstanceMaskRequest()
+        let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+        try handler.perform([request])
+        guard let observation = request.results?.first, !observation.allInstances.isEmpty else {
+            throw ImagePuzzleImageError.maskUnavailable
+        }
+        let buffer = try observation.generateScaledMaskForImage(
+            forInstances: observation.allInstances,
+            from: handler
+        )
+        return maskBytes(from: buffer, width: image.width, height: image.height)
+    }
+
+    private func pixels(from image: CGImage) throws -> ImagePixelBuffer {
+        let width = image.width
+        let height = image.height
+        var bytes = Array(repeating: UInt8(0), count: width * height * 4)
+        guard let context = CGContext(
+            data: &bytes,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { throw ImagePuzzleImageError.decodingFailed }
+        context.translateBy(x: 0, y: CGFloat(height))
+        context.scaleBy(x: 1, y: -1)
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let pixels = stride(from: 0, to: bytes.count, by: 4).map {
+            ImagePixel(red: bytes[$0], green: bytes[$0 + 1], blue: bytes[$0 + 2], alpha: bytes[$0 + 3])
+        }
+        return ImagePixelBuffer(width: width, height: height, pixels: pixels)
+    }
+
+    private func makeCGImage(from image: ImagePixelBuffer) throws -> CGImage {
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(image.pixels.count * 4)
+        for pixel in image.pixels { bytes.append(contentsOf: [pixel.red, pixel.green, pixel.blue, pixel.alpha]) }
+        guard let provider = CGDataProvider(data: Data(bytes) as CFData),
+              let result = CGImage(
+                width: image.width,
+                height: image.height,
+                bitsPerComponent: 8,
+                bitsPerPixel: 32,
+                bytesPerRow: image.width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                provider: provider,
+                decode: nil,
+                shouldInterpolate: true,
+                intent: .defaultIntent
+              ) else { throw ImagePuzzleImageError.decodingFailed }
+        return result
+    }
+
+    private func maskBytes(from buffer: CVPixelBuffer, width: Int, height: Int) -> [UInt8] {
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return [] }
+        let maskWidth = CVPixelBufferGetWidth(buffer)
+        let maskHeight = CVPixelBufferGetHeight(buffer)
+        let rowBytes = CVPixelBufferGetBytesPerRow(buffer)
+        var result = Array(repeating: UInt8(0), count: width * height)
+        for y in 0..<height {
+            let sourceY = min(maskHeight - 1, y * maskHeight / height)
+            let row = base.advanced(by: sourceY * rowBytes).assumingMemoryBound(to: UInt8.self)
+            for x in 0..<width {
+                result[y * width + x] = row[min(maskWidth - 1, x * maskWidth / width)]
+            }
+        }
+        return result
+    }
+}

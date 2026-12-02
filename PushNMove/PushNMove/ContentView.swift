@@ -22,6 +22,7 @@ struct ContentView: View {
     @State private var levelProgress = LevelProgress()
     @State private var showingDebugHUD = false
     @State private var showingEditor = false
+    @State private var showingImageGenerator = false
     @State private var editorDraft = LevelEditorDraft()
     @State private var showingSavedLevels = false
     @State private var showingQRImport = false
@@ -77,7 +78,7 @@ struct ContentView: View {
     }
 
     private var canReceiveTouchInput: Bool {
-        !showingLevelPicker && !showingEditor && !showingSavedLevels
+        !showingLevelPicker && !showingEditor && !showingImageGenerator && !showingSavedLevels
             && !showingQRImport && !showingControlSettings
             && !gameState.isComplete && activeFall == nil
             && activeManholeTraversal == nil
@@ -473,10 +474,23 @@ struct ContentView: View {
                     }
                     .buttonStyle(.bordered)
 
-                    Button("Editor") {
-                        showingEditor = true
+                    Menu {
+                        Button {
+                            showingImageGenerator = true
+                        } label: {
+                            Label("Create from Image", systemImage: "photo.badge.plus")
+                        }
+
+                        Button {
+                            showingEditor = true
+                        } label: {
+                            Label("Create Manually", systemImage: "square.and.pencil")
+                        }
+                    } label: {
+                        Text("Create")
                     }
                     .buttonStyle(.bordered)
+                    .accessibilityHint("Choose image generation or the manual level editor")
 
                     Button("My Levels") {
                         showingSavedLevels = true
@@ -822,6 +836,16 @@ struct ContentView: View {
                 library: customLevelLibrary
             ) { draft in
                 playtestDraft(draft)
+            }
+        }
+        .sheet(isPresented: $showingImageGenerator) {
+            ImagePuzzleGeneratorView { draft in
+                editorDraft = draft
+                showingImageGenerator = false
+                Task { @MainActor in
+                    await Task.yield()
+                    showingEditor = true
+                }
             }
         }
         .sheet(isPresented: $showingSavedLevels) {
