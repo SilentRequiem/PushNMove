@@ -14,6 +14,7 @@ enum LevelShareCodec {
     private static let manholeVersion: UInt8 = 2
     private static let pulloutSwitchVersion: UInt8 = 3
     private static let resetSwitchVersion: UInt8 = 4
+    private static let paletteVersion: UInt8 = 5
     private static let maxTextLength = 800
 
     static func encode(_ saved: SavedCustomLevel) throws -> String {
@@ -41,7 +42,9 @@ enum LevelShareCodec {
         }
 
         let version: UInt8
-        if !saved.level.resetSwitches.isEmpty {
+        if saved.level.palette != LevelColor.legacy {
+            version = paletteVersion
+        } else if !saved.level.resetSwitches.isEmpty {
             version = resetSwitchVersion
         } else if !saved.level.pulloutSwitches.isEmpty {
             version = pulloutSwitchVersion
@@ -59,12 +62,23 @@ enum LevelShareCodec {
         ]
         bytes.append(contentsOf: nameBytes)
 
+        guard saved.level.palette.count <= 255,
+              Set(saved.level.palette).count == saved.level.palette.count else {
+            throw LevelShareError.invalidLevel
+        }
+        if version >= paletteVersion {
+            bytes.append(UInt8(saved.level.palette.count))
+            for color in saved.level.palette {
+                bytes.append(contentsOf: [color.red, color.green, color.blue])
+            }
+        }
+
         var nibbleValues: [UInt8] = []
         for cell in saved.level.cells {
             if !cell.isOccupied {
                 nibbleValues.append(15)
             } else {
-                guard cell.colorIndex <= 4,
+                guard Int(cell.colorIndex) < saved.level.palette.count,
                       cell.pullDepth == 0 else {
                     throw LevelShareError.invalidLevel
                 }
@@ -87,7 +101,7 @@ enum LevelShareCodec {
             for manhole in saved.level.manholes {
                 guard (0..<saved.level.width).contains(manhole.column),
                       (0..<saved.level.height).contains(manhole.row),
-                      manhole.colorIndex <= 4 else {
+                      Int(manhole.colorIndex) < saved.level.palette.count else {
                     throw LevelShareError.invalidLevel
                 }
                 bytes.append(UInt8(manhole.column))
@@ -103,7 +117,7 @@ enum LevelShareCodec {
             for pulloutSwitch in saved.level.pulloutSwitches {
                 guard (0..<saved.level.width).contains(pulloutSwitch.column),
                       (0..<saved.level.height).contains(pulloutSwitch.row),
-                      pulloutSwitch.colorIndex <= 4,
+                      Int(pulloutSwitch.colorIndex) < saved.level.palette.count,
                       saved.level.cell(
                         x: pulloutSwitch.column, y: pulloutSwitch.row
                       )?.isOccupied == true,
@@ -175,7 +189,8 @@ enum LevelShareCodec {
         guard version == legacyVersion
                 || version == manholeVersion
                 || version == pulloutSwitchVersion
-                || version == resetSwitchVersion else {
+                || version == resetSwitchVersion
+                || version == paletteVersion else {
             throw LevelShareError.unsupportedVersion
         }
 
@@ -191,23 +206,36 @@ enum LevelShareCodec {
             throw LevelShareError.invalidCode
         }
 
+        let paletteStart = 5 + nameLength
+        let paletteByteCount: Int
+        if version >= paletteVersion {
+            guard bytes.count > paletteStart else { throw LevelShareError.invalidCode }
+            let count = Int(bytes[paletteStart])
+            guard count > 0, count <= LevelColorPalette.maximumEntries else {
+                throw LevelShareError.invalidCode
+            }
+            paletteByteCount = 1 + count * 3
+        } else {
+            paletteByteCount = 0
+        }
+        let gridStart = paletteStart + paletteByteCount
         let packedCount = (width * height + 1) / 2
-        let gridEnd = 5 + nameLength + packedCount
+        let gridEnd = gridStart + packedCount
         let gadgetBytes: Int
         if version >= manholeVersion {
-            guard bytes.count > gridEnd + 4 else {
+            guard bytes.count >= gridEnd + 4 else {
                 throw LevelShareError.invalidCode
             }
             let manholeBytes = 1 + Int(bytes[gridEnd]) * 3
             if version >= pulloutSwitchVersion {
                 let switchCountIndex = gridEnd + manholeBytes
-                guard bytes.count > switchCountIndex + 4 else {
+                guard bytes.count >= switchCountIndex + 4 else {
                     throw LevelShareError.invalidCode
                 }
                 let switchBytes = 1 + Int(bytes[switchCountIndex]) * 3
                 if version >= resetSwitchVersion {
                     let resetCountIndex = switchCountIndex + switchBytes
-                    guard bytes.count > resetCountIndex + 4 else {
+                    guard bytes.count >= resetCountIndex + 4 else {
                         throw LevelShareError.invalidCode
                     }
                     gadgetBytes = manholeBytes + switchBytes
@@ -246,7 +274,16 @@ enum LevelShareCodec {
         }
 
         var level = Level(width: width, height: height)
-        let gridStart = 5 + nameLength
+        if version >= paletteVersion {
+            let count = Int(bytes[paletteStart])
+            level.palette = (0..<count).map { index in
+                let offset = paletteStart + 1 + index * 3
+                return LevelColor(red: bytes[offset], green: bytes[offset + 1], blue: bytes[offset + 2])
+            }
+            guard Set(level.palette).count == level.palette.count else {
+                throw LevelShareError.invalidCode
+            }
+        }
 
         for index in 0..<(width * height) {
             let packed = bytes[gridStart + index / 2]
@@ -257,7 +294,7 @@ enum LevelShareCodec {
             let cell: LevelCell
             if value == 15 {
                 cell = .empty
-            } else if value <= 4 {
+            } else if Int(value) < level.palette.count {
                 cell = .block(colorIndex: value)
             } else {
                 throw LevelShareError.invalidCode
@@ -277,7 +314,7 @@ enum LevelShareCodec {
                 )
                 guard (0..<width).contains(manhole.column),
                       (0..<height).contains(manhole.row),
-                      manhole.colorIndex <= 4,
+                      Int(manhole.colorIndex) < level.palette.count,
                       level.cell(
                         x: manhole.column, y: manhole.row
                       )?.isOccupied == true else {
@@ -299,7 +336,7 @@ enum LevelShareCodec {
                 )
                 guard (0..<width).contains(pulloutSwitch.column),
                       (0..<height).contains(pulloutSwitch.row),
-                      pulloutSwitch.colorIndex <= 4,
+                      Int(pulloutSwitch.colorIndex) < level.palette.count,
                       level.cell(
                         x: pulloutSwitch.column, y: pulloutSwitch.row
                       )?.isOccupied == true,

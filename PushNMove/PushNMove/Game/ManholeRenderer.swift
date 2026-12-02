@@ -43,7 +43,7 @@ enum ManholeRenderer {
             guard let position = position(for: manhole, in: level) else { continue }
             let root = Entity()
             root.name = "Manhole_\(manhole.id.uuidString)"
-            let color = color(for: manhole.colorIndex)
+            let color = color(for: manhole.colorIndex, in: level)
 
             let badge = BlockMechanicIndicator.makeManholeBadge(color: color)
             guard let support = level.cell(
@@ -89,13 +89,8 @@ enum ManholeRenderer {
         }
     }
 
-    private static func color(for index: UInt8) -> UIColor {
-        switch index {
-        case 1: .systemPink
-        case 2: .systemCyan
-        case 3: .systemGreen
-        case 4: .systemOrange
-        default: .systemPurple
-        }
+    private static func color(for index: UInt8, in level: Level) -> UIColor {
+        let value = LevelColorPalette.color(at: index, in: level.palette)
+        return UIColor(red: CGFloat(value.red) / 255, green: CGFloat(value.green) / 255, blue: CGFloat(value.blue) / 255, alpha: 1)
     }
 }

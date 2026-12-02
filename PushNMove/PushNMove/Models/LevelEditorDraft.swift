@@ -2,7 +2,7 @@ import Foundation
 
 enum EditorBrush: String, CaseIterable, Identifiable {
     case red, blue, green, yellow, gray
-    case erase, goal, bucket, eyedropper, hand
+    case erase, goal, bucket, eyedropper, hand, custom
 
     var id: String { rawValue }
 
@@ -18,6 +18,7 @@ enum EditorBrush: String, CaseIterable, Identifiable {
         case .bucket: "Fill"
         case .eyedropper: "Pick Color"
         case .hand: "Pan"
+        case .custom: "Custom Color"
         }
     }
 
@@ -28,14 +29,14 @@ enum EditorBrush: String, CaseIterable, Identifiable {
         case .green: 3
         case .yellow: 4
         case .gray: 0
-        case .erase, .goal, .bucket, .eyedropper, .hand: nil
+        case .erase, .goal, .bucket, .eyedropper, .hand, .custom: nil
         }
     }
 
     var supportsDragging: Bool {
         switch self {
         case .red, .blue, .green, .yellow, .gray, .erase: true
-        case .goal, .bucket, .eyedropper, .hand: false
+        case .goal, .bucket, .eyedropper, .hand, .custom: false
         }
     }
 }
@@ -75,6 +76,7 @@ struct LevelEditorDraft: Equatable {
 
         let oldHeight = level.height
         var resized = Level(width: newWidth, height: newHeight)
+        resized.palette = level.palette
         let copiedWidth = min(newWidth, level.width)
         let copiedHeight = min(newHeight, oldHeight)
 
@@ -126,7 +128,7 @@ struct LevelEditorDraft: Equatable {
             }
             level.setCell(x: x, y: y, cell: .empty)
 
-        case .bucket, .eyedropper, .hand:
+        case .bucket, .eyedropper, .hand, .custom:
             // The editor handles these using fill and sample methods.
             break
 
@@ -138,6 +140,12 @@ struct LevelEditorDraft: Equatable {
                 level.setCell(x: x, y: y, cell: replacement)
             }
         }
+    }
+
+    mutating func apply(color: LevelColor, x: Int, y: Int) {
+        guard level.index(x: x, y: y) != nil else { return }
+        let index = LevelColorPalette.index(of: color, in: &level.palette)
+        level.setCell(x: x, y: y, cell: .block(colorIndex: index))
     }
 
     /// Recolors a connected area. Empty cells are treated as one color.
@@ -187,6 +195,10 @@ struct LevelEditorDraft: Equatable {
                 cell: .block(colorIndex: colorIndex)
             )
         }
+    }
+    mutating func fill(color: LevelColor, x: Int, y: Int) {
+        let index = LevelColorPalette.index(of: color, in: &level.palette)
+        fill(colorIndex: index, x: x, y: y)
     }
 
     /// Reads a cell's color without changing the board.

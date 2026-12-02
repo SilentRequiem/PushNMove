@@ -92,6 +92,15 @@ enum BoardRenderer {
             isMetallic: false
         )
     }
+
+    static func material(for colorIndex: UInt8, in level: Level) -> SimpleMaterial {
+        let color = LevelColorPalette.color(at: colorIndex, in: level.palette)
+        return SimpleMaterial(
+            color: UIColor(red: CGFloat(color.red) / 255, green: CGFloat(color.green) / 255, blue: CGFloat(color.blue) / 255, alpha: 1),
+            roughness: 0.75,
+            isMetallic: false
+        )
+    }
 }
 
 extension BoardRenderer {

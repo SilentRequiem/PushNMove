@@ -2,6 +2,26 @@ import Foundation
 
 /// Original procedural images used by tests and the repeatable classroom demo.
 nonisolated enum PuzzleDemoFixtures {
+    struct PhotographicFixture: Identifiable, Sendable {
+        let id: String
+        let name: String
+        let assetName: String
+        let category: String
+        let sourceURL: String
+        let attribution: String
+        let license: String
+        let retrievalDate: String
+    }
+
+    static let photographic: [PhotographicFixture] = [
+        PhotographicFixture(id: "apple", name: "Red Apple", assetName: "PhotoApple", category: "Objects", sourceURL: "User-provided attachment; source URL pending verification", attribution: "User-provided", license: "Not independently verified", retrievalDate: "2026-12-02"),
+        PhotographicFixture(id: "butterfly-flower", name: "Butterfly on Flower", assetName: "PhotoButterflyFlower", category: "Animals", sourceURL: "https://www.pexels.com/photo/close-up-photo-of-monarch-butterfly-on-top-of-flower-1046287/", attribution: "Debadutta", license: "Pexels Free license", retrievalDate: "2026-12-02"),
+        PhotographicFixture(id: "cat-garden", name: "Cat in Garden", assetName: "PhotoCatGarden", category: "Animals", sourceURL: "User-provided attachment; source URL pending verification", attribution: "User-provided", license: "Not independently verified", retrievalDate: "2026-12-02"),
+        PhotographicFixture(id: "flower-garden", name: "Pink and Yellow Flower Garden", assetName: "PhotoFlowerGarden", category: "Nature", sourceURL: "User-provided attachment; source URL pending verification", attribution: "User-provided", license: "Not independently verified", retrievalDate: "2026-12-02"),
+        PhotographicFixture(id: "mountain-lake", name: "Mountain and Lake", assetName: "PhotoMountainLake", category: "Scenes", sourceURL: "User-provided attachment; source URL pending verification", attribution: "User-provided", license: "Not independently verified", retrievalDate: "2026-12-02"),
+        PhotographicFixture(id: "sunflower", name: "Sunflower", assetName: "PhotoSunflower", category: "Nature", sourceURL: "https://www.pexels.com/photo/close-up-shot-of-a-sunflower-13008775/", attribution: "Laura Paredis", license: "Pexels Free license", retrievalDate: "2026-12-02")
+    ]
+
     static let all: [(name: String, image: ImagePixelBuffer)] = [
         ("Solid Repair Demo", solid()), ("Heart", heart()), ("Star", star()), ("Cat", cat()),
         ("Pixel Gem", pixelGem()), ("Landscape", landscape()), ("Dense Maze", difficult())

@@ -52,14 +52,9 @@ enum PulloutSwitchRenderer {
         return above.pullDepth < support.pullDepth
     }
 
-    static func color(for index: UInt8) -> UIColor {
-        switch index {
-        case 1: .systemPink
-        case 2: .systemCyan
-        case 3: .systemGreen
-        case 4: .systemOrange
-        default: .systemPurple
-        }
+    static func color(for index: UInt8, in level: Level) -> UIColor {
+        let value = LevelColorPalette.color(at: index, in: level.palette)
+        return UIColor(red: CGFloat(value.red) / 255, green: CGFloat(value.green) / 255, blue: CGFloat(value.blue) / 255, alpha: 1)
     }
 
     private static func sync(
@@ -82,7 +77,7 @@ enum PulloutSwitchRenderer {
             let root = Entity()
             root.name = "PulloutSwitch_\(pulloutSwitch.id.uuidString)"
             let previousRoot = previousRoots[root.name]
-            let tint = color(for: pulloutSwitch.colorIndex)
+            let tint = color(for: pulloutSwitch.colorIndex, in: level)
 
             let badge = BlockMechanicIndicator.makePulloutSwitchBadge(color: tint)
             badge.position = BlockMechanicIndicator.frontPosition(

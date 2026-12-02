@@ -140,6 +140,12 @@ nonisolated struct PuzzleImmutableDefinition: Sendable {
             withUnsafeBytes(of: &little) { bytes.append(contentsOf: $0) }
         }
         append(level.width); append(level.height)
+        append(level.palette.count)
+        for color in level.palette {
+            bytes.append(color.red)
+            bytes.append(color.green)
+            bytes.append(color.blue)
+        }
         for cell in level.cells {
             bytes.append(cell.isOccupied ? 1 : 0)
             bytes.append(cell.colorIndex); bytes.append(cell.pullDepth); bytes.append(cell.groupID)
@@ -187,7 +193,10 @@ nonisolated struct PuzzleSolverStructuralValidator {
         }
         if level.cells.count != level.width * level.height { issues.append(.incorrectCellCount); return issues }
         if !level.cells.contains(where: \.isOccupied) { issues.append(.emptyPuzzle) }
-        if level.cells.contains(where: { $0.isOccupied && $0.colorIndex > 4 }) { issues.append(.invalidPalette) }
+        if level.palette.isEmpty || Set(level.palette).count != level.palette.count
+            || level.cells.contains(where: { $0.isOccupied && Int($0.colorIndex) >= level.palette.count }) {
+            issues.append(.invalidPalette)
+        }
         if level.cells.contains(where: { $0.isOccupied && $0.pullDepth > GameState.maxPullDepth }) { issues.append(.invalidInitialDepth) }
         var visited = Set<Int>()
         for index in level.cells.indices where level.cells[index].isOccupied && !visited.contains(index) {
@@ -218,7 +227,7 @@ nonisolated struct PuzzleSolverStructuralValidator {
 
     private func gadgetCellValid(_ column: Int, _ row: Int, _ color: UInt8, _ level: Level) -> Bool {
         (0..<level.width).contains(column) && (0..<level.height).contains(row)
-            && color <= 4 && level.cell(x: column, y: row)?.isOccupied == true
+            && Int(color) < level.palette.count && level.cell(x: column, y: row)?.isOccupied == true
     }
 }
 

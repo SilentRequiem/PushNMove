@@ -193,27 +193,34 @@ nonisolated struct SemanticPuzzleGenerator: Sendable {
         var level = Level(width: width, height: height)
         var random = SeededGenerator(seed: variationSeed)
         let colors = SemanticColorSelector().colors(for: concept.family, source: source)
-        func put(_ x: Int, _ y: Int, _ color: UInt8) {
+        level.palette = LevelColorPalette.normalized([
+            colors.primary, colors.secondary, colors.accent, colors.highlight, colors.shadow
+        ])
+        func put(_ x: Int, _ y: Int, _ color: LevelColor) {
             guard x >= 0, x < width, y >= 0, y < height else { return }
-            level.setCell(x: x, y: y, cell: .block(colorIndex: color))
+            let index = UInt8(level.palette.firstIndex(of: color) ?? 0)
+            level.setCell(x: x, y: y, cell: .block(colorIndex: index))
         }
         let cx = width / 2
         switch concept.family {
         case .flower:
-            let center = max(2, min(height - 2, height / 3 + Int(variationSeed % 3) - 1))
-            let radius = max(1, min(width, height) / 5)
+            let center = max(3, min(height - 3, height / 2 - 1 + Int(variationSeed % 3) - 1))
+            let radius = max(2, min(width, height) / 3)
             for y in 0..<height {
                 for x in 0..<width {
                     let dx = x - cx, dy = y - center
-                    let petal = (abs(dx) <= radius && abs(dy) <= 1) || (abs(dy) <= radius && abs(dx) <= 1)
-                    if petal { put(x, y, colors.primary) }
+                    let bloom = Double(dx * dx + dy * dy) <= Double(radius * radius)
+                    let opening = abs(dx) <= max(1, radius / 3) && abs(dy) <= max(1, radius / 3)
+                    if bloom && !opening { put(x, y, (dy + dx + Int(variationSeed)) % 3 == 0 ? colors.highlight : colors.primary) }
                 }
             }
             put(cx, center, colors.accent)
-            for y in center + 1..<height { put(cx, y, colors.secondary) }
-            if height > 3 {
-                put(max(0, cx - 1), center + 2, colors.secondary)
-                put(min(width - 1, cx + 1), center + 3, colors.secondary)
+            for y in center + 1..<height {
+                put(cx, y, colors.secondary)
+                if y.isMultiple(of: 2) {
+                    put(max(0, cx - 1), y, colors.shadow)
+                    put(min(width - 1, cx + 1), y + 1, colors.secondary)
+                }
             }
         case .cat, .dog:
             let top = max(1, height / 5)
@@ -285,31 +292,38 @@ nonisolated struct SemanticPuzzleGenerator: Sendable {
 }
 
 struct SemanticColorSet: Sendable {
-    let primary: UInt8
-    let secondary: UInt8
-    let accent: UInt8
+    let primary: LevelColor
+    let secondary: LevelColor
+    let accent: LevelColor
+    let highlight: LevelColor
+    let shadow: LevelColor
 }
 
 struct SemanticColorSelector: Sendable {
     func colors(for family: SemanticConceptFamily, source: ImagePixelBuffer) -> SemanticColorSet {
         let observed = source.pixels.filter { $0.alpha > 0 }
-        func nearest(_ target: ImagePixel) -> UInt8 {
-            ImagePuzzlePalette.colors.indices.min {
-                distance(ImagePuzzlePalette.colors[$0], target) < distance(ImagePuzzlePalette.colors[$1], target)
-            }.map(UInt8.init) ?? 0
+        func observedColor(_ fallback: LevelColor, predicate: (ImagePixel) -> Bool) -> LevelColor {
+            guard let pixel = observed.first(where: predicate) else { return fallback }
+            return LevelColor(red: pixel.red, green: pixel.green, blue: pixel.blue)
         }
-        let subject = observed.isEmpty ? ImagePuzzlePalette.colors[0] : observed[observed.count / 2]
+        let subject = observed.isEmpty ? LevelColor.legacy[0] : LevelColor(red: observed[observed.count / 2].red, green: observed[observed.count / 2].green, blue: observed[observed.count / 2].blue)
+        let green = observedColor(LevelColor(red: 45, green: 150, blue: 70)) { Int($0.green) > Int($0.red) + 15 && $0.green > $0.blue }
+        let warm = observedColor(LevelColor(red: 245, green: 180, blue: 35)) { Int($0.red) > Int($0.blue) + 35 && Int($0.green) > Int($0.blue) + 20 }
+        let vivid = observedColor(subject) { max($0.red, $0.green, $0.blue) - min($0.red, $0.green, $0.blue) > 70 }
         switch family {
-        case .flower, .fruit: return SemanticColorSet(primary: nearest(subject), secondary: 3, accent: 4)
-        case .cat, .dog, .mountain, .landscape: return SemanticColorSet(primary: nearest(subject), secondary: 0, accent: 4)
-        case .wingedInsect: return SemanticColorSet(primary: 2, secondary: nearest(subject), accent: 0)
-        case .bicycle: return SemanticColorSet(primary: 0, secondary: 2, accent: 1)
-        case .unknown: return SemanticColorSet(primary: nearest(subject), secondary: 0, accent: 4)
+        case .flower:
+            return SemanticColorSet(primary: vivid, secondary: green, accent: warm, highlight: LevelColor(red: 255, green: 220, blue: 60), shadow: LevelColor(red: 135, green: 45, blue: 110))
+        case .fruit:
+            return SemanticColorSet(primary: vivid, secondary: green, accent: warm, highlight: LevelColor(red: 255, green: 235, blue: 180), shadow: LevelColor(red: 120, green: 35, blue: 35))
+        case .cat, .dog, .mountain, .landscape:
+            return SemanticColorSet(primary: LevelColor(red: subject.red, green: subject.green, blue: subject.blue), secondary: green, accent: warm, highlight: LevelColor(red: 235, green: 235, blue: 235), shadow: LevelColor(red: 70, green: 70, blue: 70))
+        case .wingedInsect:
+            return SemanticColorSet(primary: vivid, secondary: LevelColor(red: 25, green: 25, blue: 25), accent: warm, highlight: LevelColor(red: 250, green: 250, blue: 240), shadow: green)
+        case .bicycle:
+            return SemanticColorSet(primary: LevelColor(red: 45, green: 45, blue: 50), secondary: LevelColor(red: 45, green: 120, blue: 190), accent: LevelColor(red: 220, green: 65, blue: 55), highlight: LevelColor(red: 235, green: 235, blue: 235), shadow: LevelColor(red: 100, green: 70, blue: 45))
+        case .unknown:
+            return SemanticColorSet(primary: LevelColor(red: subject.red, green: subject.green, blue: subject.blue), secondary: green, accent: warm, highlight: LevelColor(red: 240, green: 240, blue: 240), shadow: LevelColor(red: 70, green: 70, blue: 70))
         }
-    }
-
-    private func distance(_ a: ImagePixel, _ b: ImagePixel) -> Int {
-        abs(Int(a.red) - Int(b.red)) + abs(Int(a.green) - Int(b.green)) + abs(Int(a.blue) - Int(b.blue))
     }
 }
 

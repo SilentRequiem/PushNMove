@@ -15,6 +15,7 @@ nonisolated struct Level: Codable, Equatable, Sendable {
     var manholes: [Manhole]
     var pulloutSwitches: [PulloutSwitch]
     var resetSwitches: [ResetSwitch]
+    var palette: [LevelColor]
 
     init(width: Int, height: Int) {
         self.width = width
@@ -26,10 +27,11 @@ nonisolated struct Level: Codable, Equatable, Sendable {
         self.manholes = []
         self.pulloutSwitches = []
         self.resetSwitches = []
+        self.palette = LevelColor.legacy
     }
 
     private enum CodingKeys: String, CodingKey {
-        case width, height, cells, manholes, pulloutSwitches, resetSwitches
+        case width, height, cells, manholes, pulloutSwitches, resetSwitches, palette
     }
 
     init(from decoder: Decoder) throws {
@@ -46,6 +48,10 @@ nonisolated struct Level: Codable, Equatable, Sendable {
         resetSwitches = try container.decodeIfPresent(
             [ResetSwitch].self, forKey: .resetSwitches
         ) ?? []
+        palette = LevelColorPalette.normalized(
+            try container.decodeIfPresent([LevelColor].self, forKey: .palette)
+                ?? LevelColor.legacy
+        )
     }
 
     func index(x: Int, y: Int) -> Int? {

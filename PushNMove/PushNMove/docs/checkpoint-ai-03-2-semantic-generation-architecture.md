@@ -52,3 +52,6 @@ The remaining bicycle, field, garden, and mountain pages should be verified and 
 ## Validation
 
 AI-03 baseline: 373 passing tests. New deterministic semantic tests cover normalization, unknown labels, user overrides, shape features, variation, dimensions, palette bounds, and Pixel Art compatibility. Build and test totals are recorded in the checkpoint handoff.
+# Superseded by AI-03.3
+
+AI-03.3 extends this architecture with canonical EXIF orientation, per-level RGB palettes, QR/native version 5 support, and bundled photographic fixtures. See `checkpoint-ai-03-3-real-photo-validation-architecture.md` for the current design and validation status.

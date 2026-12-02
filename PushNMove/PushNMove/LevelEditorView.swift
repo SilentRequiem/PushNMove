@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct LevelEditorView: View {
     @Binding var draft: LevelEditorDraft
@@ -9,6 +10,7 @@ struct LevelEditorView: View {
 
     @State private var selectedBrush: EditorBrush = .blue
     @State private var paintColor: EditorBrush = .blue
+    @State private var customColor = Color(red: 0.82, green: 0.18, blue: 0.45)
     @State private var changeHistory = EditorChangeHistory()
     @State private var strokeBrush: EditorBrush?
     @State private var lastStrokeCell: GridCellPosition?
@@ -172,6 +174,15 @@ struct LevelEditorView: View {
 
                         Text("Drag to paint. Use Pan to scroll a zoomed canvas. Fill and Pick Color work as before.")
                             .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        ColorPicker("Custom RGB color", selection: $customColor, supportsOpacity: false)
+                            .onChange(of: customColor) { _, _ in
+                                paintColor = .custom
+                                selectedBrush = .custom
+                            }
+                        Text("Custom colors are stored in this level's palette and remain distinct for connected-group gameplay.")
+                            .font(.caption2)
                             .foregroundStyle(.secondary)
 
                         if selectedBrush == .bucket {
@@ -403,7 +414,9 @@ struct LevelEditorView: View {
     private func apply(_ brush: EditorBrush, at position: GridCellPosition) {
         switch brush {
         case .bucket:
-            if let color = paintColor.colorIndex {
+            if paintColor == .custom {
+                draft.fill(color: levelColor(from: customColor), x: position.x, y: position.y)
+            } else if let color = paintColor.colorIndex {
                 draft.fill(
                     colorIndex: color,
                     x: position.x,
@@ -412,6 +425,14 @@ struct LevelEditorView: View {
             }
 
         case .eyedropper:
+            if let cell = draft.level.cell(x: position.x, y: position.y), cell.isOccupied,
+               Int(cell.colorIndex) >= 5 {
+                let sampled = LevelColorPalette.color(at: cell.colorIndex, in: draft.level.palette)
+                customColor = Color(red: sampled.rgb.red, green: sampled.rgb.green, blue: sampled.rgb.blue)
+                selectedBrush = .custom
+                paintColor = .custom
+                return
+            }
             if let sampled = draft.sampleBrush(
                 x: position.x,
                 y: position.y
@@ -423,7 +444,11 @@ struct LevelEditorView: View {
             }
 
         default:
-            draft.apply(brush, x: position.x, y: position.y)
+            if brush == .custom {
+                draft.apply(color: levelColor(from: customColor), x: position.x, y: position.y)
+            } else {
+                draft.apply(brush, x: position.x, y: position.y)
+            }
         }
 
         notice = nil
@@ -463,13 +488,8 @@ struct LevelEditorView: View {
             return Color.gray.opacity(0.22)
         }
 
-        switch cell.colorIndex {
-        case 1: return .red
-        case 2: return .blue
-        case 3: return .green
-        case 4: return .yellow
-        default: return .gray
-        }
+        let color = LevelColorPalette.color(at: cell.colorIndex, in: draft.level.palette)
+        return Color(red: color.rgb.red, green: color.rgb.green, blue: color.rgb.blue)
     }
 
     private func color(for brush: EditorBrush) -> Color {
@@ -484,6 +504,17 @@ struct LevelEditorView: View {
         case .bucket: return color(for: paintColor)
         case .eyedropper: return .purple
         case .hand: return .gray
+        case .custom: return customColor
         }
+    }
+
+    private func levelColor(from color: Color) -> LevelColor {
+        let uiColor = UIColor(color)
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        var alpha: CGFloat = 1
+        uiColor.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        return LevelColor(red: UInt8((red * 255).rounded()), green: UInt8((green * 255).rounded()), blue: UInt8((blue * 255).rounded()))
     }
 }

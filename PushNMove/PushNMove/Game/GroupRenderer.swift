@@ -317,9 +317,7 @@ enum GroupRenderer {
         let shape = ModelEntity(
             mesh: mesh,
             materials: [
-                BoardRenderer.material(
-                    for: region.colorIndex
-                )
+                BoardRenderer.material(for: region.colorIndex, in: level)
             ]
         )
 

@@ -22,6 +22,11 @@ final class ImagePuzzleGeneratorModel {
     private var requestID = UUID()
     private var task: Task<Void, Never>?
 
+    init() {
+        settings.gridWidth = 12
+        settings.gridHeight = 12
+    }
+
     func usePreparedFixture(_ fixture: ImagePixelBuffer) {
         cancel(keepProgress: true)
         source = fixture
@@ -30,6 +35,15 @@ final class ImagePuzzleGeneratorModel {
         errorMessage = nil
         progressMessage = "Prepared demo image ready."
         generate()
+    }
+
+    func usePreparedPhoto(_ fixture: PuzzleDemoFixtures.PhotographicFixture) {
+        guard let image = UIImage(named: fixture.assetName),
+              let data = image.jpegData(compressionQuality: 0.92) else {
+            errorMessage = "The bundled photo could not be loaded."
+            return
+        }
+        importImage(data: data)
     }
 
     func importImage(data: Data) {
@@ -256,8 +270,15 @@ struct ImagePuzzleGeneratorView: View {
                 }
                 .buttonStyle(.bordered)
                 Menu("Demo Images") {
+                    Section("Photographs") {
+                        ForEach(PuzzleDemoFixtures.photographic) { fixture in
+                            Button(fixture.name) { model.usePreparedPhoto(fixture) }
+                        }
+                    }
+                    Section("Procedural fixtures") {
                     ForEach(Array(PuzzleDemoFixtures.all.enumerated()), id: \.offset) { _, fixture in
                         Button(fixture.name) { model.usePreparedFixture(fixture.image) }
+                    }
                     }
                 }
                 .buttonStyle(.bordered)
@@ -493,7 +514,7 @@ struct GeneratedPuzzlePreview: View {
             for y in 0..<draft.level.height { for x in 0..<draft.level.width {
                 let rect = CGRect(x: ox + CGFloat(x) * cell, y: oy + CGFloat(y) * cell, width: cell - 1, height: cell - 1)
                 if let block = draft.level.cell(x: x, y: y), block.isOccupied {
-                    let p = ImagePuzzlePalette.colors[Int(block.colorIndex)]
+                    let p = LevelColorPalette.color(at: block.colorIndex, in: draft.level.palette)
                     context.fill(Path(rect), with: .color(Color(red: Double(p.red)/255, green: Double(p.green)/255, blue: Double(p.blue)/255)))
                 } else { context.stroke(Path(rect), with: .color(.secondary.opacity(0.15))) }
             }}

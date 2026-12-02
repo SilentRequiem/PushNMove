@@ -43,7 +43,7 @@ nonisolated struct ImagePuzzleImageProcessor: Sendable {
         guard #available(iOS 17.0, *) else { throw ImagePuzzleImageError.maskUnavailable }
         let cgImage = try self.cgImage(from: image)
         let request = VNGenerateForegroundInstanceMaskRequest()
-        let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+        let handler = VNImageRequestHandler(cgImage: cgImage, orientation: .up, options: [:])
         try handler.perform([request])
         guard let observation = request.results?.first, !observation.allInstances.isEmpty else {
             throw ImagePuzzleImageError.maskUnavailable
@@ -68,11 +68,16 @@ nonisolated struct ImagePuzzleImageProcessor: Sendable {
             space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { throw ImagePuzzleImageError.decodingFailed }
-        context.translateBy(x: 0, y: CGFloat(height))
-        context.scaleBy(x: 1, y: -1)
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        let pixels = stride(from: 0, to: bytes.count, by: 4).map {
-            ImagePixel(red: bytes[$0], green: bytes[$0 + 1], blue: bytes[$0 + 2], alpha: bytes[$0 + 3])
+        // CGContext stores rows from the bottom. Reverse them once so ImagePixelBuffer
+        // has the canonical top-left origin used by SwiftUI, Vision, and the grid.
+        var pixels: [ImagePixel] = []
+        pixels.reserveCapacity(width * height)
+        for y in stride(from: height - 1, through: 0, by: -1) {
+            for x in 0..<width {
+                let offset = (y * width + x) * 4
+                pixels.append(ImagePixel(red: bytes[offset], green: bytes[offset + 1], blue: bytes[offset + 2], alpha: bytes[offset + 3]))
+            }
         }
         return ImagePixelBuffer(width: width, height: height, pixels: pixels)
     }
@@ -102,7 +107,7 @@ nonisolated struct ImagePuzzleImageProcessor: Sendable {
         guard #available(iOS 17.0, *) else { throw ImagePuzzleImageError.maskUnavailable }
         let cgImage = try cgImage(from: image)
         let request = VNGenerateForegroundInstanceMaskRequest()
-        let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+        let handler = VNImageRequestHandler(cgImage: cgImage, orientation: .up, options: [:])
         try handler.perform([request])
         guard let observation = request.results?.first else { throw ImagePuzzleImageError.maskUnavailable }
         let relativeArea = 1.0 / Double(max(1, observation.allInstances.count))

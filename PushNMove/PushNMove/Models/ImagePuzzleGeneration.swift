@@ -73,13 +73,9 @@ struct ImagePuzzleSettings: Equatable, Sendable {
 
 enum ImagePuzzlePalette {
     // The native editor palette; no generated arbitrary colors enter serialization.
-    static let colors: [ImagePixel] = [
-        ImagePixel(red: 139, green: 145, blue: 153, alpha: 255),
-        ImagePixel(red: 220, green: 62, blue: 65, alpha: 255),
-        ImagePixel(red: 54, green: 118, blue: 210, alpha: 255),
-        ImagePixel(red: 55, green: 164, blue: 92, alpha: 255),
-        ImagePixel(red: 239, green: 193, blue: 55, alpha: 255)
-    ]
+    static let colors: [ImagePixel] = LevelColor.legacy.map {
+        ImagePixel(red: $0.red, green: $0.green, blue: $0.blue, alpha: 255)
+    }
 }
 
 enum GeneratedPuzzleValidation: Equatable, Sendable {
@@ -139,7 +135,7 @@ nonisolated struct GeneratedPuzzleStructuralValidator {
         }
         if level.cells.count != level.width * level.height { issues.append("Invalid cell count") }
         if !level.cells.contains(where: \.isOccupied) { issues.append("The puzzle is empty") }
-        if level.cells.contains(where: { $0.isOccupied && $0.colorIndex >= UInt8(ImagePuzzlePalette.colors.count) }) {
+        if level.cells.contains(where: { $0.isOccupied && Int($0.colorIndex) >= level.palette.count }) {
             issues.append("Unsupported palette index")
         }
         if level.cells.contains(where: { $0.isOccupied && $0.pullDepth != 0 }) {

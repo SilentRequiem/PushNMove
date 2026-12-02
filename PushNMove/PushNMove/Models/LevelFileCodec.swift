@@ -34,7 +34,7 @@ enum LevelFileCodec {
     static let maxFileBytes = 128 * 1024
 
     private static let signature = "PushNMoveLevel"
-    private static let currentVersion = 4
+    private static let currentVersion = 5
 
     private struct Envelope: Codable {
         let format: String
@@ -176,23 +176,25 @@ enum LevelFileCodec {
             return false
         }
 
-        return saved.level.cells.allSatisfy { cell in
+        let paletteIsValid = saved.level.palette.count <= LevelColorPalette.maximumEntries
+            && Set(saved.level.palette).count == saved.level.palette.count
+        return paletteIsValid && saved.level.cells.allSatisfy { cell in
             if !cell.isOccupied {
                 return cell == .empty
             }
-            return cell.colorIndex <= 4
+            return Int(cell.colorIndex) < saved.level.palette.count
                 && cell.pullDepth <= GameState.maxPullDepth
         } && saved.level.manholes.allSatisfy { manhole in
             (0..<saved.level.width).contains(manhole.column)
                 && (0..<saved.level.height).contains(manhole.row)
-                && manhole.colorIndex <= 4
+                && Int(manhole.colorIndex) < saved.level.palette.count
                 && saved.level.cell(
                     x: manhole.column, y: manhole.row
                 )?.isOccupied == true
         } && saved.level.pulloutSwitches.allSatisfy { pulloutSwitch in
             (0..<saved.level.width).contains(pulloutSwitch.column)
                 && (0..<saved.level.height).contains(pulloutSwitch.row)
-                && pulloutSwitch.colorIndex <= 4
+                && Int(pulloutSwitch.colorIndex) < saved.level.palette.count
                 && saved.level.cell(
                     x: pulloutSwitch.column, y: pulloutSwitch.row
                 )?.isOccupied == true

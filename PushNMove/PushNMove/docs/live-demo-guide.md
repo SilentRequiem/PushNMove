@@ -1,25 +1,27 @@
-# Live Demo Guide — AI-03.2
+# PushNMove AI-03.3 Live Demo Guide
 
-## Device preparation
+## Primary flow
 
-Use a real iPhone with camera permission enabled for the camera path. Simulator testing can exercise library/file import and deterministic generation, but must not be reported as physical-camera recognition.
+1. Open Image Puzzle Generator and select Smart Generation.
+2. Choose a bundled photograph from the offline Photographs menu, import from Photos, or capture a new image with the camera.
+3. Review the upright original preview and the actual Vision concepts and confidences.
+4. Select the intended concept, or enter a manual correction when recognition is uncertain.
+5. Generate a variation at the default 12×12 resolution; use Pixel Art Mode for faithful pixel conversion.
+6. Review the generated artwork, palette, structural status, and solver verification separately.
+7. Use Play Puzzle, Watch Solution, Open in Editor, or Regenerate Variation only when the displayed status supports that action.
 
-## Three demonstrations
+The camera path uses the same normalized image buffer as Photos and file import. No live network connection is needed for bundled demonstrations.
 
-1. Simple subject: capture or import the red apple. Show Vision concepts and confidence, choose Fruit, generate, run solver analysis, then Play Puzzle or Watch Solution.
-2. Detailed flower image: run the same image once in Pixel Art Mode and once in Smart Generation. The former demonstrates faithful low-resolution sampling; the latter selects Flower and composes petals, a center, stem, and leaves without allowing background colors to dominate.
-3. Multiple subjects: import the butterfly-on-flower photo. Show Butterfly and Flower candidates, select Butterfly, choose a variation, and compare the result with selecting Flower. Do not silently choose an unrelated concept.
+## Recommended comparisons
 
-For each result, show the original preview, detected concepts, selected concept, analysis method, structural status, and solver status. Use Open in Editor when a visual adjustment is needed. Only call a puzzle verified after the existing solver reports a verified solution; otherwise present it as an editable draft.
+For the detailed flower-garden photograph, show Pixel Art Mode beside Smart Generation. Pixel Art Mode demonstrates direct sampling and may preserve photographic texture; Smart Generation should show a larger flower-inspired composition using observed pink, yellow, and green RGB colors. Do not claim a puzzle is solvable until the authoritative verifier reports a solution.
 
-## Camera path
+Recommended additional examples are the cat-garden photograph and butterfly-on-flower photograph. They demonstrate subject selection when several concepts are plausible.
 
-Tap Create → Create from Image → Camera → capture → allow the on-device analysis to complete. The captured JPEG enters the same decoder and generation path as Photos Library and file import. Canceling the camera returns to the generator without changing the previous result.
+## RGB editor demonstration
 
-## Benchmark record
+Open a generated draft in the editor. Use the ColorPicker to choose an opaque custom color, paint a region, use the eyedropper, and playtest. Native export preserves the dynamic palette. QR export uses version 5 when needed and keeps value 15 reserved for empty cells; if the compact QR limit is exceeded, use native .pnm sharing.
 
-For each real fixture record: expected subject, actual Vision concepts and returned confidence values, selected concept, whether correction was required, recognition duration, layout, structural validation, solver status and action count when verified, total generation duration, visual fidelity notes, and fallback behavior. These values must come from a real run; mocked tests are not benchmark results.
+## Reporting discipline
 
-## Known caveat
-
-Recognition and solvability are independent. A recognizable procedural candidate can still be unsolved. Keep the warning visible, regenerate or edit it, and never describe a generic fallback as a faithful recreation.
+Record actual Vision labels, returned confidence values, orientation result, dimensions, colors used, group count, structural validation, solver result, action count, and duration. Simulator recognition is not physical-device evidence. The current checkpoint does not claim presentation readiness until three real-photo examples have independently verified solutions and Watch Solution playback on the target device.
