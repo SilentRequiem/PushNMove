@@ -56,7 +56,9 @@ struct TapContextualControls: View {
             }
             .padding(12)
             .background(.ultraThinMaterial, in: Capsule())
-            .padding(.bottom, 18)
+            // Keep contextual actions above the persistent moves/status HUD.
+            // This is especially important for the mirrored left-handed layout.
+            .padding(.bottom, 118)
         }
         .padding(.horizontal)
         .frame(

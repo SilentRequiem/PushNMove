@@ -18,6 +18,16 @@ final class ImagePuzzleGeneratorModel {
     private var requestID = UUID()
     private var task: Task<Void, Never>?
 
+    func usePreparedFixture(_ fixture: ImagePixelBuffer) {
+        cancel(keepProgress: true)
+        source = fixture
+        cachedForegroundMask = nil
+        maskAttempted = false
+        errorMessage = nil
+        progressMessage = "Prepared demo image ready."
+        generate()
+    }
+
     func importImage(data: Data) {
         cancel()
         let id = UUID()
@@ -88,10 +98,18 @@ final class ImagePuzzleGeneratorModel {
 
 struct ImagePuzzleGeneratorView: View {
     let onOpenInEditor: (LevelEditorDraft) -> Void
+    let onPlay: (LevelEditorDraft) -> Void
+
+    init(_ onOpenInEditor: @escaping (LevelEditorDraft) -> Void, onPlay: @escaping (LevelEditorDraft) -> Void = { _ in }) {
+        self.onOpenInEditor = onOpenInEditor
+        self.onPlay = onPlay
+    }
 
     @Environment(\.dismiss) private var dismiss
     @State private var model = ImagePuzzleGeneratorModel()
     @State private var solvabilityModel = PuzzleSolvabilityViewModel()
+    @State private var improvementModel = PuzzleImprovementViewModel()
+    @State private var workingDraft: LevelEditorDraft?
     @State private var photoItem: PhotosPickerItem?
     @State private var showingFileImporter = false
 
@@ -104,10 +122,20 @@ struct ImagePuzzleGeneratorView: View {
                         previews(source: source)
                         settingsSection
                         statusSection
-                        if let draft = model.result?.draft {
+                        if let draft = workingDraft ?? model.result?.draft {
                             PuzzleSolvabilityPanel(
                                 draft: draft,
                                 model: solvabilityModel
+                            )
+                            PuzzleImprovementPanel(
+                                original: draft,
+                                model: improvementModel,
+                                onAccept: { improved in
+                                    workingDraft = improved
+                                    solvabilityModel.invalidate()
+                                    improvementModel.invalidate()
+                                },
+                                onPlay: onPlay
                             )
                         }
                     }
@@ -124,7 +152,7 @@ struct ImagePuzzleGeneratorView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Open in Editor") {
-                        guard let draft = model.result?.draft else { return }
+                        guard let draft = workingDraft ?? model.result?.draft else { return }
                         onOpenInEditor(draft)
                     }
                     .disabled(model.result == nil || model.isProcessing)
@@ -153,11 +181,14 @@ struct ImagePuzzleGeneratorView: View {
             }
         }
         .onChange(of: model.result?.draft) { _, _ in
+            workingDraft = model.result?.draft
             solvabilityModel.invalidate()
+            improvementModel.invalidate()
         }
         .onDisappear {
             model.cancel()
             solvabilityModel.cancel(markCancelled: false)
+            improvementModel.cancel(markCancelled: false)
         }
     }
 
@@ -172,6 +203,12 @@ struct ImagePuzzleGeneratorView: View {
                 .buttonStyle(.borderedProminent)
                 Button { showingFileImporter = true } label: {
                     Label("Choose File", systemImage: "folder")
+                }
+                .buttonStyle(.bordered)
+                Menu("Demo Images") {
+                    ForEach(Array(PuzzleDemoFixtures.all.enumerated()), id: \.offset) { _, fixture in
+                        Button(fixture.name) { model.usePreparedFixture(fixture.image) }
+                    }
                 }
                 .buttonStyle(.bordered)
             }
@@ -196,7 +233,7 @@ struct ImagePuzzleGeneratorView: View {
         }
         previewPanel(title: "Puzzle Preview") {
             if let result = model.result {
-                GeneratedPuzzlePreview(draft: result.draft)
+                GeneratedPuzzlePreview(draft: workingDraft ?? result.draft)
                     .frame(height: 220)
             } else {
                 ContentUnavailableView("Not Generated", systemImage: "square.grid.3x3")
@@ -312,7 +349,7 @@ private struct PixelBufferPreview: View {
     }
 }
 
-private struct GeneratedPuzzlePreview: View {
+struct GeneratedPuzzlePreview: View {
     let draft: LevelEditorDraft
     var body: some View {
         Canvas { context, size in

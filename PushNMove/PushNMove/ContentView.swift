@@ -839,14 +839,17 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $showingImageGenerator) {
-            ImagePuzzleGeneratorView { draft in
+            ImagePuzzleGeneratorView({ draft in
                 editorDraft = draft
                 showingImageGenerator = false
                 Task { @MainActor in
                     await Task.yield()
                     showingEditor = true
                 }
-            }
+            }, onPlay: { draft in
+                showingImageGenerator = false
+                playtestDraft(draft)
+            })
         }
         .sheet(isPresented: $showingSavedLevels) {
             SavedLevelsView(

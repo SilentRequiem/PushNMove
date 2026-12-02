@@ -102,6 +102,7 @@ final class PuzzleSolvabilityViewModel {
 struct PuzzleSolvabilityPanel: View {
     let draft: LevelEditorDraft
     @Bindable var model: PuzzleSolvabilityViewModel
+    @State private var showingDemonstration = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -132,11 +133,18 @@ struct PuzzleSolvabilityPanel: View {
                         model.revealsSolution.toggle()
                     }
                     .buttonStyle(.bordered)
+                    Button("Watch Solution") { showingDemonstration = true }
+                        .buttonStyle(.bordered)
                 }
             }
             if model.revealsSolution,
                case .verifiedSolvable(let solution) = model.status {
                 PuzzleSolutionSummary(solution: solution)
+            }
+        }
+        .sheet(isPresented: $showingDemonstration) {
+            if case .verifiedSolvable(let solution) = model.status {
+                SolutionDemonstrationView(draft: draft, solution: solution)
             }
         }
         .onDisappear { model.cancel(markCancelled: false) }
