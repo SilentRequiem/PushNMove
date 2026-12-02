@@ -2,7 +2,7 @@ import Foundation
 
 /// Normalize every Quaternius animation against the Idle character.
 /// USDZ skeletal bounds can under-report the visible mesh's full height.
-enum CharacterSizing {
+nonisolated enum CharacterSizing {
     // Visual bounds under-report the animated USDZ mesh height.
     // Use the compact prototype proportion while keeping every clip aligned.
     static let targetHeightInBlocks: Float = 0.28
@@ -23,7 +23,7 @@ enum CharacterSizing {
 
 /// What the character should look like after a game action.
 /// This is presentation state; GameState remains the source of truth.
-enum CharacterPose: String, Equatable {
+nonisolated enum CharacterPose: String, Equatable, Sendable {
     case idle
     case walk
     case jump
@@ -81,7 +81,7 @@ enum CharacterPose: String, Equatable {
     }
 }
 
-enum CharacterMotion {
+nonisolated enum CharacterMotion {
     struct FallTransition: Equatable {
         let ledge: PlayerState
         let landing: PlayerState

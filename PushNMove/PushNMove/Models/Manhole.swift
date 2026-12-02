@@ -2,7 +2,7 @@ import Foundation
 
 /// A top-side portal attached to a block. Its world depth comes from that
 /// block at runtime, so moving the block also moves the opening.
-struct Manhole: Codable, Equatable, Hashable, Identifiable {
+nonisolated struct Manhole: Codable, Equatable, Hashable, Identifiable, Sendable {
     let id: UUID
     var column: Int
     var row: Int
@@ -16,7 +16,7 @@ struct Manhole: Codable, Equatable, Hashable, Identifiable {
     }
 }
 
-struct ManholeTraversal: Equatable {
+nonisolated struct ManholeTraversal: Equatable, Sendable {
     let source: Manhole
     let destination: Manhole
     let start: PlayerState

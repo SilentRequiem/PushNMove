@@ -8,7 +8,7 @@
 
 import Foundation
 
-struct Level: Codable, Equatable {
+nonisolated struct Level: Codable, Equatable, Sendable {
     var width: Int
     var height: Int
     var cells: [LevelCell]
@@ -80,12 +80,12 @@ struct Level: Codable, Equatable {
     }
 }
 
-struct GridCellPosition: Hashable {
+nonisolated struct GridCellPosition: Hashable, Sendable {
     let x: Int
     let y: Int
 }
 
-extension Level {
+nonisolated extension Level {
 
     /// Finds all edge-connected blocks of the same color.
     func connectedGroup(
@@ -171,7 +171,7 @@ struct BlockVisualRegion {
     }
 }
 
-extension Level {
+nonisolated extension Level {
 
     /// Groups connected cells for visual rendering.
     func visualRegions() -> [BlockVisualRegion] {

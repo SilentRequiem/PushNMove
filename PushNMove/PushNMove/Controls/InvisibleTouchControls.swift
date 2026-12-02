@@ -26,7 +26,7 @@ enum TouchRegion: Equatable {
 
 /// The gameplay rules remain in GameState. This only translates finger input
 /// into the same PlayerAction values used by the existing buttons.
-enum InvisibleTouchRules {
+nonisolated enum InvisibleTouchRules {
     static func region(
         for positionX: CGFloat,
         width: CGFloat,

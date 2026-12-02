@@ -1,7 +1,7 @@
 import Foundation
 
 /// A floor-mounted switch that retracts every puzzle block when jumped on.
-struct ResetSwitch: Codable, Equatable, Hashable, Identifiable {
+nonisolated struct ResetSwitch: Codable, Equatable, Hashable, Identifiable, Sendable {
     let id: UUID
     var column: Int
     var depth: Int
@@ -14,7 +14,7 @@ struct ResetSwitch: Codable, Equatable, Hashable, Identifiable {
 }
 
 /// Captures a reset as one reversible presentation event.
-struct ResetSwitchActivation: Equatable {
+nonisolated struct ResetSwitchActivation: Equatable, Sendable {
     let resetSwitch: ResetSwitch
     let affectedCells: [GridCellPosition]
     let start: PlayerState

@@ -9,7 +9,7 @@
 import Foundation
 
 /// Lists the actions that touch, keyboard, and controller input can send.
-enum PlayerAction {
+nonisolated enum PlayerAction: Sendable {
     case move(GridDirection)
     case pull
     case push
@@ -20,7 +20,7 @@ enum PlayerAction {
     case reset
 }
 
-extension PlayerAction {
+nonisolated extension PlayerAction {
     var isJump: Bool {
         if case .jump = self { return true }
         return false

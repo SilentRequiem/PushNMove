@@ -13,7 +13,7 @@ import simd
 
 /// Holds the puzzle rules. RealityKit only displays the result.
 @Observable
-final class GameState {
+nonisolated final class GameState {
 
     static let maxPullDepth: UInt8 = 3
     static let maxPlayerDepth = 5
@@ -198,6 +198,42 @@ final class GameState {
         self.initialLevel = startingLevel
         self.initialPlayer = startingPlayer
         self.goal = goal
+    }
+
+    /// Captures only logical values that can affect future authoritative
+    /// transitions. Search presentation, history, and camera state are excluded.
+    func simulationSnapshot() -> GameSimulationSnapshot {
+        GameSimulationSnapshot(
+            level: level,
+            player: player,
+            grabbedTarget: grabbedTarget,
+            reachedFlagByWalking: reachedFlagByWalking
+        )
+    }
+
+    /// Restores an isolated solver branch without creating rewind history.
+    /// This is intentionally internal and is never used by active gameplay.
+    func restoreSimulationSnapshot(_ snapshot: GameSimulationSnapshot) {
+        level = snapshot.level
+        player = snapshot.player
+        grabbedTarget = snapshot.grabbedTarget
+        reachedFlagByWalking = snapshot.reachedFlagByWalking
+        moveCount = 0
+        undoStack.removeAll(keepingCapacity: true)
+        continuousStart = nil
+        continuousWaypoints.removeAll(keepingCapacity: true)
+        airborneStart = nil
+        airborneWaypoints.removeAll(keepingCapacity: true)
+        airborneMovement = nil
+        lastManholeTraversal = nil
+        lastPulloutSwitchActivation = nil
+        lastResetSwitchActivation = nil
+        lastRewindTransaction = nil
+    }
+
+    func isValidSimulationStart() -> Bool {
+        inBounds(player) && !isBlocked(player, in: level)
+            && hasSupport(player, in: level)
     }
 
 

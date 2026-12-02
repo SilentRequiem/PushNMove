@@ -1,14 +1,14 @@
 import Foundation
 import simd
 
-enum AirbornePhase: Equatable {
+nonisolated enum AirbornePhase: Equatable, Sendable {
     case rising
     case descending
 }
 
 /// Runtime-only state for deterministic airborne simulation. Puzzle geometry
 /// and authored coordinates remain grid based.
-struct AirborneMovement: Equatable {
+nonisolated struct AirborneMovement: Equatable, Sendable {
     let launchPlayer: PlayerState
     let launchHeight: Float
     let launchedByJump: Bool

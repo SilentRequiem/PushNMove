@@ -97,7 +97,7 @@ enum BoardRenderer {
 extension BoardRenderer {
 
     /// Converts the player's grid position into a 3D position.
-    static func playerPosition(
+    nonisolated static func playerPosition(
         for player: PlayerState,
         in level: Level
     ) -> SIMD3<Float> {

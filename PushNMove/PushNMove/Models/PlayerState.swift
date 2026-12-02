@@ -9,7 +9,7 @@
 import Foundation
 
 /// Directions the player can move on the ground.
-enum GridDirection: Codable, Equatable {
+nonisolated enum GridDirection: Codable, Equatable, Hashable, Sendable {
     case up
     case down
     case left
@@ -17,7 +17,7 @@ enum GridDirection: Codable, Equatable {
 }
 
 /// Tracks the player's position and facing direction.
-struct PlayerState: Codable, Equatable {
+nonisolated struct PlayerState: Codable, Equatable, Sendable {
     var column: Int
     var depth: Int
     var elevation: Int
@@ -80,7 +80,7 @@ struct PlayerState: Codable, Equatable {
     }
 }
 
-extension GridDirection {
+nonisolated extension GridDirection {
     var angle: Float {
         switch self {
         case .up: return .pi

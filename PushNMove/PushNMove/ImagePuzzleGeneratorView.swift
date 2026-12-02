@@ -91,6 +91,7 @@ struct ImagePuzzleGeneratorView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var model = ImagePuzzleGeneratorModel()
+    @State private var solvabilityModel = PuzzleSolvabilityViewModel()
     @State private var photoItem: PhotosPickerItem?
     @State private var showingFileImporter = false
 
@@ -103,6 +104,12 @@ struct ImagePuzzleGeneratorView: View {
                         previews(source: source)
                         settingsSection
                         statusSection
+                        if let draft = model.result?.draft {
+                            PuzzleSolvabilityPanel(
+                                draft: draft,
+                                model: solvabilityModel
+                            )
+                        }
                     }
                 }
                 .padding()
@@ -145,7 +152,13 @@ struct ImagePuzzleGeneratorView: View {
                 } catch { model.errorMessage = error.localizedDescription }
             }
         }
-        .onDisappear { model.cancel() }
+        .onChange(of: model.result?.draft) { _, _ in
+            solvabilityModel.invalidate()
+        }
+        .onDisappear {
+            model.cancel()
+            solvabilityModel.cancel(markCancelled: false)
+        }
     }
 
     private var acquisitionSection: some View {

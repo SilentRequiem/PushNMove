@@ -9,7 +9,7 @@
 import Foundation
 
 /// Stores a block's appearance, group, and pull depth.
-struct LevelCell: Codable, Equatable {
+nonisolated struct LevelCell: Codable, Equatable, Sendable {
     var isOccupied: Bool
     var colorIndex: UInt8
     var pullDepth: UInt8

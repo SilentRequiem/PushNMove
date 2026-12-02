@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 import simd
 
-struct DirectionalInput: Equatable {
+nonisolated struct DirectionalInput: Equatable, Sendable {
     let vector: SIMD2<Float>
 
     static let zero = DirectionalInput(vector: .zero)
@@ -59,7 +59,7 @@ struct DirectionalInput: Equatable {
     }
 }
 
-enum ContinuousInputPhase: Equatable {
+nonisolated enum ContinuousInputPhase: Equatable, Sendable {
     case began
     case changed
     case ended

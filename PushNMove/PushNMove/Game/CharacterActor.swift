@@ -116,7 +116,7 @@ enum CharacterActor {
     /// Keep a walking step visibly moving for most of the repeat window.
     /// Falls use the same world-space speed, so longer drops take
     /// proportionally longer without changing jump or block-contact timing.
-    static func movementDuration(for pose: CharacterPose) -> TimeInterval {
+    nonisolated static func movementDuration(for pose: CharacterPose) -> TimeInterval {
         switch pose {
         case .walk:
             return 0.35
@@ -129,7 +129,7 @@ enum CharacterActor {
         }
     }
 
-    static func movementDuration(
+    nonisolated static func movementDuration(
         for pose: CharacterPose,
         distance: Float
     ) -> TimeInterval {

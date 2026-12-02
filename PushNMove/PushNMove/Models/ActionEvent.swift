@@ -1,18 +1,18 @@
 import Foundation
 
-enum BlockContactFace: Equatable {
+nonisolated enum BlockContactFace: Equatable, Hashable, Sendable {
     case front
     case left
     case right
 }
 
-struct BlockContact: Equatable {
+nonisolated struct BlockContact: Equatable, Sendable {
     let cell: GridCellPosition
     let face: BlockContactFace
     let grabDirection: GridDirection
 }
 
-enum GameActionKind: Equatable {
+nonisolated enum GameActionKind: Equatable, Sendable {
     case walk(GridDirection)
     case continuousWalk
     case turn(GridDirection)
@@ -29,7 +29,7 @@ enum GameActionKind: Equatable {
     case resetSwitch
 }
 
-struct ActionWaypoint: Equatable {
+nonisolated struct ActionWaypoint: Equatable, Sendable {
     let player: PlayerState
     let pose: CharacterPose
     let duration: TimeInterval
@@ -48,13 +48,13 @@ struct ActionWaypoint: Equatable {
     }
 }
 
-struct BlockDepthChange: Equatable {
+nonisolated struct BlockDepthChange: Equatable, Sendable {
     let cell: GridCellPosition
     let before: UInt8
     let after: UInt8
 }
 
-enum GadgetActionMetadata: Equatable {
+nonisolated enum GadgetActionMetadata: Equatable, Sendable {
     case manhole(ManholeTraversal)
     case pulloutSwitch(PulloutSwitchActivation)
     case resetSwitch(ResetSwitchActivation)
@@ -62,7 +62,7 @@ enum GadgetActionMetadata: Equatable {
 
 /// Compact presentation data paired with an authoritative logical snapshot.
 /// The level itself remains stored only once in the existing bounded history.
-struct GameActionEvent: Equatable {
+nonisolated struct GameActionEvent: Equatable, Sendable {
     let kind: GameActionKind
     let beforePlayer: PlayerState
     let afterPlayer: PlayerState
@@ -82,7 +82,7 @@ struct GameActionEvent: Equatable {
     }
 }
 
-extension GameActionEvent {
+nonisolated extension GameActionEvent {
     static func placeholder(player: PlayerState) -> GameActionEvent {
         GameActionEvent(
             kind: .turn(player.facing),
@@ -104,7 +104,7 @@ extension GameActionEvent {
 
 /// Returned after GameState has restored the authoritative snapshot. The UI
 /// holds visuals at `event`'s after-state and plays its waypoints backward.
-struct RewindTransaction: Equatable {
+nonisolated struct RewindTransaction: Equatable, Sendable {
     let event: GameActionEvent
     let restoredLevel: Level
     let restoredPlayer: PlayerState

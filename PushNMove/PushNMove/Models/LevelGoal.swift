@@ -10,7 +10,7 @@
 import Foundation
 
 /// Defines the position a player must reach to finish a level.
-struct LevelGoal: Equatable {
+nonisolated struct LevelGoal: Equatable, Sendable {
     let column: Int
     let depth: Int
     let elevation: Int

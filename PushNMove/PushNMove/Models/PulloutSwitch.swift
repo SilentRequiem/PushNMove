@@ -2,7 +2,7 @@ import Foundation
 
 /// A top-mounted gadget that fully extends every block matching its color.
 /// Its position follows the supporting block at runtime.
-struct PulloutSwitch: Codable, Equatable, Hashable, Identifiable {
+nonisolated struct PulloutSwitch: Codable, Equatable, Hashable, Identifiable, Sendable {
     let id: UUID
     var column: Int
     var row: Int
@@ -17,7 +17,7 @@ struct PulloutSwitch: Codable, Equatable, Hashable, Identifiable {
 }
 
 /// Presentation metadata retained with history for eventual reverse playback.
-struct PulloutSwitchActivation: Equatable {
+nonisolated struct PulloutSwitchActivation: Equatable, Sendable {
     let pulloutSwitch: PulloutSwitch
     let affectedCells: [GridCellPosition]
     let start: PlayerState

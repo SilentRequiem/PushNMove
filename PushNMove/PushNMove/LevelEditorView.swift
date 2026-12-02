@@ -18,6 +18,7 @@ struct LevelEditorView: View {
     @State private var showingLoadSheet = false
     @State private var levelName = "My Level"
     @State private var notice: String?
+    @State private var solvabilityModel = PuzzleSolvabilityViewModel()
 
     private let cellGap: CGFloat = 3
 
@@ -184,6 +185,11 @@ struct LevelEditorView: View {
                                 .font(.caption)
                                 .foregroundStyle(.orange)
                         }
+
+                        PuzzleSolvabilityPanel(
+                            draft: draft,
+                            model: solvabilityModel
+                        )
                     }
                     .frame(maxWidth: 300)
                 }
@@ -245,6 +251,9 @@ struct LevelEditorView: View {
                 lastStrokeCell = nil
                 showingLoadSheet = false
             }
+        }
+        .onChange(of: draft) { _, _ in
+            solvabilityModel.invalidate()
         }
     }
 
