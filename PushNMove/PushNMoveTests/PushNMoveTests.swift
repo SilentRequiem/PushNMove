@@ -5194,14 +5194,20 @@ struct PushNMoveTests {
                 deltaTime: 0.05
             )
         }
-        game.endContinuousMovement()
+        #expect(game.isAirborne)
+        for _ in 0..<120 where game.isAirborne {
+            game.updateAirborneMovement(
+                input: DirectionalInput(x: 1, y: -0.15),
+                deltaTime: 0.01
+            )
+        }
 
         #expect(game.player.elevation == 0)
         guard let event = game.latestActionEvent else {
             Issue.record("Expected a continuous fall event")
             return
         }
-        #expect(event.kind == .fall(.right))
+        #expect(event.kind == .airborneFall)
         #expect(event.forwardWaypoints.contains {
             $0.pose == .walk && $0.player.elevation == 1
         })
@@ -5217,5 +5223,207 @@ struct PushNMoveTests {
         game.endContinuousMovement(cancelled: true)
         #expect(game.historyCount == 0)
         #expect(game.moveCount == 0)
+    }
+
+    @Test
+    func airborneJumpPreservesFractionalLaunchAndArbitraryDirection() {
+        let start = PlayerState(
+            column: 2, depth: 2, elevation: 0, facing: .right,
+            preciseColumn: 2.25, preciseDepth: 2.35, facingAngle: 0.4
+        )
+        let game = GameState(level: Level(width: 7, height: 1), start: start)
+        let input = DirectionalInput(x: 0.6, y: -0.8)
+        #expect(game.beginAirborneJump(input: input))
+        game.updateAirborneMovement(input: input, deltaTime: 0.05)
+
+        #expect(game.player.preciseColumn > start.preciseColumn)
+        #expect(game.player.preciseDepth > start.preciseDepth)
+        #expect(game.airborneVerticalOffset > 0)
+    }
+
+    @Test
+    func normalizedDiagonalJumpMatchesCardinalHorizontalRange() {
+        let start = PlayerState(column: 3, depth: 2, elevation: 0, facing: .right)
+        let level = Level(width: 8, height: 1)
+        let cardinal = GameState(level: level, start: start)
+        let diagonal = GameState(level: level, start: start)
+        let right = DirectionalInput(x: 1, y: 0)
+        let diagonalInput = DirectionalInput(x: 1, y: -1)
+        #expect(cardinal.beginAirborneJump(input: right))
+        #expect(diagonal.beginAirborneJump(input: diagonalInput))
+        for _ in 0..<20 {
+            cardinal.updateAirborneMovement(input: right, deltaTime: 0.01)
+            diagonal.updateAirborneMovement(input: diagonalInput, deltaTime: 0.01)
+        }
+        let cardinalDistance = hypot(
+            cardinal.player.preciseColumn - start.preciseColumn,
+            cardinal.player.preciseDepth - start.preciseDepth
+        )
+        let diagonalDistance = hypot(
+            diagonal.player.preciseColumn - start.preciseColumn,
+            diagonal.player.preciseDepth - start.preciseDepth
+        )
+        #expect(abs(cardinalDistance - diagonalDistance) < 0.002)
+    }
+
+    @Test
+    func standingJumpReturnsToFractionalLaunchPosition() {
+        let start = PlayerState(
+            column: 2, depth: 2, elevation: 0, facing: .up,
+            preciseColumn: 2.3, preciseDepth: 2.2
+        )
+        let game = GameState(level: Level(width: 6, height: 1), start: start)
+        #expect(game.beginAirborneJump(input: .zero))
+        for _ in 0..<120 where game.isAirborne {
+            game.updateAirborneMovement(input: .zero, deltaTime: 0.01)
+        }
+        #expect(!game.isAirborne)
+        #expect(abs(game.player.preciseColumn - start.preciseColumn) < 0.001)
+        #expect(abs(game.player.preciseDepth - start.preciseDepth) < 0.001)
+        #expect(game.moveCount == 1)
+    }
+
+    @Test
+    func airborneSteeringCanReverseDirectionButRemainsBounded() {
+        let game = GameState(
+            level: Level(width: 9, height: 1),
+            start: PlayerState(column: 4, depth: 2, elevation: 0, facing: .right)
+        )
+        let right = DirectionalInput(x: 1, y: 0)
+        let left = DirectionalInput(x: -1, y: 0)
+        #expect(game.beginAirborneJump(input: right))
+        for _ in 0..<20 {
+            game.updateAirborneMovement(input: right, deltaTime: 0.01)
+        }
+        let turningPoint = game.player.preciseColumn
+        for _ in 0..<35 where game.isAirborne {
+            game.updateAirborneMovement(input: left, deltaTime: 0.01)
+        }
+        #expect(game.player.preciseColumn < turningPoint + 0.30)
+        #expect(abs(game.player.preciseColumn - 4) < 1.1)
+    }
+
+    @Test
+    func repeatedJumpCannotRestartActiveAirborneTransaction() {
+        let game = GameState()
+        #expect(game.beginAirborneJump(input: .zero))
+        #expect(!game.beginAirborneJump(input: DirectionalInput(x: 1, y: 0)))
+        #expect(game.historyCount == 0)
+    }
+
+    @Test
+    func airborneSimulationIsFrameRateIndependent() {
+        let level = Level(width: 8, height: 1)
+        let start = PlayerState(column: 3, depth: 2, elevation: 0, facing: .right)
+        let coarse = GameState(level: level, start: start)
+        let fine = GameState(level: level, start: start)
+        let input = DirectionalInput(x: 0.8, y: -0.6)
+        #expect(coarse.beginAirborneJump(input: input))
+        #expect(fine.beginAirborneJump(input: input))
+        for _ in 0..<10 { coarse.updateAirborneMovement(input: input, deltaTime: 0.02) }
+        for _ in 0..<20 { fine.updateAirborneMovement(input: input, deltaTime: 0.01) }
+        #expect(abs(coarse.player.preciseColumn - fine.player.preciseColumn) < 0.002)
+        #expect(abs(coarse.player.preciseDepth - fine.player.preciseDepth) < 0.002)
+        #expect(abs(coarse.airborneVerticalOffset - fine.airborneVerticalOffset) < 0.01)
+    }
+
+    @Test
+    func airborneCollisionPreventsPassingThroughBlockFace() {
+        var level = Level(width: 5, height: 2)
+        level.setCell(x: 2, y: 0, cell: .block(colorIndex: 1, pullDepth: 3))
+        level.setCell(x: 2, y: 1, cell: .block(colorIndex: 1, pullDepth: 3))
+        let game = GameState(
+            level: level,
+            start: PlayerState(column: 1, depth: 1, elevation: 0, facing: .right)
+        )
+        let input = DirectionalInput(x: 1, y: 0)
+        #expect(game.beginAirborneJump(input: input))
+        for _ in 0..<30 { game.updateAirborneMovement(input: input, deltaTime: 0.01) }
+        #expect(game.player.preciseColumn < 1.23)
+    }
+
+    @Test
+    func airborneJumpLandsOnReachableExtendedBlock() {
+        var level = Level(width: 5, height: 2)
+        level.setCell(x: 2, y: 1, cell: .block(colorIndex: 1, pullDepth: 2))
+        let game = GameState(
+            level: level,
+            start: PlayerState(column: 1, depth: 2, elevation: 0, facing: .right)
+        )
+        let input = DirectionalInput(x: 1, y: 0)
+        #expect(game.beginAirborneJump(input: input))
+        for _ in 0..<120 where game.isAirborne {
+            game.updateAirborneMovement(input: input, deltaTime: 0.01)
+        }
+        #expect(game.player.elevation == 1)
+        #expect(game.latestActionEvent?.kind == .airborneJump)
+    }
+
+    @Test
+    func airborneRewindRestoresExactFractionalLaunchState() {
+        let start = PlayerState(
+            column: 3, depth: 2, elevation: 0, facing: .right,
+            preciseColumn: 3.2, preciseDepth: 2.1, facingAngle: 0.7
+        )
+        let game = GameState(level: Level(width: 8, height: 1), start: start)
+        let input = DirectionalInput(x: 0.7, y: -0.4)
+        #expect(game.beginAirborneJump(input: input))
+        for _ in 0..<120 where game.isAirborne {
+            game.updateAirborneMovement(input: input, deltaTime: 0.01)
+        }
+        let event = game.latestActionEvent
+        #expect((event?.forwardWaypoints.count ?? 0) <= 25)
+        #expect(event?.forwardWaypoints.contains { $0.verticalOffset > 0.5 } == true)
+        _ = game.rewindOne()
+        #expect(game.player == start)
+        #expect(game.moveCount == 0)
+    }
+
+    @Test
+    func resetCancelsAirborneStateAndRestoresInitialPlayer() {
+        let game = GameState()
+        let initial = game.player
+        #expect(game.beginAirborneJump(input: DirectionalInput(x: 1, y: 0)))
+        game.updateAirborneMovement(
+            input: DirectionalInput(x: 1, y: 0), deltaTime: 0.1
+        )
+        game.handle(.reset)
+        #expect(!game.isAirborne)
+        #expect(game.player == initial)
+        #expect(game.historyCount == 0)
+    }
+
+    @Test
+    func airborneReleaseDeceleratesWithoutChangingFacingAbruptly() {
+        let game = GameState(
+            level: Level(width: 8, height: 1),
+            start: PlayerState(column: 3, depth: 2, elevation: 0, facing: .right)
+        )
+        let input = DirectionalInput(x: 1, y: 0)
+        #expect(game.beginAirborneJump(input: input))
+        for _ in 0..<10 { game.updateAirborneMovement(input: input, deltaTime: 0.01) }
+        let releasePoint = game.player.preciseColumn
+        for _ in 0..<10 { game.updateAirborneMovement(input: .zero, deltaTime: 0.01) }
+        #expect(game.player.preciseColumn > releasePoint)
+        #expect(game.player.preciseColumn - releasePoint < 0.14)
+        #expect(game.player.facing == .right)
+    }
+
+    @Test
+    func overheadBlockStopsUpwardAirborneMotion() {
+        var level = Level(width: 5, height: 2)
+        level.setCell(x: 2, y: 0, cell: .block(colorIndex: 1, pullDepth: 3))
+        let game = GameState(
+            level: level,
+            start: PlayerState(column: 2, depth: 2, elevation: 0, facing: .up)
+        )
+        #expect(game.beginAirborneJump(input: .zero))
+        var highest: Float = 0
+        for _ in 0..<120 where game.isAirborne {
+            game.updateAirborneMovement(input: .zero, deltaTime: 0.01)
+            highest = max(highest, game.airborneVerticalOffset)
+        }
+        #expect(highest < 0.40)
+        #expect(game.player.elevation == 0)
     }
 }

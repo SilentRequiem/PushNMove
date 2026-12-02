@@ -17,6 +17,8 @@ enum GameActionKind: Equatable {
     case continuousWalk
     case turn(GridDirection)
     case jump
+    case airborneJump
+    case airborneFall
     case fall(GridDirection)
     case grab
     case releaseGrab

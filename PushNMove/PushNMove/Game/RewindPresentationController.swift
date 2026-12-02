@@ -111,7 +111,8 @@ final class RewindPresentationController {
     ) -> CharacterPose {
         switch kind {
         case .walk, .continuousWalk, .turn: .walk
-        case .jump, .resetSwitch: .jump
+        case .jump, .airborneJump, .resetSwitch: .jump
+        case .airborneFall: .fall
         case .fall: segment <= 1 ? .fall : .walk
         case .grab: .idle
         case .releaseGrab: .grab

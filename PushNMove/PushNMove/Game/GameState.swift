@@ -40,11 +40,34 @@ final class GameState {
     private var continuousElapsed: TimeInterval = 0
     private var lastContinuousWaypointAt: TimeInterval = 0
     private var lastGrabAnalogStepAt: TimeInterval = -.infinity
+    private var airborneStart: Snapshot?
+    private var airborneWaypoints: [ActionWaypoint] = []
+    private var lastAirborneWaypointAt: TimeInterval = 0
+    private(set) var airborneMovement: AirborneMovement?
 
     static let continuousWalkingSpeed: Float = 1 / 0.35
     static let continuousCollisionRadius: Float = 0.28
     static let maximumSimulationStep: Float = 0.10
     static let maximumTurningSpeed: Float = .pi * 4
+    static let airborneMaximumSpeed: Float = 1.30
+    static let airborneAcceleration: Float = 4.0
+    static let airborneLaunchVelocity: Float = 6.2
+    static let airborneGravity: Float = 16.0
+    static let airborneMaximumSubstep: TimeInterval = 1.0 / 120.0
+
+    var isAirborne: Bool { airborneMovement != nil }
+    var airborneVerticalOffset: Float {
+        airborneMovement?.verticalOffset ?? 0
+    }
+
+    var hasContextualJumpTarget: Bool {
+        if manhole(at: player) != nil { return true }
+        guard player.elevation == 0 else { return false }
+        let landing = stepped(from: player, toward: player.facing)
+        return level.resetSwitches.contains {
+            $0.column == landing.column && $0.depth == landing.depth
+        }
+    }
 
     /// The block held by the player. Grabbing is an input state, not a move.
     private(set) var grabbedTarget: GridCellPosition?
@@ -522,7 +545,7 @@ final class GameState {
                 }
                 lastContinuousWaypointAt = continuousElapsed
             }
-            updateContinuousSupport()
+            updateContinuousSupport(input: input)
             updateContinuousGoalAndGadgets()
         }
     }
@@ -655,35 +678,35 @@ final class GameState {
         return false
     }
 
-    private func updateContinuousSupport() {
+    private func updateContinuousSupport(input: DirectionalInput) {
         let position = SIMD2<Float>(player.preciseColumn, player.preciseDepth)
         guard player.elevation > 0,
               !hasContinuousSupport(position, elevation: player.elevation) else {
             return
         }
-        let previousElevation = player.elevation
-        if let landed = landingHeight(for: player, in: level) {
-            var ledge = player
-            ledge.elevation = previousElevation
-            continuousWaypoints.append(ActionWaypoint(
-                player: ledge,
-                pose: .walk,
-                duration: max(0.01, continuousElapsed - lastContinuousWaypointAt)
-            ))
-            player.elevation = landed
-            continuousWaypoints.append(ActionWaypoint(
-                player: player,
-                pose: .fall,
-                duration: CharacterActor.movementDuration(
-                    for: .fall,
-                    distance: Float(previousElevation - landed)
-                        * BoardRenderer.blockSize
-                )
-            ))
-            lastContinuousWaypointAt = continuousElapsed
-            statusText = landed < previousElevation
-                ? "You fell to a lower surface." : statusText
-        }
+        guard let before = continuousStart else { return }
+        airborneStart = before
+        airborneWaypoints = continuousWaypoints
+        airborneWaypoints.append(ActionWaypoint(
+            player: player,
+            pose: .fall,
+            duration: max(0.01, continuousElapsed - lastContinuousWaypointAt)
+        ))
+        airborneMovement = AirborneMovement(
+            launchPlayer: player,
+            launchHeight: Float(player.elevation),
+            launchedByJump: false,
+            horizontalVelocity: input.gridVelocity * Self.airborneMaximumSpeed,
+            verticalVelocity: 0,
+            absoluteHeight: Float(player.elevation),
+            phase: .descending,
+            elapsed: continuousElapsed
+        )
+        lastAirborneWaypointAt = continuousElapsed
+        continuousStart = nil
+        continuousWaypoints = []
+        continuousElapsed = 0
+        statusText = "Falling."
     }
 
     private func updateContinuousGoalAndGadgets() {
@@ -714,6 +737,318 @@ final class GameState {
             guard simd_distance(position, center) <= 0.38 else { return }
             _ = activatePulloutSwitchIfPresent()
         }
+    }
+
+    @discardableResult
+    func beginAirborneJump(input: DirectionalInput) -> Bool {
+        guard airborneMovement == nil, continuousStart == nil,
+              !isComplete, !isGrabbing else { return false }
+        lastManholeTraversal = nil
+        lastPulloutSwitchActivation = nil
+        lastResetSwitchActivation = nil
+        lastRewindTransaction = nil
+
+        let before = Snapshot(
+            level: level,
+            player: player,
+            moveCount: moveCount,
+            reachedFlagByWalking: reachedFlagByWalking,
+            grabbedTarget: grabbedTarget,
+            event: GameActionEvent.placeholder(player: player),
+            manholeTraversal: nil,
+            pulloutSwitchActivation: nil,
+            resetSwitchActivation: nil
+        )
+        airborneStart = before
+        let launchDirection = input.gridVelocity
+        let launchVelocity = launchDirection * Self.airborneMaximumSpeed
+        airborneMovement = AirborneMovement(
+            launchPlayer: player,
+            launchHeight: Float(player.elevation),
+            launchedByJump: true,
+            horizontalVelocity: launchVelocity,
+            verticalVelocity: Self.airborneLaunchVelocity,
+            absoluteHeight: Float(player.elevation),
+            phase: .rising,
+            elapsed: 0
+        )
+        airborneWaypoints = [
+            ActionWaypoint(player: player, pose: .jump, duration: 0)
+        ]
+        lastAirborneWaypointAt = 0
+        statusText = input.isActive ? "Directional jump." : "Jumped in place."
+        return true
+    }
+
+    /// Advances one deterministic airborne transaction. Returns true on landing.
+    @discardableResult
+    func updateAirborneMovement(
+        input: DirectionalInput,
+        deltaTime: TimeInterval
+    ) -> Bool {
+        guard var airborne = airborneMovement, deltaTime > 0 else { return false }
+        let total = min(deltaTime, 0.05)
+        let count = max(1, Int(ceil(total / Self.airborneMaximumSubstep)))
+        let step = Float(total / Double(count))
+        var landedElevation: Int?
+
+        for _ in 0..<count {
+            let desired = input.gridVelocity * Self.airborneMaximumSpeed
+            let difference = desired - airborne.horizontalVelocity
+            let maximumChange = Self.airborneAcceleration * step
+            let length = simd_length(difference)
+            if length > maximumChange, length > 0 {
+                airborne.horizontalVelocity += difference / length * maximumChange
+            } else {
+                airborne.horizontalVelocity = desired
+            }
+
+            let currentPosition = SIMD2<Float>(
+                player.preciseColumn, player.preciseDepth
+            )
+            let proposed = currentPosition + airborne.horizontalVelocity * step
+            let resolved = resolveAirborneHorizontal(
+                from: currentPosition,
+                to: proposed,
+                height: airborne.absoluteHeight
+            )
+            player.preciseColumn = resolved.x
+            player.preciseDepth = resolved.y
+            player.column = Int(resolved.x.rounded())
+            player.depth = Int(resolved.y.rounded())
+
+            if input.isActive {
+                let desiredAngle = input.facingAngle
+                let difference = atan2(
+                    sin(desiredAngle - player.facingAngle),
+                    cos(desiredAngle - player.facingAngle)
+                )
+                let turn = Self.maximumTurningSpeed * step
+                player.facingAngle += min(max(difference, -turn), turn)
+                if let direction = input.nearestCardinal { player.facing = direction }
+            }
+
+            let oldHeight = airborne.absoluteHeight
+            airborne.verticalVelocity -= Self.airborneGravity * step
+            var newHeight = oldHeight + airborne.verticalVelocity * step
+            if airborne.verticalVelocity <= 0 { airborne.phase = .descending }
+
+            if airborne.verticalVelocity > 0,
+               airborneCollision(at: resolved, height: newHeight) {
+                newHeight = oldHeight
+                airborne.verticalVelocity = 0
+                airborne.phase = .descending
+            }
+
+            if airborne.phase == .descending,
+               let surface = landingSurface(
+                    at: resolved,
+                    fromHeight: oldHeight,
+                    toHeight: newHeight
+               ) {
+                airborne.absoluteHeight = Float(surface)
+                landedElevation = surface
+                break
+            }
+            airborne.absoluteHeight = max(0, newHeight)
+            airborne.elapsed += Double(step)
+        }
+
+        airborneMovement = airborne
+        if airborne.elapsed - lastAirborneWaypointAt >= 0.06 {
+            airborneWaypoints.append(ActionWaypoint(
+                player: player,
+                pose: airborne.phase == .rising ? .jump : .fall,
+                duration: airborne.elapsed - lastAirborneWaypointAt,
+                verticalOffset: airborne.verticalOffset
+            ))
+            if airborneWaypoints.count > 24 { airborneWaypoints.remove(at: 1) }
+            lastAirborneWaypointAt = airborne.elapsed
+        }
+
+        guard let landedElevation else { return false }
+        finishAirborneMovement(at: landedElevation)
+        return true
+    }
+
+    func cancelAirborneMovement(restoreLaunch: Bool) {
+        guard let before = airborneStart else { return }
+        if restoreLaunch {
+            player = before.player
+            level = before.level
+            reachedFlagByWalking = before.reachedFlagByWalking
+        }
+        airborneMovement = nil
+        airborneStart = nil
+        airborneWaypoints = []
+        lastAirborneWaypointAt = 0
+    }
+
+    private func resolveAirborneHorizontal(
+        from start: SIMD2<Float>,
+        to proposed: SIMD2<Float>,
+        height: Float
+    ) -> SIMD2<Float> {
+        if canOccupyAirborne(proposed, height: height) { return proposed }
+        let xOnly = SIMD2<Float>(proposed.x, start.y)
+        if canOccupyAirborne(xOnly, height: height) { return xOnly }
+        let depthOnly = SIMD2<Float>(start.x, proposed.y)
+        if canOccupyAirborne(depthOnly, height: height) { return depthOnly }
+        return start
+    }
+
+    private func canOccupyAirborne(
+        _ position: SIMD2<Float>,
+        height: Float
+    ) -> Bool {
+        let radius = Self.continuousCollisionRadius
+        guard position.x >= radius - 0.5,
+              position.x <= Float(level.width) - 0.5 - radius,
+              position.y >= radius - 0.5,
+              position.y <= Float(Self.maxPlayerDepth) + 0.5 - radius else {
+            return false
+        }
+        return !airborneCollision(at: position, height: height)
+    }
+
+    private func airborneCollision(
+        at position: SIMD2<Float>,
+        height: Float
+    ) -> Bool {
+        let radius = Self.continuousCollisionRadius
+        for row in 0..<level.height {
+            let lower = Float(level.height - 1 - row)
+            let upper = lower + 1
+            let characterHeight: Float = 0.72
+            guard height < upper - 0.04,
+                  height + characterHeight > lower + 0.04 else { continue }
+            for column in 0..<level.width {
+                guard let cell = level.cell(x: column, y: row), cell.isOccupied else {
+                    continue
+                }
+                let minimum = SIMD2<Float>(Float(column) - 0.5, -0.5)
+                let maximum = SIMD2<Float>(
+                    Float(column) + 0.5, Float(cell.pullDepth) + 0.5
+                )
+                if simd_distance(position, simd_clamp(position, minimum, maximum))
+                    < radius { return true }
+            }
+        }
+        return false
+    }
+
+    private func landingSurface(
+        at position: SIMD2<Float>,
+        fromHeight: Float,
+        toHeight: Float
+    ) -> Int? {
+        var surfaces = [0]
+        for row in 0..<level.height {
+            let surface = level.height - row
+            guard Float(surface) <= fromHeight + 0.001,
+                  Float(surface) >= toHeight - 0.001 else { continue }
+            for column in 0..<level.width
+            where abs(position.x - Float(column)) <= 0.5 {
+                guard let cell = level.cell(x: column, y: row), cell.isOccupied,
+                      position.y >= -0.45,
+                      position.y <= Float(cell.pullDepth) + 0.45 else { continue }
+                surfaces.append(surface)
+            }
+        }
+        return surfaces.filter {
+            Float($0) <= fromHeight + 0.001 && Float($0) >= toHeight - 0.001
+        }.max()
+    }
+
+    private func finishAirborneMovement(at elevation: Int) {
+        guard let before = airborneStart, let airborne = airborneMovement else { return }
+        player.elevation = elevation
+        airborneMovement = nil
+        _ = activatePulloutSwitchIfPresent()
+        _ = activateResetSwitchAtCurrentPositionIfPresent()
+        let finalWaypoint = ActionWaypoint(
+            player: player,
+            pose: airborne.launchedByJump ? .land : .fall,
+            duration: max(0.01, airborne.elapsed - lastAirborneWaypointAt)
+        )
+        airborneWaypoints.append(finalWaypoint)
+        if airborneWaypoints.count > 25 { airborneWaypoints.remove(at: 1) }
+        moveCount += 1
+        let blockChanges: [BlockDepthChange] = before.level.cells.indices.compactMap {
+            index -> BlockDepthChange? in
+            let old = before.level.cells[index]
+            let new = level.cells[index]
+            guard old.pullDepth != new.pullDepth else { return nil }
+            return BlockDepthChange(
+                cell: GridCellPosition(
+                    x: index % before.level.width,
+                    y: index / before.level.width
+                ),
+                before: old.pullDepth,
+                after: new.pullDepth
+            )
+        }
+        let event = GameActionEvent(
+            kind: airborne.launchedByJump ? .airborneJump : .airborneFall,
+            beforePlayer: before.player,
+            afterPlayer: player,
+            beforeGrabbedTarget: before.grabbedTarget,
+            afterGrabbedTarget: grabbedTarget,
+            beforeContact: nil,
+            afterContact: targetContact,
+            forwardWaypoints: airborneWaypoints,
+            blockChanges: blockChanges,
+            gadget: lastPulloutSwitchActivation.map {
+                GadgetActionMetadata.pulloutSwitch($0)
+            } ?? lastResetSwitchActivation.map {
+                GadgetActionMetadata.resetSwitch($0)
+            },
+            movesSimultaneouslyWithBlocks: lastPulloutSwitchActivation != nil
+                || lastResetSwitchActivation != nil,
+            completedBefore: false,
+            completedAfter: isComplete
+        )
+        undoStack.append(Snapshot(
+            level: before.level,
+            player: before.player,
+            moveCount: before.moveCount,
+            reachedFlagByWalking: before.reachedFlagByWalking,
+            grabbedTarget: before.grabbedTarget,
+            event: event,
+            manholeTraversal: nil,
+            pulloutSwitchActivation: lastPulloutSwitchActivation,
+            resetSwitchActivation: lastResetSwitchActivation
+        ))
+        if undoStack.count > Self.maxHistorySteps { undoStack.removeFirst() }
+        airborneStart = nil
+        airborneWaypoints = []
+        lastAirborneWaypointAt = 0
+        statusText = "Landed."
+    }
+
+    private func activateResetSwitchAtCurrentPositionIfPresent() -> Bool {
+        guard player.elevation == 0,
+              let resetSwitch = level.resetSwitches.first(where: {
+                  $0.column == player.column && $0.depth == player.depth
+              }) else { return false }
+        let start = player
+        var affected: [GridCellPosition] = []
+        for y in 0..<level.height {
+            for x in 0..<level.width {
+                guard var cell = level.cell(x: x, y: y), cell.isOccupied,
+                      cell.pullDepth > 0 else { continue }
+                affected.append(GridCellPosition(x: x, y: y))
+                cell.pullDepth = 0
+                level.setCell(x: x, y: y, cell: cell)
+            }
+        }
+        lastResetSwitchActivation = ResetSwitchActivation(
+            resetSwitch: resetSwitch,
+            affectedCells: affected,
+            start: start,
+            end: player
+        )
+        return true
     }
 
     /// Restores the game state from before the last recorded action.
@@ -780,6 +1115,11 @@ final class GameState {
     
     /// Restores the starting state of the current level.
     private func reset() {
+        airborneMovement = nil
+        airborneStart = nil
+        airborneWaypoints = []
+        continuousStart = nil
+        continuousWaypoints = []
         level = initialLevel
         player = initialPlayer
         moveCount = 0
@@ -841,7 +1181,8 @@ final class GameState {
         let pose: CharacterPose
         switch kind {
         case .walk, .continuousWalk, .turn: pose = .walk
-        case .jump: pose = .jump
+        case .jump, .airborneJump: pose = .jump
+        case .airborneFall: pose = .fall
         case .fall: pose = .fall
         case .grab: pose = .grab
         case .releaseGrab: pose = .idle

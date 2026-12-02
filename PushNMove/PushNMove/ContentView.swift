@@ -42,6 +42,8 @@ struct ContentView: View {
     @State private var isHoldingRewind = false
     @State private var blockSparkleContact: BlockSparkleContact?
     @State private var characterLandingOffset = SIMD3<Float>.zero
+    @State private var currentDirectionalInput = DirectionalInput.zero
+    @State private var airborneTask: Task<Void, Never>?
     @AppStorage("PushNMove.controlMode.v1")
     private var controlModeRaw = GameControlMode.invisible.rawValue
     @AppStorage("PushNMove.cameraTrackingMode.v1")
@@ -150,7 +152,11 @@ struct ContentView: View {
                             for: playerState,
                             in: level
                         ) + characterLandingOffset + [
-                            0, rewindController.verticalOffset, 0
+                            0,
+                            rewindController.verticalOffset
+                                + gameState.airborneVerticalOffset
+                                    * BoardRenderer.blockSize,
+                            0
                         ],
                         to: camera,
                         in: level
@@ -190,7 +196,11 @@ struct ContentView: View {
                             && gameState.isGrabbing && target != nil
                             && characterLandingOffset == .zero,
                         visualOffset: characterLandingOffset + [
-                            0, rewindController.verticalOffset, 0
+                            0,
+                            rewindController.verticalOffset
+                                + gameState.airborneVerticalOffset
+                                    * BoardRenderer.blockSize,
+                            0
                         ],
                         pose: rewindController.isRewinding
                             ? rewindController.pose : characterPose
@@ -893,6 +903,21 @@ struct ContentView: View {
 
     private func performAction(_ action: PlayerAction) {
         gameState.endContinuousMovement()
+        if gameState.isAirborne {
+            if case .reset = action {
+                airborneTask?.cancel()
+                airborneTask = nil
+                gameState.cancelAirborneMovement(restoreLaunch: true)
+            } else {
+                return
+            }
+        }
+        if case .jump = action,
+           !usingClassicButtons,
+           !gameState.hasContextualJumpTarget {
+            startAirborneJump()
+            return
+        }
         if case .undo = action {
             requestSingleRewind()
             return
@@ -1015,15 +1040,25 @@ struct ContentView: View {
         switch phase {
         case .began:
             guard canReceiveTouchInput else { return }
+            currentDirectionalInput = input
+            if gameState.isAirborne { return }
             gameState.beginContinuousMovement()
 
         case .changed:
+            currentDirectionalInput = input
+            if gameState.isAirborne { return }
             guard canReceiveTouchInput else {
                 gameState.endContinuousMovement()
                 return
             }
             let before = gameState.player
             gameState.updateContinuousMovement(input, deltaTime: deltaTime)
+            if gameState.isAirborne {
+                characterPose = .fall
+                characterMotionToken += 1
+                startAirborneSimulation()
+                return
+            }
             if let fall = CharacterMotion.fallTransition(
                 before: before,
                 after: gameState.player
@@ -1042,12 +1077,57 @@ struct ContentView: View {
             }
 
         case .ended, .cancelled:
+            currentDirectionalInput = .zero
+            if gameState.isAirborne { return }
             gameState.endContinuousMovement()
             characterPose = CharacterMotion.restingPose(
                 isGrabbing: gameState.isGrabbing,
                 isComplete: gameState.isComplete
             )
             characterMotionToken += 1
+        }
+    }
+
+    private func startAirborneJump() {
+        guard canReceiveTouchInput, !gameState.isAirborne,
+              gameState.beginAirborneJump(input: currentDirectionalInput) else {
+            return
+        }
+        gameState.endContinuousMovement()
+        startAirborneSimulation()
+    }
+
+    private func startAirborneSimulation() {
+        airborneTask?.cancel()
+        if gameState.airborneMovement?.launchedByJump == true {
+            characterPose = .jump
+            characterMotionToken += 1
+        }
+        airborneTask = Task { @MainActor in
+            var previous = Date.timeIntervalSinceReferenceDate
+            while !Task.isCancelled && gameState.isAirborne {
+                try? await Task.sleep(for: .milliseconds(8))
+                let now = Date.timeIntervalSinceReferenceDate
+                let delta = min(max(now - previous, 0), 0.05)
+                previous = now
+                let landed = gameState.updateAirborneMovement(
+                    input: currentDirectionalInput,
+                    deltaTime: delta
+                )
+                characterPose = gameState.airborneMovement?.phase == .descending
+                    ? .fall : .jump
+                if landed {
+                    characterPose = gameState.isComplete ? .celebrate : .land
+                    characterMotionToken += 1
+                    try? await Task.sleep(for: .milliseconds(160))
+                    guard !Task.isCancelled else { return }
+                    characterPose = CharacterMotion.restingPose(
+                        isGrabbing: gameState.isGrabbing,
+                        isComplete: gameState.isComplete
+                    )
+                    return
+                }
+            }
         }
     }
 
@@ -1118,6 +1198,10 @@ struct ContentView: View {
 
     private func cancelRewindPresentation() {
         gameState.endContinuousMovement()
+        airborneTask?.cancel()
+        airborneTask = nil
+        gameState.cancelAirborneMovement(restoreLaunch: true)
+        currentDirectionalInput = .zero
         isHoldingRewind = false
         rewindTask?.cancel()
         rewindTask = nil
