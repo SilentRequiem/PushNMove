@@ -23,14 +23,19 @@ struct DirectionalInput: Equatable {
         self.vector = length > 1 ? vector / length : vector
     }
 
-    init(translation: CGSize, radius: CGFloat, deadZone: CGFloat) {
+    init(
+        translation: CGSize,
+        radius: CGFloat,
+        deadZone: CGFloat,
+        sensitivity: CGFloat = 1
+    ) {
         guard radius > 0 else {
             self = .zero
             return
         }
         self.init(
-            x: Float(translation.width / radius),
-            y: Float(-translation.height / radius),
+            x: Float(translation.width / radius * sensitivity),
+            y: Float(-translation.height / radius * sensitivity),
             deadZone: Float(deadZone / radius)
         )
     }

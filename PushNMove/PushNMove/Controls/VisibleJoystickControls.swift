@@ -11,11 +11,16 @@ enum VisibleJoystickRules {
         InvisibleTouchRules.direction(for: translation)
     }
 
-    static func input(for translation: CGSize) -> DirectionalInput {
+    static func input(
+        for translation: CGSize,
+        sensitivity: Double = 1.0,
+        deadZone: Double = 0.25
+    ) -> DirectionalInput {
         DirectionalInput(
             translation: translation,
             radius: maxTravel,
-            deadZone: 9
+            deadZone: maxTravel * CGFloat(deadZone),
+            sensitivity: CGFloat(sensitivity)
         )
     }
 
@@ -34,11 +39,17 @@ enum VisibleJoystickRules {
 /// buttons on the other side can receive touches at the same time.
 struct VisibleJoystickSurface: UIViewRepresentable {
     let enabled: Bool
+    let sensitivity: Double
+    let deadZone: Double
+    let reducedMotion: Bool
     let onMove: (DirectionalInput, ContinuousInputPhase, TimeInterval) -> Void
 
     func makeUIView(context: Context) -> VisibleJoystickCaptureView {
         let surface = VisibleJoystickCaptureView()
         surface.onMove = onMove
+        surface.sensitivity = sensitivity
+        surface.deadZone = deadZone
+        surface.reducedMotion = reducedMotion
         surface.setInputEnabled(enabled)
         return surface
     }
@@ -48,6 +59,9 @@ struct VisibleJoystickSurface: UIViewRepresentable {
         context: Context
     ) {
         uiView.onMove = onMove
+        uiView.sensitivity = sensitivity
+        uiView.deadZone = deadZone
+        uiView.reducedMotion = reducedMotion
         uiView.setInputEnabled(enabled)
     }
 
@@ -61,6 +75,9 @@ struct VisibleJoystickSurface: UIViewRepresentable {
 
 final class VisibleJoystickCaptureView: UIView {
     var onMove: ((DirectionalInput, ContinuousInputPhase, TimeInterval) -> Void)?
+    var sensitivity = ControlPreferences.defaultAnalogSensitivity
+    var deadZone = ControlPreferences.defaultAnalogDeadZone
+    var reducedMotion = false
 
     private let ring = UIView()
     private let thumb = UIView()
@@ -88,6 +105,7 @@ final class VisibleJoystickCaptureView: UIView {
         accessibilityLabel = "Movement joystick"
         accessibilityHint = "Drag to move in any direction."
         accessibilityTraits = .allowsDirectInteraction
+        isAccessibilityElement = true
 
         ring.backgroundColor = UIColor(
             red: 0.10, green: 0.21, blue: 0.25, alpha: 0.65
@@ -196,6 +214,10 @@ final class VisibleJoystickCaptureView: UIView {
         tickTimer = nil
 
         currentOffset = .zero
+        guard !reducedMotion else {
+            thumb.center = CGPoint(x: bounds.midX, y: bounds.midY)
+            return
+        }
         UIView.animate(
             withDuration: 0.20,
             delay: 0,
@@ -226,7 +248,11 @@ final class VisibleJoystickCaptureView: UIView {
             y: bounds.midY + currentOffset.y
         )
 
-        currentInput = VisibleJoystickRules.input(for: translation)
+        currentInput = VisibleJoystickRules.input(
+            for: translation,
+            sensitivity: sensitivity,
+            deadZone: deadZone
+        )
     }
 
     private func startTimerIfNeeded() {

@@ -25,4 +25,15 @@ extension PlayerAction {
         if case .jump = self { return true }
         return false
     }
+
+    var isBlockManipulation: Bool {
+        if case .push = self { return true }
+        if case .pull = self { return true }
+        return false
+    }
+
+    var isReleaseGrab: Bool {
+        if case .releaseGrab = self { return true }
+        return false
+    }
 }

@@ -23,7 +23,11 @@ struct RewindPressControl<Label: View>: View {
             )
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel("Rewind")
+            .accessibilityValue(enabled ? "Available" : "Unavailable")
             .accessibilityHint("Tap for one action or hold to rewind continuously.")
+            .accessibilityAction {
+                if enabled { onTap() }
+            }
             .onDisappear { finishPress(cancelled: true) }
     }
 

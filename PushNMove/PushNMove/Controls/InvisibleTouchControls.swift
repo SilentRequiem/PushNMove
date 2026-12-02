@@ -27,8 +27,16 @@ enum TouchRegion: Equatable {
 /// The gameplay rules remain in GameState. This only translates finger input
 /// into the same PlayerAction values used by the existing buttons.
 enum InvisibleTouchRules {
-    static func region(for positionX: CGFloat, width: CGFloat) -> TouchRegion {
-        positionX < width / 2 ? .movement : .action
+    static func region(
+        for positionX: CGFloat,
+        width: CGFloat,
+        handedness: ControlHandedness = .right
+    ) -> TouchRegion {
+        let isLeadingHalf = positionX < width / 2
+        if handedness == .right {
+            return isLeadingHalf ? .movement : .action
+        }
+        return isLeadingHalf ? .action : .movement
     }
 
     static let movementDeadZone: CGFloat = 18
@@ -71,12 +79,47 @@ enum InvisibleTouchRules {
         guard let last else { return true }
         return shouldRepeat(last: last, now: now)
     }
+
+    static func holdAction(
+        isGrabbing: Bool,
+        behavior: GrabInputBehavior
+    ) -> PlayerAction {
+        behavior == .toggle && isGrabbing ? .releaseGrab : .grab
+    }
+}
+
+struct InvisibleTouchGuide: View {
+    let handedness: ControlHandedness
+    let opacity: Double
+
+    var body: some View {
+        HStack(spacing: 0) {
+            guide(for: handedness == .right ? .movement : .action)
+            guide(for: handedness == .right ? .action : .movement)
+        }
+        .opacity(min(opacity, 0.45))
+    }
+
+    private func guide(for region: TouchRegion) -> some View {
+        ZStack {
+            Rectangle()
+                .fill(.clear)
+                .border(.white.opacity(0.22), width: 1)
+            Text(region == .movement ? "MOVE" : "JUMP / GRAB")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.65))
+        }
+    }
 }
 
 /// A transparent UIKit surface handles two simultaneous fingers reliably.
 /// Touches keep their starting half even when the fingers cross the midpoint.
 struct InvisibleTouchSurface: UIViewRepresentable {
     let enabled: Bool
+    let handedness: ControlHandedness
+    let sensitivity: Double
+    let deadZone: Double
+    let grabBehavior: GrabInputBehavior
     let onAction: (PlayerAction) -> Void
     let onDirectionalInput: (DirectionalInput, ContinuousInputPhase, TimeInterval) -> Void
     let isGrabbing: () -> Bool
@@ -86,6 +129,10 @@ struct InvisibleTouchSurface: UIViewRepresentable {
         surface.onAction = onAction
         surface.onDirectionalInput = onDirectionalInput
         surface.isGrabbing = isGrabbing
+        surface.handedness = handedness
+        surface.sensitivity = sensitivity
+        surface.deadZone = deadZone
+        surface.grabBehavior = grabBehavior
         surface.setInputEnabled(enabled)
         return surface
     }
@@ -94,6 +141,10 @@ struct InvisibleTouchSurface: UIViewRepresentable {
         uiView.onAction = onAction
         uiView.onDirectionalInput = onDirectionalInput
         uiView.isGrabbing = isGrabbing
+        uiView.handedness = handedness
+        uiView.sensitivity = sensitivity
+        uiView.deadZone = deadZone
+        uiView.grabBehavior = grabBehavior
         uiView.setInputEnabled(enabled)
     }
 
@@ -109,6 +160,10 @@ final class InvisibleTouchCaptureView: UIView {
     var onAction: ((PlayerAction) -> Void)?
     var onDirectionalInput: ((DirectionalInput, ContinuousInputPhase, TimeInterval) -> Void)?
     var isGrabbing: (() -> Bool)?
+    var handedness = ControlHandedness.right
+    var sensitivity = ControlPreferences.defaultAnalogSensitivity
+    var deadZone = ControlPreferences.defaultAnalogDeadZone
+    var grabBehavior = GrabInputBehavior.hold
 
     private var inputEnabled = true
     private var leftTouch: UITouch?
@@ -154,7 +209,7 @@ final class InvisibleTouchCaptureView: UIView {
         for touch in touches {
             let location = touch.location(in: self)
             if InvisibleTouchRules.region(
-                for: location.x, width: bounds.width
+                for: location.x, width: bounds.width, handedness: handedness
             ) == .movement {
                 guard leftTouch == nil else { continue }
                 leftTouch = touch
@@ -186,7 +241,8 @@ final class InvisibleTouchCaptureView: UIView {
             directionalInput = DirectionalInput(
                 translation: translation,
                 radius: InvisibleTouchRules.movementRadius,
-                deadZone: InvisibleTouchRules.movementDeadZone
+                deadZone: InvisibleTouchRules.movementRadius * CGFloat(deadZone),
+                sensitivity: CGFloat(sensitivity)
             )
         }
 
@@ -208,7 +264,7 @@ final class InvisibleTouchCaptureView: UIView {
 
     func cancelAllTouches() {
         let wasMoving = leftTouch != nil
-        if rightDidHold && (isGrabbing?() ?? false) {
+        if grabBehavior == .hold && rightDidHold && (isGrabbing?() ?? false) {
             onAction?(.releaseGrab)
         }
         leftTouch = nil
@@ -239,11 +295,14 @@ final class InvisibleTouchCaptureView: UIView {
                 InvisibleTouchRules.isHold(duration: elapsed) {
                 // A slow end event should not turn a hold into a jump.
                 rightDidHold = true
-                onAction?(.grab)
+                onAction?(InvisibleTouchRules.holdAction(
+                    isGrabbing: isGrabbing?() ?? false,
+                    behavior: grabBehavior
+                ))
             }
 
             if rightDidHold {
-                if isGrabbing?() ?? false {
+                if grabBehavior == .hold && (isGrabbing?() ?? false) {
                     onAction?(.releaseGrab)
                 }
             } else if !cancelled &&
@@ -281,7 +340,10 @@ final class InvisibleTouchCaptureView: UIView {
         if rightTouch != nil && !rightDidHold &&
             InvisibleTouchRules.isHold(duration: now - rightPressedAt) {
             rightDidHold = true
-            onAction?(.grab)
+            onAction?(InvisibleTouchRules.holdAction(
+                isGrabbing: isGrabbing?() ?? false,
+                behavior: grabBehavior
+            ))
         }
 
         if leftTouch != nil {

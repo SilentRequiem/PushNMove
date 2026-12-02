@@ -14,6 +14,7 @@ import UIKit
 struct ContentView: View {
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
     @State private var gameState = LevelCatalog.makeGame(for: 1)
     @State private var selectedLevelID = 1
@@ -46,13 +47,13 @@ struct ContentView: View {
     @State private var airborneTask: Task<Void, Never>?
     @State private var tapNavigation = TapNavigationController()
     @State private var navigationTask: Task<Void, Never>?
-    @AppStorage("PushNMove.controlMode.v1")
-    private var controlModeRaw = GameControlMode.invisible.rawValue
+    @State private var controlPreferences = ControlPreferences()
+    @State private var showingControlSettings = false
     @AppStorage("PushNMove.cameraTrackingMode.v1")
     private var cameraTrackingModeRaw = CameraTrackingMode.fixed.rawValue
 
     private var selectedControlMode: GameControlMode {
-        GameControlMode(rawValue: controlModeRaw) ?? .invisible
+        controlPreferences.controlMode
     }
 
     private var cameraTrackingMode: CameraTrackingMode {
@@ -77,7 +78,8 @@ struct ContentView: View {
 
     private var canReceiveTouchInput: Bool {
         !showingLevelPicker && !showingEditor && !showingSavedLevels
-            && !showingQRImport && !gameState.isComplete && activeFall == nil
+            && !showingQRImport && !showingControlSettings
+            && !gameState.isComplete && activeFall == nil
             && activeManholeTraversal == nil
             && activePulloutSwitchActivation == nil
             && activeResetSwitchActivation == nil
@@ -198,6 +200,11 @@ struct ContentView: View {
                     from: level,
                     activeID: activeResetSwitchActivation?.resetSwitch.id
                         ?? rewindResetSwitchID
+                )
+                PuzzleIdentifierRenderer.sync(
+                    in: board,
+                    from: level,
+                    enabled: controlPreferences.nonColorIdentifiers
                 )
 
 
@@ -327,10 +334,15 @@ struct ContentView: View {
             // A different level needs a fresh RealityKit scene.
             .id(boardSceneRevision)
             .ignoresSafeArea()
+            .accessibilityHidden(true)
 
             if usingInvisibleControls {
                 InvisibleTouchSurface(
                     enabled: canReceiveTouchInput,
+                    handedness: controlPreferences.handedness,
+                    sensitivity: controlPreferences.analogSensitivity,
+                    deadZone: controlPreferences.analogDeadZone,
+                    grabBehavior: controlPreferences.grabBehavior,
                     onAction: { performAction($0) },
                     onDirectionalInput: handleDirectionalInput,
                     isGrabbing: { gameState.isGrabbing }
@@ -338,6 +350,29 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .id(boardSceneRevision)
                 .ignoresSafeArea()
+                .accessibilityRepresentation {
+                    VStack {
+                        Button("Move toward wall") { performAction(.move(.up)) }
+                        Button("Move away from wall") { performAction(.move(.down)) }
+                        Button("Move left") { performAction(.move(.left)) }
+                        Button("Move right") { performAction(.move(.right)) }
+                        Button("Jump") { performAction(.jump) }
+                        Button(gameState.isGrabbing ? "Release block" : "Grab block") {
+                            performAction(gameState.isGrabbing ? .releaseGrab : .grab)
+                        }
+                        .disabled(!gameState.isGrabbing && !gameState.canGrab)
+                    }
+                }
+
+                if controlPreferences.showInvisibleGuides {
+                    InvisibleTouchGuide(
+                        handedness: controlPreferences.handedness,
+                        opacity: controlPreferences.controlOpacity
+                    )
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .ignoresSafeArea()
+                }
             }
 
             if usingVisibleJoystick {
@@ -346,11 +381,16 @@ struct ContentView: View {
                     HStack(alignment: .bottom, spacing: 18) {
                         VisibleJoystickSurface(
                             enabled: canReceiveTouchInput,
+                            sensitivity: controlPreferences.analogSensitivity,
+                            deadZone: controlPreferences.analogDeadZone,
+                            reducedMotion: controlPreferences.effectiveReducedMotion(
+                                systemReduceMotion: systemReduceMotion
+                            ),
                             onMove: handleDirectionalInput
                         )
                         .frame(
-                            width: VisibleJoystickRules.size,
-                            height: VisibleJoystickRules.size
+                            width: VisibleJoystickRules.size * controlPreferences.controlScale,
+                            height: VisibleJoystickRules.size * controlPreferences.controlScale
                         )
                         .accessibilityLabel("Movement joystick")
 
@@ -394,6 +434,11 @@ struct ContentView: View {
                     }
                     .padding(.horizontal, 22)
                     .padding(.bottom, 148)
+                    .opacity(controlPreferences.controlOpacity)
+                    .environment(
+                        \.layoutDirection,
+                        controlPreferences.handedness == .right ? .leftToRight : .rightToLeft
+                    )
                 }
                 .allowsHitTesting(canReceiveTouchInput)
                 .id(boardSceneRevision)
@@ -410,6 +455,9 @@ struct ContentView: View {
                         return false
                     }(),
                     isUnreachable: tapNavigation.isUnreachable,
+                    handedness: controlPreferences.handedness,
+                    controlScale: controlPreferences.controlScale,
+                    controlOpacity: controlPreferences.controlOpacity,
                     onAction: performAction,
                     onCancelNavigation: { cancelTapNavigation() }
                 )
@@ -451,10 +499,16 @@ struct ContentView: View {
                         .foregroundStyle(.mint)
 
                     Menu {
-                        Picker("Controls", selection: $controlModeRaw) {
+                        Picker("Controls", selection: $controlPreferences.controlMode) {
                             ForEach(GameControlMode.allCases) { mode in
-                                Text(mode.title).tag(mode.rawValue)
+                                Text(mode.title).tag(mode)
                             }
+                        }
+
+                        Button {
+                            prepareToPresentControlSettings()
+                        } label: {
+                            Label("Controls & Accessibility", systemImage: "accessibility")
                         }
 
                         Button {
@@ -549,6 +603,11 @@ struct ContentView: View {
                         }
                         .font(.caption)
                         .foregroundStyle(.white)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel(
+                            "Moves: \(gameState.moveCount)" +
+                            (levelProgress.bestMoves(for: selectedLevelID).map { ", best: \($0)" } ?? "")
+                        )
 
                         Text(gameState.statusText)
                             .font(.caption)
@@ -701,6 +760,11 @@ struct ContentView: View {
                         }
                     }
                 }
+                .environment(
+                    \.layoutDirection,
+                    usingClassicButtons && controlPreferences.handedness == .left
+                        ? .rightToLeft : .leftToRight
+                )
                 .padding(.bottom, 12)
             }
             .padding(.horizontal, 20)
@@ -779,6 +843,9 @@ struct ContentView: View {
                 incomingSharedCode = ""
                 incomingLevelFileData = nil
             }
+        }
+        .sheet(isPresented: $showingControlSettings, onDismiss: cancelActiveControlInput) {
+            ControlsAccessibilitySettingsView(preferences: controlPreferences)
         }
         .onOpenURL { url in
             if url.isFileURL && url.pathExtension.lowercased() == "pnm" {
@@ -893,6 +960,10 @@ struct ContentView: View {
         .onChange(of: gameState.isComplete) { _, completed in
             if completed {
                 cancelTapNavigation()
+                HapticFeedbackRouter.play(
+                    .success,
+                    enabled: controlPreferences.hapticsEnabled
+                )
                 levelProgress.recordCompletion(
                     levelID: selectedLevelID,
                     moves: gameState.moveCount
@@ -905,10 +976,20 @@ struct ContentView: View {
                 cancelRewindPresentation()
             }
         }
-        .onChange(of: controlModeRaw) { _, _ in
-            cancelTapNavigation()
-            gameState.endContinuousMovement(cancelled: true)
-            currentDirectionalInput = .zero
+        .onChange(of: controlPreferences.controlMode) { _, _ in
+            cancelActiveControlInput()
+        }
+        .onChange(of: controlPreferences.handedness) { _, _ in
+            cancelActiveControlInput()
+        }
+        .onChange(of: controlPreferences.analogSensitivity) { _, _ in
+            cancelActiveControlInput()
+        }
+        .onChange(of: controlPreferences.analogDeadZone) { _, _ in
+            cancelActiveControlInput()
+        }
+        .onChange(of: controlPreferences.grabBehavior) { _, _ in
+            cancelActiveControlInput()
         }
         .onDisappear {
             cancelTapNavigation()
@@ -932,6 +1013,25 @@ struct ContentView: View {
         characterLandingOffset = .zero
         characterMotionToken += 1
         boardSceneRevision += 1
+    }
+
+    private func prepareToPresentControlSettings() {
+        cancelActiveControlInput()
+        showingControlSettings = true
+    }
+
+    private func cancelActiveControlInput() {
+        cancelTapNavigation()
+        gameState.endContinuousMovement(cancelled: true)
+        currentDirectionalInput = .zero
+        isHoldingRewind = false
+        rewindTask?.cancel()
+        rewindTask = nil
+        if gameState.isGrabbing {
+            gameState.handle(.releaseGrab)
+            characterPose = .idle
+            characterMotionToken += 1
+        }
     }
 
     private func playtestDraft(_ draft: LevelEditorDraft) {
@@ -1023,7 +1123,7 @@ struct ContentView: View {
         gameState.handle(action)
 
         if let traversal = gameState.lastManholeTraversal {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            HapticFeedbackRouter.play(.mediumImpact, enabled: controlPreferences.hapticsEnabled)
             activeManholeTraversal = traversal
             visualPlayerState = traversal.start
             characterPose = .enterManhole
@@ -1032,7 +1132,7 @@ struct ContentView: View {
         }
 
         if let activation = gameState.lastPulloutSwitchActivation {
-            UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+            HapticFeedbackRouter.play(.rigidImpact, enabled: controlPreferences.hapticsEnabled)
             activePulloutSwitchActivation = activation
             visualPlayerState = activation.start
             characterPose = .idle
@@ -1049,7 +1149,7 @@ struct ContentView: View {
         }
 
         if let activation = gameState.lastResetSwitchActivation {
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            HapticFeedbackRouter.play(.success, enabled: controlPreferences.hapticsEnabled)
             activeResetSwitchActivation = activation
             visualPlayerState = activation.end
             characterPose = .land
@@ -1067,7 +1167,13 @@ struct ContentView: View {
 
         if case .jump = action,
            gameState.statusText.localizedCaseInsensitiveContains("manhole") {
-            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            HapticFeedbackRouter.play(.warning, enabled: controlPreferences.hapticsEnabled)
+        }
+
+        if case .grab = action, !heldBefore, gameState.isGrabbing {
+            HapticFeedbackRouter.play(.lightImpact, enabled: controlPreferences.hapticsEnabled)
+        } else if (action.isBlockManipulation && beforeLevel != gameState.level) {
+            HapticFeedbackRouter.play(.rigidImpact, enabled: controlPreferences.hapticsEnabled)
         }
 
         if gameState.player.elevation < before.elevation,
@@ -1248,7 +1354,7 @@ struct ContentView: View {
         }
         tapNavigation.select(target, route: route)
         guard case .ready(let waypoints) = route, !waypoints.isEmpty else {
-            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            HapticFeedbackRouter.play(.warning, enabled: controlPreferences.hapticsEnabled)
             return
         }
         startTapNavigation()
@@ -1348,7 +1454,7 @@ struct ContentView: View {
                     in: gameState.level
                 ) else {
                     cancelTapNavigation(clearSelection: false)
-                    UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                    HapticFeedbackRouter.play(.warning, enabled: controlPreferences.hapticsEnabled)
                     return
                 }
 
@@ -1379,7 +1485,7 @@ struct ContentView: View {
                 isGrabbing: gameState.isGrabbing,
                 isComplete: gameState.isComplete
             )
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            HapticFeedbackRouter.play(.lightImpact, enabled: controlPreferences.hapticsEnabled)
         }
     }
 

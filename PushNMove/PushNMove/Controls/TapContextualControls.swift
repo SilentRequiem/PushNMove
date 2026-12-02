@@ -7,6 +7,9 @@ struct TapContextualControls: View {
     let canPull: Bool
     let hasBlockSelection: Bool
     let isUnreachable: Bool
+    let handedness: ControlHandedness
+    let controlScale: Double
+    let controlOpacity: Double
     let onAction: (PlayerAction) -> Void
     let onCancelNavigation: () -> Void
 
@@ -56,6 +59,12 @@ struct TapContextualControls: View {
             .padding(.bottom, 18)
         }
         .padding(.horizontal)
+        .frame(
+            maxWidth: .infinity,
+            alignment: handedness == .right ? .trailing : .leading
+        )
+        .scaleEffect(controlScale, anchor: handedness == .right ? .bottomTrailing : .bottomLeading)
+        .opacity(controlOpacity)
     }
 
     private func actionButton(

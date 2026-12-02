@@ -5623,4 +5623,143 @@ struct PushNMoveTests {
         _ = game.rewindOne()
         #expect(game.player == start)
     }
+
+    // MARK: - Checkpoint 39: Control customization and accessibility
+
+    @Test
+    func controlPreferencesUseSafeDefaults() {
+        let (defaults, suite) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = ControlPreferences(defaults: defaults)
+        #expect(preferences.controlMode == .invisible)
+        #expect(preferences.handedness == .right)
+        #expect(preferences.controlScale == 1)
+        #expect(preferences.controlOpacity == 1)
+        #expect(preferences.analogSensitivity == 1)
+        #expect(preferences.analogDeadZone == 0.25)
+        #expect(preferences.hapticsEnabled)
+        #expect(!preferences.showInvisibleGuides)
+    }
+
+    @Test
+    func controlPreferencesPersistAndKeepLegacyModeKey() {
+        let (defaults, suite) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let original = ControlPreferences(defaults: defaults)
+        original.controlMode = .tapToMove
+        original.handedness = .left
+        original.controlScale = 1.2
+        original.grabBehavior = .toggle
+        let reopened = ControlPreferences(defaults: defaults)
+        #expect(defaults.string(forKey: "PushNMove.controlMode.v1") == "tapToMove")
+        #expect(reopened.controlMode == .tapToMove)
+        #expect(reopened.handedness == .left)
+        #expect(reopened.controlScale == 1.2)
+        #expect(reopened.grabBehavior == .toggle)
+    }
+
+    @Test
+    func invalidStoredControlPreferencesFallBackSafely() {
+        let (defaults, suite) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("future-mode", forKey: ControlPreferences.Keys.controlMode)
+        defaults.set("ambidextrous", forKey: ControlPreferences.Keys.handedness)
+        defaults.set(9.0, forKey: ControlPreferences.Keys.controlScale)
+        defaults.set(Double.nan, forKey: ControlPreferences.Keys.analogSensitivity)
+        let preferences = ControlPreferences(defaults: defaults)
+        #expect(preferences.controlMode == .invisible)
+        #expect(preferences.handedness == .right)
+        #expect(preferences.controlScale == 1)
+        #expect(preferences.analogSensitivity == 1)
+    }
+
+    @Test
+    func restoreControlDefaultsDoesNotClearUnrelatedProgress() {
+        let (defaults, suite) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set([1, 2], forKey: "PushNMove.completedLevels.v1")
+        let preferences = ControlPreferences(defaults: defaults)
+        preferences.controlMode = .buttons
+        preferences.hapticsEnabled = false
+        preferences.restoreDefaults()
+        #expect(preferences.controlMode == .invisible)
+        #expect(preferences.hapticsEnabled)
+        #expect(defaults.array(forKey: "PushNMove.completedLevels.v1") as? [Int] == [1, 2])
+    }
+
+    @Test
+    func handednessMirrorsTouchRegionsWithoutChangingDirections() {
+        #expect(InvisibleTouchRules.region(for: 20, width: 200, handedness: .right) == .movement)
+        #expect(InvisibleTouchRules.region(for: 180, width: 200, handedness: .left) == .movement)
+        #expect(InvisibleTouchRules.direction(for: CGSize(width: 40, height: 0)) == .right)
+    }
+
+    @Test
+    func controlScaleAndOpacityClampAtSupportedBounds() {
+        let (defaults, suite) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = ControlPreferences(defaults: defaults)
+        preferences.controlScale = 5
+        preferences.controlOpacity = -2
+        #expect(preferences.controlScale == 1.3)
+        #expect(preferences.controlOpacity == 0.4)
+    }
+
+    @Test
+    func sensitivityChangesResponseButNotNormalizedMaximum() {
+        let low = VisibleJoystickRules.input(for: CGSize(width: 18, height: 0), sensitivity: 0.6, deadZone: 0.25)
+        let high = VisibleJoystickRules.input(for: CGSize(width: 18, height: 0), sensitivity: 1.6, deadZone: 0.25)
+        let beyond = VisibleJoystickRules.input(for: CGSize(width: 200, height: 0), sensitivity: 1.6, deadZone: 0.25)
+        #expect(high.magnitude > low.magnitude)
+        #expect(beyond.magnitude <= 1)
+    }
+
+    @Test
+    func configurableDeadZoneSuppressesSmallAnalogMotion() {
+        let suppressed = VisibleJoystickRules.input(for: CGSize(width: 5, height: 0), deadZone: 0.25)
+        let accepted = VisibleJoystickRules.input(for: CGSize(width: 5, height: 0), deadZone: 0.05)
+        #expect(!suppressed.isActive)
+        #expect(accepted.isActive)
+    }
+
+    @Test
+    func grabBehaviorMapsHoldAndToggleToAuthoritativeActions() {
+        #expect(!InvisibleTouchRules.holdAction(isGrabbing: true, behavior: .hold).isReleaseGrab)
+        #expect(InvisibleTouchRules.holdAction(isGrabbing: true, behavior: .toggle).isReleaseGrab)
+    }
+
+    @Test
+    func hapticRoutingCanBeDisabledWithoutChangingFeedbackKind() {
+        #expect(HapticFeedbackRouter.shouldPlay(.success, enabled: true))
+        #expect(!HapticFeedbackRouter.shouldPlay(.success, enabled: false))
+    }
+
+    @Test
+    func effectiveReducedMotionCombinesSystemAndGamePreferences() {
+        let (defaults, suite) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = ControlPreferences(defaults: defaults)
+        #expect(!preferences.effectiveReducedMotion(systemReduceMotion: false))
+        #expect(preferences.effectiveReducedMotion(systemReduceMotion: true))
+        preferences.reducedDecorativeMotion = true
+        #expect(preferences.effectiveReducedMotion(systemReduceMotion: false))
+    }
+
+    @Test
+    func nonColorPuzzleIdentifiersAreStableAndDistinct() {
+        #expect(PuzzleVisualIdentifier.symbol(for: 2) == PuzzleVisualIdentifier.symbol(for: 2))
+        #expect(PuzzleVisualIdentifier.symbol(for: 2) != PuzzleVisualIdentifier.symbol(for: 3))
+    }
+
+    @Test
+    func controlModesProvideAccessibleDescriptions() {
+        for mode in GameControlMode.allCases {
+            #expect(!mode.accessibilityDescription.isEmpty)
+        }
+    }
+
+    private func isolatedDefaults() -> (UserDefaults, String) {
+        let suite = "PushNMove.ControlPreferences.\(UUID().uuidString)"
+        return (UserDefaults(suiteName: suite)!, suite)
+    }
 }
