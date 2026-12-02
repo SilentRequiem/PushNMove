@@ -44,6 +44,8 @@ struct ContentView: View {
     @State private var characterLandingOffset = SIMD3<Float>.zero
     @State private var currentDirectionalInput = DirectionalInput.zero
     @State private var airborneTask: Task<Void, Never>?
+    @State private var tapNavigation = TapNavigationController()
+    @State private var navigationTask: Task<Void, Never>?
     @AppStorage("PushNMove.controlMode.v1")
     private var controlModeRaw = GameControlMode.invisible.rawValue
     @AppStorage("PushNMove.cameraTrackingMode.v1")
@@ -67,6 +69,10 @@ struct ContentView: View {
 
     private var usingVisibleJoystick: Bool {
         selectedControlMode == .joystick
+    }
+
+    private var usingTapToMove: Bool {
+        selectedControlMode == .tapToMove
     }
 
     private var canReceiveTouchInput: Bool {
@@ -114,6 +120,15 @@ struct ContentView: View {
                 targetMarker.name = "TargetMarker"
                 targetMarker.isEnabled = false
                 board.addChild(targetMarker)
+
+                let destinationMarker = ModelEntity(
+                    mesh: .generateCylinder(height: 0.004, radius: 0.025),
+                    materials: [UnlitMaterial(color: .systemMint.withAlphaComponent(0.8))]
+                )
+                destinationMarker.name = "TapDestinationMarker"
+                destinationMarker.isEnabled = false
+                board.addChild(destinationMarker)
+                board.addChild(TapSceneSelection.makeLayer(for: gameState.level))
 
                 // The goal symbol belongs to its block's front face.
                 // Its pennant rises from the block when pulled outward.
@@ -170,6 +185,7 @@ struct ContentView: View {
                     from: level,
                     contact: blockSparkleContact
                 )
+                TapSceneSelection.sync(in: board, from: level)
                 ManholeRenderer.sync(in: board, from: level)
                 PulloutSwitchRenderer.sync(
                     in: board,
@@ -279,7 +295,35 @@ struct ContentView: View {
                         marker.isEnabled = false
                     }
                 }
+
+                if let marker = board.findEntity(named: "TapDestinationMarker") {
+                    if usingTapToMove, let selected = tapNavigation.selectedTarget {
+                        marker.isEnabled = true
+                        marker.position = TapSceneSelection.markerPosition(
+                            for: selected, in: level
+                        )
+                        marker.components.set(OpacityComponent(
+                            opacity: tapNavigation.isUnreachable ? 0.35 : 0.9
+                        ))
+                    } else {
+                        marker.isEnabled = false
+                    }
+                }
             }
+            .gesture(
+                SpatialTapGesture()
+                    .targetedToAnyEntity()
+                    .onEnded { value in
+                        guard usingTapToMove, canReceiveTouchInput else { return }
+                        guard let point = value.unproject(
+                            \.location, to: .scene
+                        ) else { return }
+                        handleSceneTap(
+                            entityName: value.entity.name,
+                            point: point
+                        )
+                    }
+            )
             // A different level needs a fresh RealityKit scene.
             .id(boardSceneRevision)
             .ignoresSafeArea()
@@ -353,6 +397,22 @@ struct ContentView: View {
                 }
                 .allowsHitTesting(canReceiveTouchInput)
                 .id(boardSceneRevision)
+            }
+
+            if usingTapToMove {
+                TapContextualControls(
+                    isGrabbing: gameState.isGrabbing,
+                    canGrab: gameState.canGrab,
+                    canPush: gameState.canPush,
+                    canPull: gameState.canPull,
+                    hasBlockSelection: {
+                        if case .blockFace = tapNavigation.selectedTarget { return true }
+                        return false
+                    }(),
+                    isUnreachable: tapNavigation.isUnreachable,
+                    onAction: performAction,
+                    onCancelNavigation: { cancelTapNavigation() }
+                )
             }
 
             VStack(spacing: 8) {
@@ -832,6 +892,7 @@ struct ContentView: View {
         }
         .onChange(of: gameState.isComplete) { _, completed in
             if completed {
+                cancelTapNavigation()
                 levelProgress.recordCompletion(
                     levelID: selectedLevelID,
                     moves: gameState.moveCount
@@ -840,16 +901,24 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
+                cancelTapNavigation()
                 cancelRewindPresentation()
             }
         }
+        .onChange(of: controlModeRaw) { _, _ in
+            cancelTapNavigation()
+            gameState.endContinuousMovement(cancelled: true)
+            currentDirectionalInput = .zero
+        }
         .onDisappear {
+            cancelTapNavigation()
             cancelRewindPresentation()
         }
     }
 
     /// Loading a level also gives it fresh Undo history.
     private func loadLevel(_ id: Int) {
+        cancelTapNavigation()
         cancelRewindPresentation()
         selectedLevelID = id
         gameState = LevelCatalog.makeGame(for: id)
@@ -866,6 +935,7 @@ struct ContentView: View {
     }
 
     private func playtestDraft(_ draft: LevelEditorDraft) {
+        cancelTapNavigation()
         cancelRewindPresentation()
         customLevelTitle = "Custom Level: Playtest"
         selectedLevelID = 0
@@ -884,6 +954,7 @@ struct ContentView: View {
     }
 
     private func playSavedLevel(_ saved: SavedCustomLevel) {
+        cancelTapNavigation()
         cancelRewindPresentation()
         customLevelTitle = saved.name
         selectedLevelID = 0
@@ -902,6 +973,9 @@ struct ContentView: View {
     }
 
     private func performAction(_ action: PlayerAction) {
+        let launchInput = currentDirectionalInput
+        cancelTapNavigation(clearSelection: false, preserveInput: true)
+        currentDirectionalInput = launchInput
         gameState.endContinuousMovement()
         if gameState.isAirborne {
             if case .reset = action {
@@ -1039,6 +1113,7 @@ struct ContentView: View {
     ) {
         switch phase {
         case .began:
+            cancelTapNavigation()
             guard canReceiveTouchInput else { return }
             currentDirectionalInput = input
             if gameState.isAirborne { return }
@@ -1131,6 +1206,196 @@ struct ContentView: View {
         }
     }
 
+    private func handleSceneTap(entityName: String, point: SIMD3<Float>) {
+        guard let rawTarget = TapSceneSelection.resolve(
+            entityName: entityName,
+            hitPoint: point,
+            level: gameState.level
+        ) else {
+            cancelTapNavigation()
+            return
+        }
+        let target = contextualTarget(from: rawTarget)
+        if gameState.isAirborne {
+            let offset = target.destination - SIMD2<Float>(
+                gameState.player.preciseColumn,
+                gameState.player.preciseDepth
+            )
+            currentDirectionalInput = DirectionalInput(x: offset.x, y: -offset.y)
+            return
+        }
+        guard !gameState.isGrabbing else {
+            tapNavigation.select(target, route: .unreachable)
+            return
+        }
+
+        navigationTask?.cancel()
+        gameState.endContinuousMovement()
+        let start = SIMD2<Float>(
+            gameState.player.preciseColumn,
+            gameState.player.preciseDepth
+        )
+        let route: NavigationResult
+        if target.elevation == gameState.player.elevation {
+            route = TapRoutePlanner.route(
+                in: gameState.level,
+                from: start,
+                to: target.destination,
+                elevation: gameState.player.elevation
+            )
+        } else {
+            route = .unreachable
+        }
+        tapNavigation.select(target, route: route)
+        guard case .ready(let waypoints) = route, !waypoints.isEmpty else {
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            return
+        }
+        startTapNavigation()
+    }
+
+    private func contextualTarget(
+        from target: SceneSelectionTarget
+    ) -> SceneSelectionTarget {
+        let destination = target.destination
+        if let reset = gameState.level.resetSwitches.first(where: {
+            simd_distance(destination, [Float($0.column), Float($0.depth)]) <= 0.42
+        }) {
+            return .gadget(
+                position: [Float(reset.column), Float(reset.depth)], elevation: 0
+            )
+        }
+        for manhole in gameState.level.manholes {
+            guard let cell = gameState.level.cell(x: manhole.column, y: manhole.row),
+                  cell.isOccupied else { continue }
+            let position = SIMD2<Float>(
+                Float(manhole.column), Float(cell.pullDepth)
+            )
+            if simd_distance(destination, position) <= 0.42 {
+                return .gadget(
+                    position: position,
+                    elevation: gameState.level.height - manhole.row
+                )
+            }
+        }
+        for pulloutSwitch in gameState.level.pulloutSwitches {
+            guard let cell = gameState.level.cell(
+                x: pulloutSwitch.column, y: pulloutSwitch.row
+            ), cell.isOccupied else { continue }
+            let position = SIMD2<Float>(
+                Float(pulloutSwitch.column), Float(cell.pullDepth)
+            )
+            if simd_distance(destination, position) <= 0.42 {
+                return .gadget(
+                    position: position,
+                    elevation: gameState.level.height - pulloutSwitch.row
+                )
+            }
+        }
+        if let goal = gameState.goal {
+            let goalDepth: Float
+            if let cell = goal.flagBlockCell(in: gameState.level),
+               let block = gameState.level.cell(x: cell.x, y: cell.y),
+               block.pullDepth > 0 {
+                goalDepth = Float(block.pullDepth)
+            } else {
+                goalDepth = Float(goal.depth)
+            }
+            let goalPosition = SIMD2<Float>(Float(goal.column), goalDepth)
+            if simd_distance(destination, goalPosition) <= 0.42 {
+                return .goal(position: goalPosition, elevation: goal.elevation)
+            }
+        }
+        return target
+    }
+
+    private func startTapNavigation() {
+        navigationTask?.cancel()
+        let revision = tapNavigation.revision
+        let plannedLevel = gameState.level
+        gameState.beginContinuousMovement()
+        characterPose = .walk
+        characterMotionToken += 1
+        navigationTask = Task { @MainActor in
+            var previous = Date.timeIntervalSinceReferenceDate
+            var stationaryTicks = 0
+            var previousPosition = SIMD2<Float>(
+                gameState.player.preciseColumn,
+                gameState.player.preciseDepth
+            )
+            while !Task.isCancelled,
+                  tapNavigation.revision == revision,
+                  tapNavigation.isNavigating,
+                  !gameState.isComplete {
+                guard gameState.level == plannedLevel,
+                      let waypoint = tapNavigation.waypoints.first else {
+                    cancelTapNavigation()
+                    return
+                }
+                let current = SIMD2<Float>(
+                    gameState.player.preciseColumn,
+                    gameState.player.preciseDepth
+                )
+                let offset = waypoint - current
+                if simd_length(offset) <= TapRoutePlanner.arrivalTolerance {
+                    tapNavigation.reachedWaypoint()
+                    continue
+                }
+                guard TapRoutePlanner.segmentIsSafe(
+                    from: current,
+                    to: current + simd_normalize(offset) * 0.06,
+                    elevation: gameState.player.elevation,
+                    in: gameState.level
+                ) else {
+                    cancelTapNavigation(clearSelection: false)
+                    UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                    return
+                }
+
+                let input = DirectionalInput(x: offset.x, y: -offset.y)
+                currentDirectionalInput = input
+                try? await Task.sleep(for: .milliseconds(16))
+                let now = Date.timeIntervalSinceReferenceDate
+                let delta = min(max(now - previous, 0), 0.05)
+                previous = now
+                gameState.updateContinuousMovement(input, deltaTime: delta)
+
+                let updated = SIMD2<Float>(
+                    gameState.player.preciseColumn,
+                    gameState.player.preciseDepth
+                )
+                stationaryTicks = simd_distance(updated, previousPosition) < 0.0005
+                    ? stationaryTicks + 1 : 0
+                previousPosition = updated
+                if stationaryTicks > 30 || gameState.isAirborne {
+                    cancelTapNavigation(clearSelection: false)
+                    return
+                }
+            }
+            guard !Task.isCancelled, tapNavigation.revision == revision else { return }
+            gameState.endContinuousMovement()
+            currentDirectionalInput = .zero
+            characterPose = CharacterMotion.restingPose(
+                isGrabbing: gameState.isGrabbing,
+                isComplete: gameState.isComplete
+            )
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
+    }
+
+    private func cancelTapNavigation(
+        clearSelection: Bool = true,
+        preserveInput: Bool = false
+    ) {
+        navigationTask?.cancel()
+        navigationTask = nil
+        if tapNavigation.isNavigating {
+            gameState.endContinuousMovement()
+        }
+        tapNavigation.cancel(clearSelection: clearSelection)
+        if !preserveInput { currentDirectionalInput = .zero }
+    }
+
     private var rewindPulloutSwitchID: UUID? {
         guard case .pulloutSwitch(let activation) = rewindController.event?.gadget
         else { return nil }
@@ -1144,6 +1409,7 @@ struct ContentView: View {
     }
 
     private func requestSingleRewind() {
+        cancelTapNavigation()
         guard !rewindController.isRewinding, gameState.canUndo else { return }
         rewindTask?.cancel()
         rewindTask = Task { @MainActor in
@@ -1152,6 +1418,7 @@ struct ContentView: View {
     }
 
     private func startContinuousRewind() {
+        cancelTapNavigation()
         guard !isHoldingRewind, gameState.canUndo else { return }
         isHoldingRewind = true
         rewindTask?.cancel()

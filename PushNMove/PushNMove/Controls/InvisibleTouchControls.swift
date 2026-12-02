@@ -5,6 +5,7 @@ enum GameControlMode: String, CaseIterable, Identifiable {
     case invisible = "invisible"
     case joystick = "joystick"
     case buttons = "buttons"
+    case tapToMove = "tapToMove"
 
     var id: String { rawValue }
 
@@ -13,6 +14,7 @@ enum GameControlMode: String, CaseIterable, Identifiable {
         case .invisible: return "Invisible Touch (Default)"
         case .joystick: return "Animated Joystick + Buttons"
         case .buttons: return "Classic Buttons (Testing)"
+        case .tapToMove: return "Tap-to-Move + Contextual Actions"
         }
     }
 }

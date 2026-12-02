@@ -121,6 +121,18 @@ extension BoardRenderer {
 
         return SIMD3<Float>(x, y, z)
     }
+
+    static func gridPosition(
+        for worldPosition: SIMD3<Float>,
+        in level: Level
+    ) -> SIMD2<Float> {
+        let spacing = blockSize + blockGap
+        let totalWidth = Float(level.width - 1) * spacing
+        return SIMD2<Float>(
+            (worldPosition.x + totalWidth / 2) / spacing,
+            worldPosition.z / depthStep
+        )
+    }
     
     
     /// Finds the center of a wall cell in RealityKit coordinates.

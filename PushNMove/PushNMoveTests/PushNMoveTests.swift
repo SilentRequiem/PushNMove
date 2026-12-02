@@ -2500,10 +2500,11 @@ struct PushNMoveTests {
 
     @Test
     func controlModesKeepClassicButtonsAsFallback() {
-        #expect(GameControlMode.allCases.count == 3)
+        #expect(GameControlMode.allCases.count == 4)
         #expect(GameControlMode.invisible.rawValue == "invisible")
         #expect(GameControlMode.joystick.rawValue == "joystick")
         #expect(GameControlMode.buttons.rawValue == "buttons")
+        #expect(GameControlMode.tapToMove.rawValue == "tapToMove")
     }
 
     // MARK: - Checkpoint 24: Quaternius character animation states
@@ -5425,5 +5426,201 @@ struct PushNMoveTests {
         }
         #expect(highest < 0.40)
         #expect(game.player.elevation == 0)
+    }
+
+    @Test
+    func tapToMoveControlModeHasStablePreferenceValue() {
+        #expect(GameControlMode(rawValue: "tapToMove") == .tapToMove)
+        #expect(GameControlMode(rawValue: "invisible") == .invisible)
+        #expect(GameControlMode.allCases.count == 4)
+        #expect(GameControlMode.tapToMove.title.contains("Contextual"))
+    }
+
+    @Test
+    func tapPlannerPrefersDirectSafeRoute() {
+        let level = Level(width: 8, height: 1)
+        let result = TapRoutePlanner.route(
+            in: level, from: [1, 2], to: [5.25, 2.25], elevation: 0
+        )
+        guard case .ready(let route) = result else {
+            Issue.record("Expected a direct route")
+            return
+        }
+        #expect(route == [SIMD2<Float>(5.25, 2.25)])
+    }
+
+    @Test
+    func tapPlannerNavigatesAroundBlockingGeometry() {
+        var level = Level(width: 7, height: 1)
+        level.setCell(x: 3, y: 0, cell: .block(colorIndex: 1, pullDepth: 2))
+        let result = TapRoutePlanner.route(
+            in: level, from: [1, 2], to: [5, 2], elevation: 0
+        )
+        guard case .ready(let route) = result else {
+            Issue.record("Expected an obstacle route")
+            return
+        }
+        #expect(route.count > 1)
+        #expect(route.count <= TapRoutePlanner.maximumWaypoints)
+        #expect(route.contains { $0.y > 2.5 })
+    }
+
+    @Test
+    func tapPlannerRejectsUnreachableAndOutOfBoundsDestinations() {
+        let level = Level(width: 5, height: 1)
+        #expect(TapRoutePlanner.route(
+            in: level, from: [2, 2], to: [-1, 2], elevation: 0
+        ) == .unreachable)
+        #expect(TapRoutePlanner.route(
+            in: level, from: [2, 2], to: [2, 7], elevation: 0
+        ) == .unreachable)
+    }
+
+    @Test
+    func tapPlannerRejectsUnsupportedElevatedSurface() {
+        var level = Level(width: 5, height: 2)
+        level.setCell(x: 1, y: 1, cell: .block(colorIndex: 1, pullDepth: 1))
+        #expect(!TapRoutePlanner.isSafe([3, 1], elevation: 1, in: level))
+        #expect(TapRoutePlanner.route(
+            in: level, from: [1, 1], to: [3, 1], elevation: 1
+        ) == .unreachable)
+    }
+
+    @Test
+    func tapPlannerPreventsDiagonalCornerCutting() {
+        var level = Level(width: 5, height: 1)
+        level.setCell(x: 2, y: 0, cell: .block(colorIndex: 1, pullDepth: 2))
+        #expect(!TapRoutePlanner.segmentIsSafe(
+            from: [1.4, 2.8], to: [2.8, 1.4], elevation: 0, in: level
+        ))
+    }
+
+    @Test
+    func tapPlannerSupportsPhysicallyValidNarrowWalkway() {
+        var level = Level(width: 7, height: 1)
+        level.setCell(x: 2, y: 0, cell: .block(colorIndex: 1, pullDepth: 1))
+        level.setCell(x: 4, y: 0, cell: .block(colorIndex: 2, pullDepth: 1))
+        #expect(TapRoutePlanner.isSafe([3, 2], elevation: 0, in: level))
+        guard case .ready = TapRoutePlanner.route(
+            in: level, from: [3, 2], to: [3, 4], elevation: 0
+        ) else {
+            Issue.record("Expected the center walkway to remain navigable")
+            return
+        }
+    }
+
+    @Test
+    func sceneSelectionResolvesGroundAndRejectsScenery() {
+        let level = Level(width: 5, height: 1)
+        let point = BoardRenderer.playerPosition(
+            for: PlayerState(column: 2, depth: 3, elevation: 0, facing: .up),
+            in: level
+        )
+        guard case .surface(let position, let elevation) = TapSceneSelection.resolve(
+            entityName: TapSceneSelection.groundName,
+            hitPoint: point,
+            level: level
+        ) else {
+            Issue.record("Expected ground selection")
+            return
+        }
+        #expect(abs(position.x - 2) < 0.01)
+        #expect(abs(position.y - 3.6) < 0.01)
+        #expect(elevation == 0)
+        #expect(TapSceneSelection.resolve(
+            entityName: "Backboard", hitPoint: .zero, level: level
+        ) == nil)
+    }
+
+    @Test
+    func sceneSelectionResolvesBlockTopAndFrontContact() {
+        var level = Level(width: 5, height: 2)
+        level.setCell(x: 2, y: 1, cell: .block(colorIndex: 1, pullDepth: 2))
+        let center = BoardRenderer.blockCenter(x: 2, y: 1, in: level)
+        let name = "\(TapSceneSelection.blockPrefix)2_1"
+        let topPoint = SIMD3<Float>(center.x, center.y + 0.053, 0.1)
+        guard case .surface(_, let elevation) = TapSceneSelection.resolve(
+            entityName: name, hitPoint: topPoint, level: level
+        ) else {
+            Issue.record("Expected block top")
+            return
+        }
+        #expect(elevation == 1)
+
+        let frontPoint = SIMD3<Float>(
+            center.x, center.y, BoardRenderer.frontZ(for: 2)
+        )
+        guard case .blockFace(let cell, let face, let approach, let faceElevation) =
+                TapSceneSelection.resolve(
+                    entityName: name, hitPoint: frontPoint, level: level
+                ) else {
+            Issue.record("Expected front contact")
+            return
+        }
+        #expect(cell == GridCellPosition(x: 2, y: 1))
+        #expect(face == .front)
+        #expect(approach.y > 2.5)
+        #expect(faceElevation == 0)
+    }
+
+    @Test
+    func sceneSelectionResolvesExposedSideContacts() {
+        var level = Level(width: 5, height: 1)
+        level.setCell(x: 2, y: 0, cell: .block(colorIndex: 1, pullDepth: 2))
+        let center = BoardRenderer.blockCenter(x: 2, y: 0, in: level)
+        let name = "\(TapSceneSelection.blockPrefix)2_0"
+        let leftPoint = SIMD3<Float>(center.x - 0.053, center.y, 0.1)
+        guard case .blockFace(_, let face, let approach, _) = TapSceneSelection.resolve(
+            entityName: name, hitPoint: leftPoint, level: level
+        ) else {
+            Issue.record("Expected side contact")
+            return
+        }
+        #expect(face == .left)
+        #expect(approach.x == 1)
+    }
+
+    @Test
+    func navigationControllerReplacesAndCancelsDestination() {
+        let controller = TapNavigationController()
+        controller.select(
+            .surface(position: [1, 2], elevation: 0),
+            route: .ready([[0.5, 2], [1, 2]])
+        )
+        let firstRevision = controller.revision
+        controller.select(
+            .surface(position: [3, 2], elevation: 0),
+            route: .ready([[3, 2]])
+        )
+        #expect(controller.revision > firstRevision)
+        #expect(controller.waypoints == [[3, 2]])
+        controller.cancel()
+        #expect(!controller.isNavigating)
+        #expect(controller.selectedTarget == nil)
+    }
+
+    @Test
+    func tapRouteExecutionUsesContinuousMovementAndRewindsActualPath() {
+        let game = GameState(
+            level: Level(width: 8, height: 1),
+            start: PlayerState(column: 1, depth: 2, elevation: 0, facing: .right)
+        )
+        let start = game.player
+        let destination = SIMD2<Float>(4, 2)
+        game.beginContinuousMovement()
+        for _ in 0..<100 {
+            let current = SIMD2<Float>(game.player.preciseColumn, game.player.preciseDepth)
+            let offset = destination - current
+            if simd_length(offset) <= TapRoutePlanner.arrivalTolerance { break }
+            game.updateContinuousMovement(
+                DirectionalInput(x: offset.x, y: -offset.y), deltaTime: 1.0 / 60.0
+            )
+        }
+        game.endContinuousMovement()
+        #expect(abs(game.player.preciseColumn - 4) < 0.1)
+        #expect(game.latestActionEvent?.kind == .continuousWalk)
+        #expect((game.latestActionEvent?.forwardWaypoints.count ?? 0) > 1)
+        _ = game.rewindOne()
+        #expect(game.player == start)
     }
 }
