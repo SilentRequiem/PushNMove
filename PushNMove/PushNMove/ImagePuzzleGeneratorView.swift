@@ -7,8 +7,12 @@ import UIKit
 @MainActor @Observable
 final class ImagePuzzleGeneratorModel {
     var settings = ImagePuzzleSettings()
+    var generationMode: ImageGenerationMode = .smart
     var source: ImagePixelBuffer?
     var result: ImagePuzzleGenerationResult?
+    var analysis: ImageAnalysisResult = .unavailable
+    var selectedConcept: RecognizedImageConcept?
+    var variationSeed: UInt64 = 1
     var isProcessing = false
     var errorMessage: String?
     var progressMessage = "Select a local image to begin."
@@ -44,9 +48,9 @@ final class ImagePuzzleGeneratorModel {
                 source = decoded
                 cachedForegroundMask = nil
                 maskAttempted = false
-                progressMessage = "Image ready. Adjust settings or generate."
+                progressMessage = "Image ready. Analyzing on this device…"
                 isProcessing = false
-                generate()
+                analyze()
             } catch is CancellationError {
                 isProcessing = false
             } catch {
@@ -55,6 +59,24 @@ final class ImagePuzzleGeneratorModel {
                 errorMessage = error.localizedDescription
                 progressMessage = "Image import failed."
             }
+        }
+    }
+
+    func analyze() {
+        guard let source else { return }
+        let id = UUID()
+        requestID = id
+        task?.cancel()
+        isProcessing = true
+        progressMessage = "Recognizing supported concepts…"
+        task = Task {
+            let value = try? await Task.detached { try SemanticImageAnalyzer().analyze(source) }.value
+            guard requestID == id, !Task.isCancelled else { return }
+            analysis = value ?? .unavailable
+            if selectedConcept == nil { selectedConcept = analysis.primarySubjectCandidates.first }
+            isProcessing = false
+            progressMessage = analysis.method == .unavailable ? "No supported concept was recognized." : "Vision analysis complete."
+            if generationMode == .smart, selectedConcept != nil { generate() }
         }
     }
 
@@ -75,9 +97,17 @@ final class ImagePuzzleGeneratorModel {
                 progressMessage = "Finding the foreground on this device…"
                 mask = try? await Task.detached { try ImagePuzzleImageProcessor().foregroundMask(for: source) }.value
             }
-            let generated = await Task.detached {
-                ImagePuzzleGenerator().generate(from: source, settings: requestedSettings, foregroundMask: mask)
-            }.value
+            let generated: ImagePuzzleGenerationResult
+            if generationMode == .smart, let concept = selectedConcept {
+                let seed = self.variationSeed
+                generated = await Task.detached {
+                    SemanticPuzzleGenerator().generate(concept: concept, source: source, settings: requestedSettings, variationSeed: seed)
+                }.value
+            } else {
+                generated = await Task.detached {
+                    ImagePuzzleGenerator().generate(from: source, settings: requestedSettings, foregroundMask: mask)
+                }.value
+            }
             guard requestID == id, !Task.isCancelled else { return }
             cachedForegroundMask = mask
             maskAttempted = attemptedMask
@@ -85,6 +115,11 @@ final class ImagePuzzleGeneratorModel {
             isProcessing = false
             progressMessage = generated.backgroundMethod
         }
+    }
+
+    func regenerateVariation() {
+        variationSeed &+= 1
+        generate()
     }
 
     func cancel(keepProgress: Bool = false) {
@@ -112,6 +147,8 @@ struct ImagePuzzleGeneratorView: View {
     @State private var workingDraft: LevelEditorDraft?
     @State private var photoItem: PhotosPickerItem?
     @State private var showingFileImporter = false
+    @State private var showingCamera = false
+    @State private var manualConceptText = ""
 
     var body: some View {
         NavigationStack {
@@ -119,6 +156,7 @@ struct ImagePuzzleGeneratorView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     acquisitionSection
                     if let source = model.source {
+                        semanticSection
                         previews(source: source)
                         settingsSection
                         statusSection
@@ -161,6 +199,12 @@ struct ImagePuzzleGeneratorView: View {
             }
         }
         .interactiveDismissDisabled(model.isProcessing)
+        .sheet(isPresented: $showingCamera) {
+            CameraImagePicker { data in
+                showingCamera = false
+                model.importImage(data: data)
+            }
+        }
         .fileImporter(isPresented: $showingFileImporter, allowedContentTypes: [.image]) { selection in
             do {
                 let url = try selection.get()
@@ -197,6 +241,12 @@ struct ImagePuzzleGeneratorView: View {
             Text("Image")
                 .font(.headline)
             HStack {
+                if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                    Button { showingCamera = true } label: {
+                        Label("Camera", systemImage: "camera")
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
                 PhotosPicker(selection: $photoItem, matching: .images) {
                     Label("Photo Library", systemImage: "photo.on.rectangle")
                 }
@@ -215,6 +265,58 @@ struct ImagePuzzleGeneratorView: View {
             Text("Processing stays on this device. The original image is not saved with the level.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    private var semanticSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Generation Mode").font(.headline)
+            Picker("Generation Mode", selection: $model.generationMode) {
+                ForEach(ImageGenerationMode.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            if model.generationMode == .smart {
+                if !model.analysis.concepts.isEmpty {
+                    Text("Detected concepts").font(.subheadline.bold())
+                    ForEach(model.analysis.concepts.prefix(6)) { concept in
+                        Button {
+                            model.selectedConcept = concept
+                            model.generate()
+                        } label: {
+                            HStack {
+                                Text(concept.label)
+                                Spacer()
+                                Text(concept.confidence.map { "\(Int($0 * 100))%" } ?? "Unscored")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+                HStack {
+                    Text("Selected: \(model.selectedConcept?.label ?? "None")")
+                    Spacer()
+                    Button("Use foreground") {
+                        model.selectedConcept = RecognizedImageConcept(label: "Foreground subject", confidence: nil, family: .landscape, source: "VNGenerateForegroundInstanceMaskRequest")
+                        model.generate()
+                    }
+                    .disabled(model.analysis.foregroundInstances.isEmpty)
+                }
+                HStack {
+                    TextField("Enter a concept", text: $manualConceptText)
+                        .textFieldStyle(.roundedBorder)
+                    Button("Use concept") {
+                        let label = manualConceptText.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !label.isEmpty else { return }
+                        model.selectedConcept = SemanticConceptNormalizer.concept(label: label, confidence: nil, source: "User")
+                        model.generate()
+                    }
+                    .disabled(manualConceptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                Text("Smart Generation uses Vision concepts and procedural shapes; it does not synthesize or upload images.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -297,6 +399,10 @@ struct ImagePuzzleGeneratorView: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(model.isProcessing)
                 if model.isProcessing { Button("Stop") { model.cancel() }.buttonStyle(.bordered) }
+                if model.generationMode == .smart, model.result != nil {
+                    Button("Regenerate Variation") { model.regenerateVariation() }
+                        .buttonStyle(.bordered)
+                }
             }
         }
     }
@@ -346,6 +452,34 @@ private struct PixelBufferPreview: View {
                 context.fill(Path(CGRect(x: CGFloat(column) * sx, y: CGFloat(row) * sy, width: sx + 0.5, height: sy + 0.5)), with: .color(Color(red: Double(p.red)/255, green: Double(p.green)/255, blue: Double(p.blue)/255, opacity: Double(p.alpha)/255)))
             }}
         }.aspectRatio(CGFloat(buffer.width) / CGFloat(buffer.height), contentMode: .fit)
+    }
+}
+
+private struct CameraImagePicker: UIViewControllerRepresentable {
+    let onImage: (Data) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onImage: onImage) }
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.cameraCaptureMode = .photo
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ controller: UIImagePickerController, context: Context) {}
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let onImage: (Data) -> Void
+
+        init(onImage: @escaping (Data) -> Void) { self.onImage = onImage }
+
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            if let image = info[.originalImage] as? UIImage, let data = image.jpegData(compressionQuality: 0.92) {
+                onImage(data)
+            }
+        }
     }
 }
 

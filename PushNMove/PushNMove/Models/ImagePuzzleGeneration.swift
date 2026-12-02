@@ -101,6 +101,32 @@ struct ImagePuzzleGenerationResult: Equatable, Sendable {
     let occupiedCellCount: Int
     let paletteIndices: [UInt8]
     let backgroundMethod: String
+    let mode: ImageGenerationMode
+    let semanticConcept: SemanticConceptFamily?
+    let semanticFeatureSummary: [String]
+    let variationSeed: UInt64
+
+    init(
+        draft: LevelEditorDraft,
+        validation: GeneratedPuzzleValidation,
+        occupiedCellCount: Int,
+        paletteIndices: [UInt8],
+        backgroundMethod: String,
+        mode: ImageGenerationMode = .pixelArt,
+        semanticConcept: SemanticConceptFamily? = nil,
+        semanticFeatureSummary: [String] = [],
+        variationSeed: UInt64 = 0
+    ) {
+        self.draft = draft
+        self.validation = validation
+        self.occupiedCellCount = occupiedCellCount
+        self.paletteIndices = paletteIndices
+        self.backgroundMethod = backgroundMethod
+        self.mode = mode
+        self.semanticConcept = semanticConcept
+        self.semanticFeatureSummary = semanticFeatureSummary
+        self.variationSeed = variationSeed
+    }
 }
 
 nonisolated struct GeneratedPuzzleStructuralValidator {

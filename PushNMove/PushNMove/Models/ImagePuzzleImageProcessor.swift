@@ -41,7 +41,7 @@ nonisolated struct ImagePuzzleImageProcessor: Sendable {
 
     func foregroundMask(for image: ImagePixelBuffer) throws -> [UInt8] {
         guard #available(iOS 17.0, *) else { throw ImagePuzzleImageError.maskUnavailable }
-        let cgImage = try makeCGImage(from: image)
+        let cgImage = try self.cgImage(from: image)
         let request = VNGenerateForegroundInstanceMaskRequest()
         let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
         try handler.perform([request])
@@ -77,7 +77,7 @@ nonisolated struct ImagePuzzleImageProcessor: Sendable {
         return ImagePixelBuffer(width: width, height: height, pixels: pixels)
     }
 
-    private func makeCGImage(from image: ImagePixelBuffer) throws -> CGImage {
+    func cgImage(from image: ImagePixelBuffer) throws -> CGImage {
         var bytes: [UInt8] = []
         bytes.reserveCapacity(image.pixels.count * 4)
         for pixel in image.pixels { bytes.append(contentsOf: [pixel.red, pixel.green, pixel.blue, pixel.alpha]) }
@@ -96,6 +96,30 @@ nonisolated struct ImagePuzzleImageProcessor: Sendable {
                 intent: .defaultIntent
               ) else { throw ImagePuzzleImageError.decodingFailed }
         return result
+    }
+
+    func foregroundInstanceSummaries(for image: ImagePixelBuffer) throws -> [ForegroundInstanceSummary] {
+        guard #available(iOS 17.0, *) else { throw ImagePuzzleImageError.maskUnavailable }
+        let cgImage = try cgImage(from: image)
+        let request = VNGenerateForegroundInstanceMaskRequest()
+        let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+        try handler.perform([request])
+        guard let observation = request.results?.first else { throw ImagePuzzleImageError.maskUnavailable }
+        let relativeArea = 1.0 / Double(max(1, observation.allInstances.count))
+        return observation.allInstances.map { instance in
+            ForegroundInstanceSummary(id: instance, relativeArea: relativeArea, maskAvailable: true)
+        }
+    }
+
+    func dominantColors(in image: ImagePixelBuffer, mask: [UInt8]?) -> [ImagePixel] {
+        let selected = image.pixels.enumerated().compactMap { element -> ImagePixel? in
+            let index = element.offset
+            let pixel = element.element
+            let isForeground = mask.map { $0.indices.contains(index) && $0[index] > 64 } ?? true
+            guard pixel.alpha > 0, isForeground else { return nil }
+            return pixel
+        }
+        return Array(selected.prefix(5))
     }
 
     private func maskBytes(from buffer: CVPixelBuffer, width: Int, height: Int) -> [UInt8] {
