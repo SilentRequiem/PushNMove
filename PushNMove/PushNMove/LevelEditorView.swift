@@ -201,6 +201,14 @@ struct LevelEditorView: View {
                             draft: draft,
                             model: solvabilityModel
                         )
+
+                        IntelligentPuzzleEditingView(original: draft) { proposed in
+                            changeHistory.beginStroke(current: draft)
+                            draft = proposed
+                            changeHistory.endStroke(current: draft)
+                            solvabilityModel.invalidate()
+                            notice = "Smart edit accepted. Use Undo to restore the original draft."
+                        }
                     }
                     .frame(maxWidth: 300)
                 }
