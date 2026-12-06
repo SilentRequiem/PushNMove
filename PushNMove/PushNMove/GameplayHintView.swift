@@ -26,7 +26,7 @@ struct GameplayHintPanel: View {
                         switch result {
                         case .available(let hint, let solution):
                             Label(hint.message, systemImage: hint.level == .exact ? "checkmark.seal.fill" : "lightbulb")
-                            Text("Derived from a verified route of (solution.steps.count) actions.")
+                            Text("Derived from a verified route of \(solution.steps.count) actions.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         case .unavailable(let message), .noRoute(let message):
