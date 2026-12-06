@@ -4,6 +4,7 @@ struct TextPuzzleGeneratorView: View {
     let onAccept: (LevelEditorDraft) -> Void
     let onPlay: (LevelEditorDraft) -> Void
     @Environment(\.dismiss) private var dismiss
+    @FocusState private var focusedField: Field?
     @State private var prompt = "A pink flower with green leaves"
     @State private var width = 12
     @State private var height = 12
@@ -14,12 +15,21 @@ struct TextPuzzleGeneratorView: View {
     @State private var status = "Describe a subject to create an editable puzzle."
     private let availability = FoundationModelsAvailability.current()
 
+    private enum Field: Hashable {
+        case prompt
+    }
+
     var body: some View {
         NavigationStack {
             Form {
                 Section("Create from Text") {
                     TextField("Describe your puzzle", text: $prompt, axis: .vertical)
                         .lineLimit(2...5)
+                        .focused($focusedField, equals: .prompt)
+                        .submitLabel(.done)
+                        .onSubmit {
+                            focusedField = nil
+                        }
                     Text("Examples: “A black cat with bright green eyes”, “A blue butterfly”, “A mountain surrounded by trees and a lake”.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -76,16 +86,23 @@ struct TextPuzzleGeneratorView: View {
                     }
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Text to Puzzle")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .keyboard) {
+                    Button("Done") {
+                        focusedField = nil
+                    }
                 }
             }
         }
     }
 
     private func generate() {
+        focusedField = nil
         isGenerating = true
         status = "Interpreting prompt and verifying a bounded candidate…"
         let input = prompt

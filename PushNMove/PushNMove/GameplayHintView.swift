@@ -61,9 +61,7 @@ struct GameplayHintPanel: View {
         isAnalyzing = true
         let requestedLevel = selectedLevel
         task = Task { @MainActor in
-            let output = await Task.detached(priority: .userInitiated) {
-                CurrentStateHintAnalyzer().analyze(snapshot, level: requestedLevel)
-            }.value
+            let output = CurrentStateHintAnalyzer().analyze(snapshot, level: requestedLevel)
             guard !Task.isCancelled else { return }
             result = output
             isAnalyzing = false
