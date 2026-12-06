@@ -25,3 +25,14 @@ Open a generated draft in the editor. Use the ColorPicker to choose an opaque cu
 ## Reporting discipline
 
 Record actual Vision labels, returned confidence values, orientation result, dimensions, colors used, group count, structural validation, solver result, action count, and duration. Simulator recognition is not physical-device evidence. The current checkpoint does not claim presentation readiness until three real-photo examples have independently verified solutions and Watch Solution playback on the target device.
+
+## Unified AI flow
+
+1. Choose Create Manually, Create from Image, or Create from Text.
+2. For text, try “A purple butterfly with blue wings”; on unsupported devices confirm the Procedural Text Generation label.
+3. Review the generated preview, verification state, and estimated difficulty before accepting it.
+4. Open Smart Edit, propose a recolor or symmetry change, compare original and proposed drafts, then accept or reject.
+5. During gameplay, request a directional, specific, or exact hint. Hints are derived from a verified local route and are invalidated by state changes.
+6. Save, reopen, play, and verify both native and QR sharing without changing player progress.
+
+Record the actual generation provenance, verification state, estimated difficulty, elapsed time, and availability summary. Foundation Models and physical-device Vision validation are environment-dependent; do not substitute simulator output for device evidence.
