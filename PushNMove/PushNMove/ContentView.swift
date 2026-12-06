@@ -24,6 +24,7 @@ struct ContentView: View {
     @State private var showingEditor = false
     @State private var showingImageGenerator = false
     @State private var showingTextGenerator = false
+    @State private var showingHintPanel = false
     @State private var editorDraft = LevelEditorDraft()
     @State private var showingSavedLevels = false
     @State private var showingQRImport = false
@@ -489,6 +490,12 @@ struct ContentView: View {
                         }
 
                         Button {
+                            showingHintPanel = true
+                        } label: {
+                            Label("Hint", systemImage: "lightbulb")
+                        }
+
+                        Button {
                             showingEditor = true
                         } label: {
                             Label("Create Manually", systemImage: "square.and.pencil")
@@ -844,6 +851,9 @@ struct ContentView: View {
             ) { draft in
                 playtestDraft(draft)
             }
+        }
+        .sheet(isPresented: $showingHintPanel) {
+            GameplayHintPanel(snapshot: CurrentGameplaySnapshot.capture(from: gameState))
         }
         .sheet(isPresented: $showingTextGenerator) {
             TextPuzzleGeneratorView { draft in
