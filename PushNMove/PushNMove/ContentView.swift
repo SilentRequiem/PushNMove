@@ -23,6 +23,7 @@ struct ContentView: View {
     @State private var showingDebugHUD = false
     @State private var showingEditor = false
     @State private var showingImageGenerator = false
+    @State private var showingTextGenerator = false
     @State private var editorDraft = LevelEditorDraft()
     @State private var showingSavedLevels = false
     @State private var showingQRImport = false
@@ -78,7 +79,7 @@ struct ContentView: View {
     }
 
     private var canReceiveTouchInput: Bool {
-        !showingLevelPicker && !showingEditor && !showingImageGenerator && !showingSavedLevels
+        !showingLevelPicker && !showingEditor && !showingImageGenerator && !showingTextGenerator && !showingSavedLevels
             && !showingQRImport && !showingControlSettings
             && !gameState.isComplete && activeFall == nil
             && activeManholeTraversal == nil
@@ -482,6 +483,12 @@ struct ContentView: View {
                         }
 
                         Button {
+                            showingTextGenerator = true
+                        } label: {
+                            Label("Create from Text", systemImage: "text.bubble")
+                        }
+
+                        Button {
                             showingEditor = true
                         } label: {
                             Label("Create Manually", systemImage: "square.and.pencil")
@@ -835,6 +842,19 @@ struct ContentView: View {
                 draft: $editorDraft,
                 library: customLevelLibrary
             ) { draft in
+                playtestDraft(draft)
+            }
+        }
+        .sheet(isPresented: $showingTextGenerator) {
+            TextPuzzleGeneratorView { draft in
+                editorDraft = draft
+                showingTextGenerator = false
+                Task { @MainActor in
+                    await Task.yield()
+                    showingEditor = true
+                }
+            } onPlay: { draft in
+                showingTextGenerator = false
                 playtestDraft(draft)
             }
         }
