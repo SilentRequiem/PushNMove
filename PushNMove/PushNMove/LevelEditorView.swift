@@ -21,6 +21,10 @@ struct LevelEditorView: View {
     @State private var levelName = "My Level"
     @State private var notice: String?
     @State private var solvabilityModel = PuzzleSolvabilityViewModel()
+    @State private var selectionMode: EditorSelectionMode?
+    @State private var selectionStart: GridCellPosition?
+    @State private var selection = EditorRegionSelection.empty
+    @State private var clipboard: EditorClipboardPayload?
 
     private let cellGap: CGFloat = 3
 
@@ -172,7 +176,61 @@ struct LevelEditorView: View {
                             }
                         }
 
-                        Text("Drag to paint. Use Pan to scroll a zoomed canvas. Fill and Pick Color work as before.")
+                        GroupBox("Advanced tools") {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Picker("Selection", selection: $selectionMode) {
+                                    Text("Draw").tag(EditorSelectionMode?.none)
+                                    ForEach(EditorSelectionMode.allCases, id: \.self) { mode in
+                                        Text(mode.rawValue).tag(EditorSelectionMode?.some(mode))
+                                    }
+                                }
+                                .pickerStyle(.menu)
+                                HStack {
+                                    Button("Select board") {
+                                        selection = EditorRegionSelection.make(
+                                            mode: .wholePuzzle,
+                                            start: GridCellPosition(x: 0, y: 0),
+                                            end: GridCellPosition(x: draft.level.width - 1, y: draft.level.height - 1),
+                                            in: draft.level
+                                        )
+                                        selectionMode = .wholePuzzle
+                                        notice = "Entire puzzle selected."
+                                    }
+                                    Button("Copy") {
+                                        clipboard = AdvancedEditorTools.copy(selection: selection, from: draft.level)
+                                        notice = clipboard == nil ? "Select artwork first." : "Selection copied."
+                                    }
+                                    .disabled(selection.isEmpty)
+                                }
+                                HStack {
+                                    Button("Flip H") { applyTransform(.horizontalFlip) }
+                                    Button("Flip V") { applyTransform(.verticalFlip) }
+                                    Button("Rotate") { applyTransform(.rotateClockwise) }
+                                }
+                                HStack {
+                                    Button("Paste") {
+                                        guard let clipboard else {
+                                            notice = "Copy artwork before pasting."
+                                            return
+                                        }
+                                        changeHistory.beginStroke(current: draft)
+                                        let pasted = draft.paste(clipboard, at: GridCellPosition(x: 0, y: 0))
+                                        changeHistory.endStroke(current: draft)
+                                        notice = pasted
+                                            ? "Artwork pasted as one edit."
+                                            : "The pasted artwork does not fit."
+                                    }
+                                    .disabled(clipboard == nil)
+                                    Button("Clear selection") {
+                                        selection = .empty
+                                        selectionMode = nil
+                                    }
+                                }
+                            }
+                        }
+                        .font(.caption)
+
+                        Text("Drag to paint. Select a mode to drag-select artwork, then transform or copy it.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
 
@@ -281,6 +339,16 @@ struct LevelEditorView: View {
         if selectedBrush == .hand {
             gridContent
                 .accessibilityLabel("Scrollable puzzle wall")
+        } else if selectionMode != nil {
+            gridContent
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { gesture in
+                            select(at: gesture.location)
+                        }
+                        .onEnded { _ in selectionStart = nil }
+                )
+                .accessibilityLabel("Selectable puzzle wall")
         } else {
             gridContent
                 .gesture(
@@ -335,6 +403,10 @@ struct LevelEditorView: View {
                     .foregroundStyle(.mint)
                     .shadow(color: .black, radius: 2)
             }
+            if selection.cells.contains(GridCellPosition(x: x, y: y)) {
+                RoundedRectangle(cornerRadius: 4)
+                    .stroke(.blue, lineWidth: 3)
+            }
         }
         .frame(width: cellSize, height: cellSize)
         .accessibilityLabel(
@@ -372,6 +444,34 @@ struct LevelEditorView: View {
         }
 
         return GridCellPosition(x: x, y: y)
+    }
+
+    private func select(at location: CGPoint) {
+        guard let position = cell(at: location), let mode = selectionMode else { return }
+        if selectionStart == nil { selectionStart = position }
+        selection = EditorRegionSelection.make(
+            mode: mode,
+            start: selectionStart ?? position,
+            end: position,
+            in: draft.level
+        )
+    }
+
+    private func applyTransform(_ operation: EditorTransform) {
+        guard !selection.isEmpty else {
+            notice = "Select artwork before transforming."
+            return
+        }
+        changeHistory.beginStroke(current: draft)
+        switch draft.applyAdvancedTransform(selection, operation: operation) {
+        case .success:
+            changeHistory.endStroke(current: draft)
+            solvabilityModel.invalidate()
+            notice = "Transformation applied as one edit."
+        case .failure(let error):
+            changeHistory.endStroke(current: draft)
+            notice = error == .outOfBounds ? "That transformation does not fit on the board." : "The selection could not be transformed."
+        }
     }
 
     private func touch(at location: CGPoint) {

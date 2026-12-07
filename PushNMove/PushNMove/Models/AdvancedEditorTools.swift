@@ -1,6 +1,6 @@
 import Foundation
 
-enum EditorSelectionMode: String, CaseIterable, Sendable {
+enum EditorSelectionMode: String, CaseIterable, Hashable, Sendable {
     case cell
     case connectedColorGroup
     case rectangle

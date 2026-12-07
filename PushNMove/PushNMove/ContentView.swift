@@ -20,6 +20,8 @@ struct ContentView: View {
     @State private var selectedLevelID = 1
     @State private var showingLevelPicker = false
     @State private var levelProgress = LevelProgress()
+    @State private var tutorialProgress = TutorialProgress()
+    @State private var isTutorialActive = false
     @State private var showingDebugHUD = false
     @State private var showingEditor = false
     @State private var showingImageGenerator = false
@@ -51,6 +53,8 @@ struct ContentView: View {
     @State private var tapNavigation = TapNavigationController()
     @State private var navigationTask: Task<Void, Never>?
     @State private var controlPreferences = ControlPreferences()
+    @State private var controllerManager = ControllerManager()
+    @State private var controllerInterpreter = ControllerGameplayInterpreter()
     @State private var showingControlSettings = false
     @AppStorage("PushNMove.cameraTrackingMode.v1")
     private var cameraTrackingModeRaw = CameraTrackingMode.fixed.rawValue
@@ -471,7 +475,7 @@ struct ContentView: View {
                     Text("Push N' Move")
                         .font(.headline)
 
-                    Button("Levels") {
+                    Button("Play") {
                         showingLevelPicker = true
                     }
                     .buttonStyle(.bordered)
@@ -797,7 +801,26 @@ struct ContentView: View {
             }
             .padding(.horizontal, 20)
         }
+        .overlay(alignment: .topLeading) {
+            if isTutorialActive, let step = tutorialProgress.currentStep {
+                TutorialObjectiveView(
+                    step: step,
+                    onSkip: { tutorialProgress.skip(); isTutorialActive = false },
+                    onRestart: { startTutorial() }
+                )
+                .padding(.top, 72)
+                .padding(.leading, 16)
+                .frame(maxWidth: 360, alignment: .leading)
+            }
+        }
         .sheet(isPresented: $showingLevelPicker) {
+            CampaignNavigationView(
+                progress: levelProgress,
+                onSelectLevel: { id in loadLevel(id) },
+                onOpenTutorial: { startTutorial() }
+            )
+        }
+        .sheet(isPresented: $showingEditor) {
             NavigationStack {
                 List(LevelCatalog.levels) { entry in
                     Button {
@@ -939,6 +962,27 @@ struct ContentView: View {
             incomingLevelFileData = nil
             incomingSharedCode = code
             showingQRImport = true
+        }
+        .task(id: controlPreferences.controllerEnabled) {
+            guard controlPreferences.controllerEnabled else { return }
+            while !Task.isCancelled {
+                let mapper = ControllerInputMapper(
+                    deadZone: controlPreferences.analogDeadZone,
+                    sensitivity: controlPreferences.analogSensitivity
+                )
+                if let snapshot = controllerManager.readSnapshot(using: mapper) {
+                    for action in controllerInterpreter.actions(from: snapshot, using: mapper) {
+                        handleControllerAction(action)
+                    }
+                } else {
+                    controllerInterpreter.reset()
+                    controllerManager.cancelHeldInputs()
+                    if currentDirectionalInput.isActive {
+                        handleDirectionalInput(.zero, phase: .ended, deltaTime: 0)
+                    }
+                }
+                try? await Task.sleep(for: .milliseconds(32))
+            }
         }
         .task(id: characterMotionToken) {
             let token = characterMotionToken
@@ -1129,6 +1173,20 @@ struct ContentView: View {
         showingSavedLevels = false
     }
 
+    private func startTutorial() {
+        tutorialProgress.restart()
+        isTutorialActive = true
+        loadLevel(TutorialCatalog.steps.first?.levelID ?? 1)
+    }
+
+    private func consumeTutorialEvent(_ event: TutorialEvent) {
+        guard isTutorialActive else { return }
+        _ = tutorialProgress.consume(event)
+        if tutorialProgress.isFinished {
+            isTutorialActive = false
+        }
+    }
+
     private func performAction(_ action: PlayerAction) {
         let launchInput = currentDirectionalInput
         cancelTapNavigation(clearSelection: false, preserveInput: true)
@@ -1178,6 +1236,26 @@ struct ContentView: View {
         }
 
         gameState.handle(action)
+
+        if isTutorialActive {
+            switch action {
+            case .move:
+                if before.elevation < gameState.player.elevation { consumeTutorialEvent(.climbed) }
+                if before != gameState.player { consumeTutorialEvent(.moved) }
+            case .grab:
+                if !heldBefore && gameState.isGrabbing { consumeTutorialEvent(.grabbed) }
+            case .pull, .push:
+                if beforeLevel != gameState.level { consumeTutorialEvent(.extended) }
+            case .undo:
+                consumeTutorialEvent(.rewound)
+            default:
+                break
+            }
+            if gameState.lastManholeTraversal != nil { consumeTutorialEvent(.usedManhole) }
+            if gameState.lastPulloutSwitchActivation != nil { consumeTutorialEvent(.usedPulloutSwitch) }
+            if gameState.lastResetSwitchActivation != nil { consumeTutorialEvent(.usedResetSwitch) }
+            if gameState.isComplete { consumeTutorialEvent(.completed) }
+        }
 
         if let traversal = gameState.lastManholeTraversal {
             HapticFeedbackRouter.play(.mediumImpact, enabled: controlPreferences.hapticsEnabled)
@@ -1267,6 +1345,42 @@ struct ContentView: View {
             characterPose = nextPose
         }
         characterMotionToken += 1
+    }
+
+    private func handleControllerAction(_ action: ControllerAction) {
+        guard controlPreferences.controllerEnabled else { return }
+        switch action {
+        case .move(let vector):
+            let input = DirectionalInput(x: Float(vector.x), y: Float(-vector.y))
+            handleDirectionalInput(
+                input,
+                phase: input.isActive ? (currentDirectionalInput.isActive ? .changed : .began) : .ended,
+                deltaTime: 0.032
+            )
+        case .jump:
+            performAction(.jump)
+        case .grab:
+            performAction(gameState.isGrabbing ? .releaseGrab : .grab)
+        case .releaseGrab:
+            if gameState.isGrabbing { performAction(.releaseGrab) }
+        case .interact:
+            performAction(gameState.isGrabbing ? .releaseGrab : .grab)
+        case .undo:
+            performAction(.undo)
+        case .rewind(let isPressed):
+            if isPressed { startContinuousRewind() } else { stopContinuousRewind() }
+        case .pause:
+            cancelActiveControlInput()
+            showingControlSettings = true
+        case .hint:
+            showingHintPanel = true
+        case .adjustCamera(let vector):
+            if abs(vector.x) > abs(vector.y) {
+                cameraMode = vector.x > 0 ? .right : .left
+            }
+        case .cycleCamera:
+            cameraMode = cameraMode.next
+        }
     }
 
     private func handleDirectionalInput(

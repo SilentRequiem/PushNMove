@@ -96,6 +96,52 @@ struct ControllerInputMapper: Sendable {
     }
 }
 
+/// Converts sampled controller state into gameplay events without repeating
+/// edge-triggered actions every polling tick.
+struct ControllerGameplayInterpreter: Sendable {
+    private var previous = ControllerInputSnapshot()
+
+    mutating func actions(
+        from snapshot: ControllerInputSnapshot,
+        using mapper: ControllerInputMapper
+    ) -> [ControllerAction] {
+        let movement = mapper.normalized(
+            snapshot.leftStick.magnitude >= mapper.deadZone
+                ? snapshot.leftStick : snapshot.dpad
+        )
+        let previousMovement = mapper.normalized(
+            previous.leftStick.magnitude >= mapper.deadZone
+                ? previous.leftStick : previous.dpad
+        )
+        var events: [ControllerAction] = []
+        if movement != .zero {
+            events.append(.move(movement))
+        } else if previousMovement != .zero {
+            events.append(.move(.zero))
+        }
+
+        let camera = mapper.normalized(snapshot.rightStick)
+        if camera != .zero { events.append(.adjustCamera(camera)) }
+        if snapshot.jumpPressed && !previous.jumpPressed { events.append(.jump) }
+        if snapshot.grabPressed && !previous.grabPressed { events.append(.grab) }
+        if !snapshot.grabPressed && previous.grabPressed { events.append(.releaseGrab) }
+        if snapshot.interactionPressed && !previous.interactionPressed { events.append(.interact) }
+        if snapshot.undoPressed && !previous.undoPressed { events.append(.undo) }
+        if snapshot.undoPressed != previous.undoPressed {
+            events.append(.rewind(snapshot.undoPressed))
+        }
+        if snapshot.pausePressed && !previous.pausePressed { events.append(.pause) }
+        if snapshot.hintPressed && !previous.hintPressed { events.append(.hint) }
+        if snapshot.cameraCyclePressed && !previous.cameraCyclePressed { events.append(.cycleCamera) }
+        previous = snapshot
+        return events
+    }
+
+    mutating func reset() {
+        previous = ControllerInputSnapshot()
+    }
+}
+
 @Observable
 final class ControllerManager {
     private(set) var activeControllerName: String?

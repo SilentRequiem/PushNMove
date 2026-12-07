@@ -37,7 +37,7 @@ struct LevelPreviewMetadata: Equatable, Sendable, Identifiable {
     }
 }
 
-enum LevelPreviewSort: String, CaseIterable, Sendable {
+enum LevelPreviewSort: String, CaseIterable, Hashable, Sendable {
     case name
     case difficulty
     case boardSize

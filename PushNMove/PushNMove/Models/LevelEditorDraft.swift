@@ -39,6 +39,7 @@ enum EditorBrush: String, CaseIterable, Identifiable {
         case .goal, .bucket, .eyedropper, .hand, .custom: false
         }
     }
+
 }
 
 /// Editable working copy of a custom level.
@@ -251,5 +252,36 @@ struct LevelEditorDraft: Equatable {
                 elevation: level.height
             )
         )
+    }
+
+    @discardableResult
+    mutating func applyAdvancedTransform(
+        _ selection: EditorRegionSelection,
+        operation: EditorTransform
+    ) -> Result<Void, EditorTransformError> {
+        switch AdvancedEditorTools.transform(level, selection: selection, operation: operation) {
+        case .success(let updated):
+            if case .horizontalFlip = operation,
+               selection.cells.contains(GridCellPosition(x: goalColumn, y: 0)) {
+                goalColumn = level.width - 1 - goalColumn
+            }
+            level = updated
+            return .success(())
+        case .failure(let error):
+            return .failure(error)
+        }
+    }
+
+    @discardableResult
+    mutating func paste(_ payload: EditorClipboardPayload, at origin: GridCellPosition) -> Bool {
+        let destinations = (0..<payload.height).flatMap { y in
+            (0..<payload.width).map { x in GridCellPosition(x: origin.x + x, y: origin.y + y) }
+        }
+        guard destinations.allSatisfy({ level.index(x: $0.x, y: $0.y) != nil }) else { return false }
+        for (index, cell) in payload.cells.enumerated() {
+            let destination = destinations[index]
+            level.setCell(x: destination.x, y: destination.y, cell: cell)
+        }
+        return true
     }
 }
