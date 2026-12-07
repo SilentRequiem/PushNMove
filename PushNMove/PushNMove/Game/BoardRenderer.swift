@@ -62,6 +62,20 @@ enum BoardRenderer {
         return boardRoot
     }
 
+    /// A camera-feed-safe presentation of a puzzle. The normal board retains
+    /// its garden and lighting; AR preview deliberately contains only puzzle
+    /// geometry and authored gadget markers.
+    static func makeARPreviewBoard(from level: Level) -> Entity {
+        let boardRoot = Entity()
+        boardRoot.name = "ARPreviewBoardRoot"
+        boardRoot.addChild(BackboardRenderer.make(for: level))
+        boardRoot.addChild(GroupRenderer.makeLayer(from: level))
+        boardRoot.addChild(ManholeRenderer.makeLayer(from: level))
+        boardRoot.addChild(PulloutSwitchRenderer.makeLayer(from: level))
+        boardRoot.addChild(ResetSwitchRenderer.makeLayer(from: level))
+        return boardRoot
+    }
+
 
     static func material(
         for colorIndex: UInt8

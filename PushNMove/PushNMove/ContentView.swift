@@ -481,10 +481,10 @@ struct ContentView: View {
                     Button {
                         showingARPlay = true
                     } label: {
-                        Label("Play in AR", systemImage: "arkit")
+                        Label("Preview in AR", systemImage: "arkit")
                     }
                     .buttonStyle(.borderedProminent)
-                    .accessibilityHint("Place the current puzzle on a real horizontal surface")
+                    .accessibilityHint("Preview the current puzzle on a real horizontal surface")
 
                     Menu {
                         Button {

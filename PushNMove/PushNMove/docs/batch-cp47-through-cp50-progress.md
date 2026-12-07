@@ -1,6 +1,6 @@
 # Batch CP47–CP50 Progress
 
-Integration branch: `batch-cp47-through-cp50`
+Integration branch: `batch-cp47-through-cp50` (CP48–CP50 integrated at `07507fb`)
 
 Baseline: `143bdb2e675b095a1cc9fd933ad569ec56645495` (`main` and `origin/main` matched)
 
@@ -14,27 +14,35 @@ Baseline: `143bdb2e675b095a1cc9fd933ad569ec56645495` (`main` and `origin/main` m
 
 ## CP48: Playable AR
 
-- Status: implementation complete; commit blocked by repository metadata permission after CP47
-- Commit/tag: pending; exact staging command is in the final report
+- Status: implementation complete
+- Commit/tag: `07507fb` / no local checkpoint tag observed
 - Validation: build-for-testing passed; automated suite 443/443 passed before CP49 changes
 - Outstanding limitations: Watch Solution remains normal-mode-only; physical AR gameplay is not yet device-validated
-- Next task: finish AR placement adjustment controls and gesture arbitration
+- Next task: CP50.2 preview repair
 
 ## CP49: AR controls and positioning
 
-- Status: implementation complete; commit blocked by repository metadata permission
-- Commit/tag: pending; exact staging command is in the final report
-- Validation: build-for-testing passed; automated suite 448/448 passed
+- Status: implementation complete
+- Commit/tag: `07507fb` / no local checkpoint tag observed
+- Validation: build-for-testing passed; automated suite 448/448 passed before CP50.2
 - Outstanding limitations: physical AR and hardware controller checks remain unavailable; camera-relative movement is intentionally not used
-- Next task: commit when `.git/index.lock` creation is permitted
+- Next task: CP50.2 preview repair
 
 ## CP50: AR accessibility and compatibility
 
-- Status: implementation complete; commit blocked by repository metadata permission
-- Commit/tag: pending; exact staging command is in the final report
-- Validation: build-for-testing passed; automated suite 448/448 passed
+- Status: implementation complete
+- Commit/tag: `07507fb` / no local checkpoint tag observed
+- Validation: build-for-testing passed; automated suite 448/448 passed before CP50.2
 - Outstanding limitations: accessibility labels and recovery states are automated/UI-implemented but not physically validated; no LiDAR or Foundation Models dependency
-- Next task: commit when `.git/index.lock` creation is permitted
+- Next task: CP50.2 preview repair
+
+## CP50.2: Simplified AR preview
+
+- Status: implementation complete on the repair branch; commit pending
+- Commit/tag: pending
+- Validation: build-for-testing passed; 454/454 automated tests passed
+- Outstanding limitations: iPhone 14 Pro Max acceptance remains pending; simulator cannot validate camera passthrough or plane detection
+- Next task: physical-device regression run
 
 ## Resume instructions
 
