@@ -14,7 +14,7 @@
 |---|---|---|---:|---|---|
 | CP45.1 Campaign Content Validation | Complete | pending commit | 441 passed | Passed | 23/23 required levels structurally valid and Quick-solver verified with authoritative replay |
 | CP51 Music and Sound Effects | Complete | pending commit | 444 passed | Passed | Native AVFAudio, original procedural tones/loop, persisted settings, lifecycle cleanup |
-| CP52 Interface and Visual Polish | Pending | — | — | — | — |
+| CP52 Interface and Visual Polish | Complete | pending commit | 444 passed | Passed | Reusable cozy visual styling applied to campaign/tutorial navigation; device visual inspection pending |
 | CP53 Performance Optimization | Pending | — | — | — | — |
 
 ## Resume notes

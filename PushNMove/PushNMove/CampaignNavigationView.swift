@@ -44,6 +44,7 @@ struct CampaignNavigationView: View {
                                     Image(systemName: item.id == selectedChapterID ? "chevron.down" : "chevron.right")
                                 }
                             }
+                            .pnmCard(tint: item.isUnlocked(using: progress) ? PushNMovePalette.parkGreen : .gray)
                         }
                         .disabled(!item.isUnlocked(using: progress))
                     }
@@ -63,7 +64,7 @@ struct CampaignNavigationView: View {
                                     HStack(spacing: 12) {
                                         LevelThumbnailView(level: game.level)
                                             .frame(width: 76, height: 52)
-                                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                                            .clipShape(RoundedRectangle(cornerRadius: 8))
                                         VStack(alignment: .leading, spacing: 4) {
                                             Text("\(levelID). \(entry.title)").font(.headline)
                                             Text(entry.description).font(.caption).foregroundStyle(.secondary)
@@ -115,8 +116,8 @@ struct TutorialObjectiveView: View {
             }
             .font(.caption)
         }
-        .padding(12)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .pnmCard(tint: PushNMovePalette.warmGold)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Tutorial objective: \(step.objective.title). \(step.message)")
     }
