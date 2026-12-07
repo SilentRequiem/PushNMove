@@ -13,7 +13,7 @@
 | Checkpoint | Status | Commit | Tests | Build | Notes |
 |---|---|---|---:|---|---|
 | CP45.1 Campaign Content Validation | Complete | pending commit | 441 passed | Passed | 23/23 required levels structurally valid and Quick-solver verified with authoritative replay |
-| CP51 Music and Sound Effects | Pending | — | — | — | — |
+| CP51 Music and Sound Effects | Complete | pending commit | 444 passed | Passed | Native AVFAudio, original procedural tones/loop, persisted settings, lifecycle cleanup |
 | CP52 Interface and Visual Polish | Pending | — | — | — | — |
 | CP53 Performance Optimization | Pending | — | — | — | — |
 

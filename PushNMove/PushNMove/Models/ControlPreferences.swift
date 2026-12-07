@@ -26,6 +26,7 @@ final class ControlPreferences {
         static let controlOpacity = 0.4...1.0
         static let analogSensitivity = 0.6...1.6
         static let analogDeadZone = 0.05...0.45
+        static let audioVolume = 0.0...1.0
     }
 
     enum Keys {
@@ -42,6 +43,10 @@ final class ControlPreferences {
         static let nonColorIdentifiers = "PushNMove.controls.nonColorIdentifiers.v1"
         static let controllerEnabled = "PushNMove.controller.enabled.v1"
         static let controllerHidesTouch = "PushNMove.controller.hidesTouch.v1"
+        static let masterVolume = "PushNMove.audio.master.v1"
+        static let musicVolume = "PushNMove.audio.music.v1"
+        static let soundEffectsVolume = "PushNMove.audio.sfx.v1"
+        static let audioMuted = "PushNMove.audio.muted.v1"
     }
 
     static let defaultControlMode = GameControlMode.invisible
@@ -57,6 +62,10 @@ final class ControlPreferences {
     static let defaultNonColorIdentifiers = false
     static let defaultControllerEnabled = true
     static let defaultControllerHidesTouch = false
+    static let defaultMasterVolume = 0.8
+    static let defaultMusicVolume = 0.55
+    static let defaultSoundEffectsVolume = 0.8
+    static let defaultAudioMuted = false
 
     @ObservationIgnored private let defaults: UserDefaults
     private var storedControlMode: GameControlMode
@@ -72,6 +81,10 @@ final class ControlPreferences {
     private var storedNonColorIdentifiers: Bool
     private var storedControllerEnabled: Bool
     private var storedControllerHidesTouch: Bool
+    private var storedMasterVolume: Double
+    private var storedMusicVolume: Double
+    private var storedSoundEffectsVolume: Double
+    private var storedAudioMuted: Bool
 
     var controlMode: GameControlMode {
         get { storedControlMode }
@@ -125,6 +138,22 @@ final class ControlPreferences {
         get { storedControllerHidesTouch }
         set { storedControllerHidesTouch = newValue; defaults.set(newValue, forKey: Keys.controllerHidesTouch) }
     }
+    var masterVolume: Double {
+        get { storedMasterVolume }
+        set { storedMasterVolume = store(newValue, range: Limits.audioVolume, key: Keys.masterVolume) }
+    }
+    var musicVolume: Double {
+        get { storedMusicVolume }
+        set { storedMusicVolume = store(newValue, range: Limits.audioVolume, key: Keys.musicVolume) }
+    }
+    var soundEffectsVolume: Double {
+        get { storedSoundEffectsVolume }
+        set { storedSoundEffectsVolume = store(newValue, range: Limits.audioVolume, key: Keys.soundEffectsVolume) }
+    }
+    var audioMuted: Bool {
+        get { storedAudioMuted }
+        set { storedAudioMuted = newValue; defaults.set(newValue, forKey: Keys.audioMuted) }
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -141,6 +170,10 @@ final class ControlPreferences {
         storedNonColorIdentifiers = Self.storedBool(defaults, key: Keys.nonColorIdentifiers, fallback: Self.defaultNonColorIdentifiers)
         storedControllerEnabled = Self.storedBool(defaults, key: Keys.controllerEnabled, fallback: Self.defaultControllerEnabled)
         storedControllerHidesTouch = Self.storedBool(defaults, key: Keys.controllerHidesTouch, fallback: Self.defaultControllerHidesTouch)
+        storedMasterVolume = Self.storedDouble(defaults, key: Keys.masterVolume, fallback: Self.defaultMasterVolume, range: Limits.audioVolume)
+        storedMusicVolume = Self.storedDouble(defaults, key: Keys.musicVolume, fallback: Self.defaultMusicVolume, range: Limits.audioVolume)
+        storedSoundEffectsVolume = Self.storedDouble(defaults, key: Keys.soundEffectsVolume, fallback: Self.defaultSoundEffectsVolume, range: Limits.audioVolume)
+        storedAudioMuted = Self.storedBool(defaults, key: Keys.audioMuted, fallback: Self.defaultAudioMuted)
     }
 
     func restoreDefaults() {
@@ -157,6 +190,10 @@ final class ControlPreferences {
         nonColorIdentifiers = Self.defaultNonColorIdentifiers
         controllerEnabled = Self.defaultControllerEnabled
         controllerHidesTouch = Self.defaultControllerHidesTouch
+        masterVolume = Self.defaultMasterVolume
+        musicVolume = Self.defaultMusicVolume
+        soundEffectsVolume = Self.defaultSoundEffectsVolume
+        audioMuted = Self.defaultAudioMuted
     }
 
     func effectiveReducedMotion(systemReduceMotion: Bool) -> Bool {

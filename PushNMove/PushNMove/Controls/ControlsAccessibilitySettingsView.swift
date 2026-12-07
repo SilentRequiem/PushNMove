@@ -14,6 +14,7 @@ struct ControlsAccessibilitySettingsView: View {
                 }
                 InteractionSettingsSection(preferences: preferences)
                 ControllerSettingsSection(preferences: preferences)
+                AudioSettingsSection(preferences: preferences)
                 AccessibilityFeedbackSettingsSection(preferences: preferences)
                 Section {
                     Button("Restore Control Defaults", role: .destructive) {
@@ -125,6 +126,29 @@ private struct InteractionSettingsSection: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+}
+
+private struct AudioSettingsSection: View {
+    @Bindable var preferences: ControlPreferences
+
+    var body: some View {
+        Section("Audio") {
+            Toggle("Mute audio", isOn: $preferences.audioMuted)
+            LabeledContent("Master volume", value: preferences.masterVolume, format: .percent.precision(.fractionLength(0)))
+            Slider(value: $preferences.masterVolume, in: ControlPreferences.Limits.audioVolume) { Text("Master volume") }
+            LabeledContent("Music volume", value: preferences.musicVolume, format: .percent.precision(.fractionLength(0)))
+            Slider(value: $preferences.musicVolume, in: ControlPreferences.Limits.audioVolume) { Text("Music volume") }
+            LabeledContent("Sound effects", value: preferences.soundEffectsVolume, format: .percent.precision(.fractionLength(0)))
+            Slider(value: $preferences.soundEffectsVolume, in: ControlPreferences.Limits.audioVolume) { Text("Sound effects") }
+            Button("Preview sound") {
+                AudioManager.shared.start(using: preferences)
+                AudioManager.shared.play(.confirm)
+            }
+            Text("Push N Move uses original procedural tones and a gentle generated loop. Audio is optional and does not affect puzzle logic.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
     }
 }

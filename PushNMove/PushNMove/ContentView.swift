@@ -1065,13 +1065,18 @@ struct ContentView: View {
                     .success,
                     enabled: controlPreferences.hapticsEnabled
                 )
+                AudioManager.shared.play(.completion)
                 levelProgress.recordCompletion(
                     levelID: selectedLevelID,
                     moves: gameState.moveCount
                 )
             }
         }
+        .task {
+            AudioManager.shared.start(using: controlPreferences)
+        }
         .onChange(of: scenePhase) { _, phase in
+            AudioManager.shared.setAppActive(phase == .active)
             if phase != .active {
                 cancelTapNavigation()
                 cancelRewindPresentation()
@@ -1092,9 +1097,14 @@ struct ContentView: View {
         .onChange(of: controlPreferences.grabBehavior) { _, _ in
             cancelActiveControlInput()
         }
+        .onChange(of: controlPreferences.masterVolume) { _, _ in AudioManager.shared.updateSettings() }
+        .onChange(of: controlPreferences.musicVolume) { _, _ in AudioManager.shared.updateSettings() }
+        .onChange(of: controlPreferences.soundEffectsVolume) { _, _ in AudioManager.shared.updateSettings() }
+        .onChange(of: controlPreferences.audioMuted) { _, _ in AudioManager.shared.updateSettings() }
         .onDisappear {
             cancelTapNavigation()
             cancelRewindPresentation()
+            AudioManager.shared.stop()
         }
     }
 
@@ -1236,6 +1246,7 @@ struct ContentView: View {
         }
 
         gameState.handle(action)
+        playAudio(for: action, before: before, beforeLevel: beforeLevel, heldBefore: heldBefore)
 
         if isTutorialActive {
             switch action {
@@ -1345,6 +1356,39 @@ struct ContentView: View {
             characterPose = nextPose
         }
         characterMotionToken += 1
+    }
+
+    private func playAudio(
+        for action: PlayerAction,
+        before: PlayerState,
+        beforeLevel: Level,
+        heldBefore: Bool
+    ) {
+        switch action {
+        case .move where before != gameState.player:
+            AudioManager.shared.play(.walk)
+        case .jump:
+            AudioManager.shared.play(.jump)
+        case .grab where !heldBefore && gameState.isGrabbing:
+            AudioManager.shared.play(.grab)
+        case .releaseGrab where heldBefore:
+            AudioManager.shared.play(.release)
+        case .push where beforeLevel != gameState.level:
+            AudioManager.shared.play(.blockExtend)
+        case .pull where beforeLevel != gameState.level:
+            AudioManager.shared.play(.blockRetract)
+        case .reset:
+            AudioManager.shared.play(.resetSwitch)
+        default:
+            break
+        }
+        if gameState.lastManholeTraversal != nil {
+            AudioManager.shared.play(.manhole)
+        } else if gameState.lastPulloutSwitchActivation != nil {
+            AudioManager.shared.play(.pulloutSwitch)
+        } else if gameState.lastResetSwitchActivation != nil {
+            AudioManager.shared.play(.resetSwitch)
+        }
     }
 
     private func handleControllerAction(_ action: ControllerAction) {
