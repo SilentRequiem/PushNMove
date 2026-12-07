@@ -1,5 +1,6 @@
 import Foundation
 import ARKit
+import AVFoundation
 import simd
 
 /// The user-visible AR lifecycle. The simulator state is deliberately explicit:
@@ -145,6 +146,36 @@ enum ARCapability {
 
     static var simulatorFallbackMessage: String {
         "AR camera tracking is unavailable in the Simulator. You can inspect the placement and gameplay flow here, but this is not camera-based AR."
+    }
+
+    static var cameraPermissionDenied: Bool {
+        let status = AVCaptureDevice.authorizationStatus(for: .video)
+        return status == .denied || status == .restricted
+    }
+
+    static var cameraPermissionMessage: String {
+        "Camera access is needed to preview a puzzle on a real surface. Enable Camera in Settings and try again."
+    }
+}
+
+enum ARPreviewSizing {
+    static let targetWidth: Float = 0.38
+    static let minimumScale: Float = 0.04
+    static let maximumScale: Float = 0.8
+
+    static func scale(for level: Level) -> Float {
+        let spacing = BoardRenderer.blockSize + BoardRenderer.blockGap
+        let width = max(BoardRenderer.blockSize, Float(max(level.width - 1, 1)) * spacing + BoardRenderer.blockSize)
+        return min(max(targetWidth / width, minimumScale), maximumScale)
+    }
+
+    static func boardHeight(for level: Level) -> Float {
+        let spacing = BoardRenderer.blockSize + BoardRenderer.blockGap
+        return max(BoardRenderer.blockSize, Float(max(level.height - 1, 1)) * spacing + BoardRenderer.blockSize)
+    }
+
+    static func restingOffset(for level: Level, scale: Float) -> Float {
+        boardHeight(for: level) * scale / 2
     }
 }
 

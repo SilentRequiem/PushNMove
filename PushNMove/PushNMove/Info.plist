@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>NSCameraUsageDescription</key>
-    <string>Camera access lets Push N Move recognize images and place playable puzzles on real horizontal surfaces in augmented reality.</string>
+	<string>Camera access lets Push N Move recognize images and place puzzle visualizations on real horizontal surfaces in augmented reality.</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

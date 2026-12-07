@@ -3,7 +3,7 @@ import RealityKit
 import ARKit
 import UIKit
 
-struct ARPlayView: View {
+struct ARGameplayView: View {
     let level: Level
     let title: String
 
@@ -25,7 +25,7 @@ struct ARPlayView: View {
     var body: some View {
         ZStack {
             if ARCapability.isSupported {
-                ARSessionView(
+                ARGameplaySessionView(
                     level: level,
                     gameState: gameState,
                     placement: placement,
@@ -265,7 +265,7 @@ private struct ARUnavailableView: View {
     }
 }
 
-private struct ARSessionView: UIViewRepresentable {
+private struct ARGameplaySessionView: UIViewRepresentable {
     let level: Level
     let gameState: GameState
     let placement: ARPlacementStateMachine
@@ -300,13 +300,13 @@ private struct ARSessionView: UIViewRepresentable {
     }
 
     final class Coordinator: NSObject, ARSessionDelegate {
-        var parent: ARSessionView
+        var parent: ARGameplaySessionView
         weak var view: ARView?
         var anchor: AnchorEntity?
         var board: Entity?
         var tapRecognizer: UITapGestureRecognizer?
 
-        init(_ parent: ARSessionView) {
+        init(_ parent: ARGameplaySessionView) {
             self.parent = parent
         }
 
@@ -351,7 +351,7 @@ private struct ARSessionView: UIViewRepresentable {
                 let newAnchor = AnchorEntity(world: parent.previewTransform.translation)
                 let root = BoardRenderer.makeBoard(from: parent.level)
                 root.transform.scale = SIMD3(repeating: parent.previewTransform.scale)
-                root.position = .zero
+                root.position = SIMD3<Float>.zero
                 root.addChild(CharacterActor.make(for: parent.gameState.player, in: parent.level))
                 if let goal = parent.gameState.goal {
                     root.addChild(GoalFlag.make(for: goal, in: parent.level))

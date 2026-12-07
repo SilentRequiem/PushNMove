@@ -46,12 +46,11 @@ Record the actual generation provenance, verification state, estimated difficult
 
 A simulator without a physical controller validates only the settings and deterministic semantic mapping. Bluetooth pairing, held-input cancellation, haptics, actual Foundation Models responses, and full preview/detail-screen integration remain manual checks.
 
-## Batch 3 AR demonstration
+## Batch 3 AR preview demonstration
 
-1. Open any current campaign, saved, imported, or generated puzzle and choose **Play in AR**.
+1. Open any current campaign, saved, imported, or generated puzzle and choose **Preview in AR**.
 2. On a compatible iPhone, grant camera access, scan a stationary tabletop or floor, and tap the horizontal-surface reticle to place the board.
-3. Confirm placement, use the visible joystick to move, and use Jump, Grab, Push, Pull, Undo, and Reset. These actions call the existing `GameState`.
-4. Choose Adjust to enter placement mode; pinch to resize and rotate the board, then lock placement. Reposition returns to scanning without changing logical puzzle coordinates.
-5. Demonstrate tracking recovery, rewind, and Exit AR. Repeat with an AI-generated puzzle after it has been accepted by the existing generation workflow.
+3. Use Resize, Rotate, and Reposition. The preview intentionally exposes no gameplay controls.
+4. Demonstrate tracking recovery and Done. Repeat with an AI-generated puzzle after it has been accepted by the existing generation workflow.
 
 The Simulator displays an explicit non-camera fallback and cannot establish real plane detection, camera permission behavior, or physical AR playability. The physical checklist remains: place, resize/rotate, movement, jump, grab/push/pull, gadgets, rewind, goal completion, reposition, and return to normal mode.

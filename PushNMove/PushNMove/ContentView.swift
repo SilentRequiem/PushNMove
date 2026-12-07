@@ -53,6 +53,9 @@ struct ContentView: View {
     @State private var controlPreferences = ControlPreferences()
     @State private var showingControlSettings = false
     @State private var showingARPlay = false
+#if DEBUG
+    @State private var showingARDiagnostic = false
+#endif
     @AppStorage("PushNMove.cameraTrackingMode.v1")
     private var cameraTrackingModeRaw = CameraTrackingMode.fixed.rawValue
 
@@ -481,10 +484,19 @@ struct ContentView: View {
                     Button {
                         showingARPlay = true
                     } label: {
-                        Label("Play in AR", systemImage: "arkit")
+                        Label("Preview in AR", systemImage: "arkit")
                     }
                     .buttonStyle(.borderedProminent)
-                    .accessibilityHint("Place the current puzzle on a real horizontal surface")
+                    .accessibilityHint("Preview the current puzzle on a real horizontal surface")
+
+#if DEBUG
+                    Button {
+                        showingARDiagnostic = true
+                    } label: {
+                        Label("AR Camera Diagnostic", systemImage: "camera.viewfinder")
+                    }
+                    .buttonStyle(.bordered)
+#endif
 
                     Menu {
                         Button {
@@ -917,6 +929,11 @@ struct ContentView: View {
         .sheet(isPresented: $showingARPlay, onDismiss: cancelActiveControlInput) {
             ARPlayView(level: gameState.level, title: customLevelTitle)
         }
+#if DEBUG
+        .sheet(isPresented: $showingARDiagnostic) {
+            ARDiagnosticView()
+        }
+#endif
         .onOpenURL { url in
             if url.isFileURL && url.pathExtension.lowercased() == "pnm" {
                 let hasAccess = url.startAccessingSecurityScopedResource()
