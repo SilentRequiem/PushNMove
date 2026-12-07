@@ -17,6 +17,7 @@ enum ARPlacementPhase: Equatable, Sendable {
 enum ARPlacementEvent: Equatable, Sendable {
     case surfaceDetected
     case place(ARBoardTransform)
+    case updateTransform(ARBoardTransform)
     case confirm
     case beginAdjustment
     case finishAdjustment
@@ -88,6 +89,10 @@ struct ARPlacementStateMachine: Equatable, Sendable {
             transform = newTransform
             anchorID = UUID()
             phase = .placed
+            return true
+        case .updateTransform(let newTransform):
+            guard isPlaced else { return false }
+            transform = newTransform
             return true
         case .confirm:
             guard case .surfaceDetected = phase else { return false }

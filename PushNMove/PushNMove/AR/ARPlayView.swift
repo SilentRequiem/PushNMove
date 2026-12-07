@@ -14,6 +14,7 @@ struct ARPlayView: View {
     @State private var trackingMessage = "Move your phone slowly to find a flat, well-lit surface."
     @State private var lastInput = DirectionalInput.zero
     @State private var sessionRevision = 0
+    @State private var adjustingBoard = false
 
     init(level: Level, title: String = "Puzzle") {
         self.level = level
@@ -47,9 +48,14 @@ struct ARPlayView: View {
                         } else {
                             _ = placement.apply(.trackingNormal)
                         }
+                    },
+                    onTransformChanged: { transform in
+                        previewTransform = transform
+                        _ = placement.apply(.updateTransform(transform))
                     }
                 )
                 .ignoresSafeArea()
+                .simultaneousGesture(adjustingBoard ? boardAdjustmentGesture : nil)
             } else {
                 ARUnavailableView(message: ARCapability.simulatorFallbackMessage)
             }
@@ -119,35 +125,47 @@ struct ARPlayView: View {
 
     private var gameplayControls: some View {
         VStack(spacing: 10) {
-            VisibleJoystickSurface(
-                enabled: placement.isPlaced,
-                sensitivity: 1,
-                deadZone: 0.15,
-                reducedMotion: false
-            ) { input, phase, deltaTime in
-                lastInput = input
-                switch phase {
-                case .began:
-                    gameState.beginContinuousMovement()
-                    gameState.updateContinuousMovement(input, deltaTime: deltaTime)
-                case .changed:
-                    gameState.updateContinuousMovement(input, deltaTime: deltaTime)
-                    if gameState.isAirborne {
-                        _ = gameState.updateAirborneMovement(input: input, deltaTime: deltaTime)
-                    }
-                case .ended:
-                    gameState.endContinuousMovement()
-                    lastInput = .zero
-                case .cancelled:
-                    gameState.endContinuousMovement(cancelled: true)
-                    lastInput = .zero
+            if adjustingBoard {
+                Text("Adjustment mode: pinch to resize and rotate to turn the board")
+                    .font(.subheadline)
+                    .multilineTextAlignment(.center)
+                Button("Lock placement") {
+                    adjustingBoard = false
+                    _ = placement.apply(.finishAdjustment)
                 }
-                sessionRevision &+= 1
+                .buttonStyle(.borderedProminent)
+            } else {
+                VisibleJoystickSurface(
+                    enabled: placement.isPlaced,
+                    sensitivity: 1,
+                    deadZone: 0.15,
+                    reducedMotion: false
+                ) { input, phase, deltaTime in
+                    lastInput = input
+                    switch phase {
+                    case .began:
+                        gameState.beginContinuousMovement()
+                        gameState.updateContinuousMovement(input, deltaTime: deltaTime)
+                    case .changed:
+                        gameState.updateContinuousMovement(input, deltaTime: deltaTime)
+                        if gameState.isAirborne {
+                            _ = gameState.updateAirborneMovement(input: input, deltaTime: deltaTime)
+                        }
+                    case .ended:
+                        gameState.endContinuousMovement()
+                        lastInput = .zero
+                    case .cancelled:
+                        gameState.endContinuousMovement(cancelled: true)
+                        lastInput = .zero
+                    }
+                    sessionRevision &+= 1
+                }
+                .frame(maxWidth: 240, maxHeight: 150)
+                .accessibilityLabel("AR movement joystick")
             }
-            .frame(maxWidth: 240, maxHeight: 150)
-            .accessibilityLabel("AR movement joystick")
 
             HStack(spacing: 8) {
+                if !adjustingBoard {
                 arActionButton("Jump", systemImage: "arrow.up") {
                     _ = gameState.beginAirborneJump(input: lastInput)
                     sessionRevision &+= 1
@@ -164,9 +182,11 @@ struct ARPlayView: View {
                     gameState.handle(.pull)
                     sessionRevision &+= 1
                 }
+                }
             }
 
             HStack(spacing: 8) {
+                if !adjustingBoard {
                 arActionButton("Undo", systemImage: "arrow.uturn.backward") {
                     _ = gameState.rewindOne()
                     sessionRevision &+= 1
@@ -174,6 +194,12 @@ struct ARPlayView: View {
                 arActionButton("Reset", systemImage: "gobackward") {
                     gameState.resetLevel()
                     sessionRevision &+= 1
+                }
+                }
+                arActionButton(adjustingBoard ? "Cancel" : "Adjust", systemImage: "rotate.3d") {
+                    adjustingBoard.toggle()
+                    _ = placement.apply(adjustingBoard ? .beginAdjustment : .finishAdjustment)
+                    if adjustingBoard { gameState.endContinuousMovement(cancelled: true) }
                 }
                 arActionButton("Reposition", systemImage: "move.3d") {
                     _ = placement.apply(.removePlacement)
@@ -185,6 +211,23 @@ struct ARPlayView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private var boardAdjustmentGesture: some Gesture {
+        SimultaneousGesture(
+            MagnificationGesture().onChanged { value in
+                let transform = previewTransform.changingScale(by: Float(value))
+                previewTransform = transform
+                _ = placement.apply(.updateTransform(transform))
+                sessionRevision &+= 1
+            },
+            RotationGesture().onChanged { value in
+                let transform = previewTransform.changingYaw(by: Float(value.radians))
+                previewTransform = transform
+                _ = placement.apply(.updateTransform(transform))
+                sessionRevision &+= 1
+            }
+        )
     }
 
     private func arActionButton(
@@ -230,6 +273,7 @@ private struct ARSessionView: UIViewRepresentable {
     let onSurfaceDetected: (ARBoardTransform) -> Void
     let onPlacement: (ARBoardTransform) -> Void
     let onTrackingMessage: (String, Bool) -> Void
+    let onTransformChanged: (ARBoardTransform) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -319,6 +363,8 @@ private struct ARSessionView: UIViewRepresentable {
             }
 
             guard let board else { return }
+            board.transform.scale = SIMD3(repeating: parent.previewTransform.scale)
+            board.transform.rotation = simd_quatf(angle: parent.previewTransform.yaw, axis: [0, 1, 0])
             GroupRenderer.sync(in: board, from: parent.gameState.level)
             if let actor = board.findEntity(named: CharacterActor.rootName) {
                 CharacterActor.update(
@@ -347,7 +393,7 @@ private struct ARSessionView: UIViewRepresentable {
             case .normal:
                 parent.onTrackingMessage("Tracking ready. Tap a detected surface to place the puzzle.", false)
             case .limited(let reason):
-                parent.onTrackingMessage("Tracking limited: (reason.localizedDescription). Move slowly and improve lighting.", true)
+                parent.onTrackingMessage("Tracking limited: \(String(describing: reason)). Move slowly and improve lighting.", true)
             case .notAvailable:
                 parent.onTrackingMessage("AR tracking is unavailable. Return to a well-lit surface.", true)
             }

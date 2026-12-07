@@ -6,35 +6,35 @@ Baseline: `143bdb2e675b095a1cc9fd933ad569ec56645495` (`main` and `origin/main` m
 
 ## CP47: AR placement
 
-- Status: implementation complete; commit follows this validation
-- Commit/tag: to be filled after the checkpoint commit
+- Status: implementation complete
+- Commit/tag: `666134e` / `checkpoint-47-ar-placement`
 - Validation: build-for-testing passed; automated suite 439/439 passed
 - Outstanding limitations: physical surface tracking and camera permission require a compatible iPhone; simulator shows an explicit non-camera fallback
 - Next task: connect gameplay actions to the anchored board and finish the AR gameplay presentation
 
 ## CP48: Playable AR
 
-- Status: pending
-- Commit/tag: pending
-- Validation: pending
-- Outstanding limitations: pending
-- Next task: connect anchored presentation to the existing GameState and PlayerAction flow
+- Status: implementation complete; commit blocked by repository metadata permission after CP47
+- Commit/tag: pending; exact staging command is in the final report
+- Validation: build-for-testing passed; automated suite 443/443 passed before CP49 changes
+- Outstanding limitations: Watch Solution remains normal-mode-only; physical AR gameplay is not yet device-validated
+- Next task: finish AR placement adjustment controls and gesture arbitration
 
 ## CP49: AR controls and positioning
 
-- Status: pending
-- Commit/tag: pending
-- Validation: pending
-- Outstanding limitations: pending
-- Next task: implement placement/gameplay modes and board-relative controls
+- Status: implementation complete; commit blocked by repository metadata permission
+- Commit/tag: pending; exact staging command is in the final report
+- Validation: build-for-testing passed; automated suite 448/448 passed
+- Outstanding limitations: physical AR and hardware controller checks remain unavailable; camera-relative movement is intentionally not used
+- Next task: commit when `.git/index.lock` creation is permitted
 
 ## CP50: AR accessibility and compatibility
 
-- Status: pending
-- Commit/tag: pending
-- Validation: pending
-- Outstanding limitations: pending
-- Next task: implement tracking lifecycle, capability checks, accessibility, and cleanup
+- Status: implementation complete; commit blocked by repository metadata permission
+- Commit/tag: pending; exact staging command is in the final report
+- Validation: build-for-testing passed; automated suite 448/448 passed
+- Outstanding limitations: accessibility labels and recovery states are automated/UI-implemented but not physically validated; no LiDAR or Foundation Models dependency
+- Next task: commit when `.git/index.lock` creation is permitted
 
 ## Resume instructions
 
