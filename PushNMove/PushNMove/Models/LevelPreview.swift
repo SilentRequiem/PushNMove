@@ -46,10 +46,31 @@ enum LevelPreviewSort: String, CaseIterable, Hashable, Sendable {
 
 struct LevelPreviewCache: Sendable {
     private var values: [String: LevelPreviewMetadata] = [:]
+    private var insertionOrder: [String] = []
+    let maxEntries: Int
+
+    init(maxEntries: Int = 64) {
+        self.maxEntries = max(1, maxEntries)
+    }
 
     mutating func metadata(for fingerprint: String) -> LevelPreviewMetadata? { values[fingerprint] }
-    mutating func insert(_ metadata: LevelPreviewMetadata, fingerprint: String) { values[fingerprint] = metadata }
-    mutating func invalidate(fingerprint: String) { values.removeValue(forKey: fingerprint) }
+
+    mutating func insert(_ metadata: LevelPreviewMetadata, fingerprint: String) {
+        if values[fingerprint] == nil {
+            insertionOrder.append(fingerprint)
+        }
+        values[fingerprint] = metadata
+        while insertionOrder.count > maxEntries {
+            let evicted = insertionOrder.removeFirst()
+            values.removeValue(forKey: evicted)
+        }
+    }
+
+    mutating func invalidate(fingerprint: String) {
+        values.removeValue(forKey: fingerprint)
+        insertionOrder.removeAll { $0 == fingerprint }
+    }
+
     var count: Int { values.count }
 }
 

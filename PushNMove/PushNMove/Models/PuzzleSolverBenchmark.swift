@@ -28,9 +28,30 @@ struct PuzzleSolverBenchmark: Equatable, Sendable {
 
 struct PuzzleSearchCache<Key: Hashable, Value>: Sendable where Key: Sendable, Value: Sendable {
     private var values: [Key: Value] = [:]
+    private var insertionOrder: [Key] = []
+    let maxEntries: Int
+
+    init(maxEntries: Int = 32) {
+        self.maxEntries = max(1, maxEntries)
+    }
 
     mutating func value(for key: Key) -> Value? { values[key] }
-    mutating func insert(_ value: Value, for key: Key) { values[key] = value }
-    mutating func removeAll() { values.removeAll() }
+
+    mutating func insert(_ value: Value, for key: Key) {
+        if values[key] == nil {
+            insertionOrder.append(key)
+        }
+        values[key] = value
+        while insertionOrder.count > maxEntries {
+            let evicted = insertionOrder.removeFirst()
+            values.removeValue(forKey: evicted)
+        }
+    }
+
+    mutating func removeAll() {
+        values.removeAll()
+        insertionOrder.removeAll()
+    }
+
     var count: Int { values.count }
 }
