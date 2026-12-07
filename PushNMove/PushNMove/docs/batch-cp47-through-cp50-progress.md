@@ -39,7 +39,7 @@ Baseline: `143bdb2e675b095a1cc9fd933ad569ec56645495` (`main` and `origin/main` m
 ## CP50.2: Simplified AR preview
 
 - Status: implementation complete
-- Commit/tag: `b545149` / `checkpoint-50-2-ar-preview`
+- Commit/tag: `bf0b955` (final gesture correction); implementation tag: `checkpoint-50-2-ar-preview` at `b545149`
 - Validation: build-for-testing passed; 454/454 automated tests passed
 - Outstanding limitations: iPhone 14 Pro Max acceptance remains pending; simulator cannot validate camera passthrough or plane detection
 - Next task: physical-device regression run
