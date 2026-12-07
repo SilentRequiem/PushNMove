@@ -52,7 +52,6 @@ struct ContentView: View {
     @State private var navigationTask: Task<Void, Never>?
     @State private var controlPreferences = ControlPreferences()
     @State private var showingControlSettings = false
-    @State private var showingARPlay = false
     @AppStorage("PushNMove.cameraTrackingMode.v1")
     private var cameraTrackingModeRaw = CameraTrackingMode.fixed.rawValue
 
@@ -83,7 +82,6 @@ struct ContentView: View {
     private var canReceiveTouchInput: Bool {
         !showingLevelPicker && !showingEditor && !showingImageGenerator && !showingTextGenerator && !showingSavedLevels
             && !showingQRImport && !showingControlSettings
-            && !showingARPlay
             && !gameState.isComplete && activeFall == nil
             && activeManholeTraversal == nil
             && activePulloutSwitchActivation == nil
@@ -477,14 +475,6 @@ struct ContentView: View {
                         showingLevelPicker = true
                     }
                     .buttonStyle(.bordered)
-
-                    Button {
-                        showingARPlay = true
-                    } label: {
-                        Label("Play in AR", systemImage: "arkit")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityHint("Place the current puzzle on a real horizontal surface")
 
                     Menu {
                         Button {
@@ -913,9 +903,6 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showingControlSettings, onDismiss: cancelActiveControlInput) {
             ControlsAccessibilitySettingsView(preferences: controlPreferences)
-        }
-        .sheet(isPresented: $showingARPlay, onDismiss: cancelActiveControlInput) {
-            ARPlayView(level: gameState.level, title: customLevelTitle)
         }
         .onOpenURL { url in
             if url.isFileURL && url.pathExtension.lowercased() == "pnm" {

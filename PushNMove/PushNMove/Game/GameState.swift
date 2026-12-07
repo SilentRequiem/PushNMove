@@ -1150,11 +1150,6 @@ nonisolated final class GameState {
 
     
     /// Restores the starting state of the current level.
-    /// Resets the current puzzle for any gameplay presentation, including AR.
-    func resetLevel() {
-        reset()
-    }
-
     private func reset() {
         airborneMovement = nil
         airborneStart = nil
