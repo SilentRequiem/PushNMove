@@ -57,7 +57,6 @@ struct ARPlayView: View {
                     }
                 )
                 .ignoresSafeArea()
-                .allowsHitTesting(!isAdjusting)
                 .simultaneousGesture(isAdjusting ? adjustmentGesture : nil)
             }
 
