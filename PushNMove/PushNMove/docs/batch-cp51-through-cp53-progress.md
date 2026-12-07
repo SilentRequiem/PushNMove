@@ -1,0 +1,22 @@
+# Batch CP51–CP53 Progress
+
+## Baseline
+
+- Branch: `batch-cp51-through-cp53`
+- Baseline commit: `8a79138b94da5087d00e8930523cf5233903760d`
+- Baseline automated tests: 439 passed, 0 failed, 0 skipped
+- Baseline build-for-testing: passed
+- AR: deferred and preserved in `archive-ar-development`; no AR files are in scope.
+
+## Checkpoints
+
+| Checkpoint | Status | Commit | Tests | Build | Notes |
+|---|---|---|---:|---|---|
+| CP45.1 Campaign Content Validation | Complete | pending commit | 441 passed | Passed | 23/23 required levels structurally valid and Quick-solver verified with authoritative replay |
+| CP51 Music and Sound Effects | Pending | — | — | — | — |
+| CP52 Interface and Visual Polish | Pending | — | — | — | — |
+| CP53 Performance Optimization | Pending | — | — | — | — |
+
+## Resume notes
+
+Work must remain sequential. After each checkpoint, record actual files, test counts, build evidence, solver outcomes, and limitations here before committing. Do not stage unrelated reports, evidence folders, or USDZ assets.
