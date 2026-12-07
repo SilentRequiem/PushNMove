@@ -13,6 +13,7 @@ struct ControlsAccessibilitySettingsView: View {
                     AnalogSettingsSection(preferences: preferences)
                 }
                 InteractionSettingsSection(preferences: preferences)
+                ControllerSettingsSection(preferences: preferences)
                 AccessibilityFeedbackSettingsSection(preferences: preferences)
                 Section {
                     Button("Restore Control Defaults", role: .destructive) {
@@ -29,6 +30,34 @@ struct ControlsAccessibilitySettingsView: View {
                 }
             }
         }
+    }
+}
+
+private struct ControllerSettingsSection: View {
+    @Bindable var preferences: ControlPreferences
+    @State private var manager = ControllerManager()
+
+    var body: some View {
+        Section("Physical Controller") {
+            Toggle("Enable controller input", isOn: $preferences.controllerEnabled)
+            Label(
+                manager.isConnected
+                    ? "Connected: \(manager.activeControllerName ?? "Controller")"
+                    : "No compatible controller connected",
+                systemImage: manager.isConnected ? "gamecontroller.fill" : "gamecontroller"
+            )
+            if let profileName = manager.profileName {
+                Text("Profile: \(profileName)")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Toggle("Hide touch controls while connected", isOn: $preferences.controllerHidesTouch)
+            Text("Left stick moves, the d-pad provides cardinal movement, A jumps, left shoulder grabs, Y undoes or rewinds while held, Menu pauses, and Options requests a hint. Camera input remains bounded by the existing camera system.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Button("Refresh connection") { manager.refresh() }
+        }
+        .task { manager.refresh() }
     }
 }
 

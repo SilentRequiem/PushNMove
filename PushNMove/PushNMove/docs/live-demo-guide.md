@@ -36,3 +36,12 @@ Record actual Vision labels, returned confidence values, orientation result, dim
 6. Save, reopen, play, and verify both native and QR sharing without changing player progress.
 
 Record the actual generation provenance, verification state, estimated difficulty, elapsed time, and availability summary. Foundation Models and physical-device Vision validation are environment-dependent; do not substitute simulator output for device evidence.
+
+## Batch 2 live checks
+
+1. Open a campaign level, Controls & Accessibility, and Physical Controller.
+2. Open the custom editor and exercise selection, bounded transform, symmetry, custom RGB, and gadget inspection.
+3. Run solvability analysis and open the reusable level preview.
+4. In Create from Text, enter short and long prompts in landscape; use the keyboard Done action or submit key before Generate.
+
+A simulator without a physical controller validates only the settings and deterministic semantic mapping. Bluetooth pairing, held-input cancellation, haptics, actual Foundation Models responses, and full preview/detail-screen integration remain manual checks.

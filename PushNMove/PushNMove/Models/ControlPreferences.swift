@@ -40,6 +40,8 @@ final class ControlPreferences {
         static let hapticsEnabled = "PushNMove.controls.haptics.v1"
         static let reducedDecorativeMotion = "PushNMove.controls.reducedMotion.v1"
         static let nonColorIdentifiers = "PushNMove.controls.nonColorIdentifiers.v1"
+        static let controllerEnabled = "PushNMove.controller.enabled.v1"
+        static let controllerHidesTouch = "PushNMove.controller.hidesTouch.v1"
     }
 
     static let defaultControlMode = GameControlMode.invisible
@@ -53,6 +55,8 @@ final class ControlPreferences {
     static let defaultHapticsEnabled = true
     static let defaultReducedDecorativeMotion = false
     static let defaultNonColorIdentifiers = false
+    static let defaultControllerEnabled = true
+    static let defaultControllerHidesTouch = false
 
     @ObservationIgnored private let defaults: UserDefaults
     private var storedControlMode: GameControlMode
@@ -66,6 +70,8 @@ final class ControlPreferences {
     private var storedHapticsEnabled: Bool
     private var storedReducedDecorativeMotion: Bool
     private var storedNonColorIdentifiers: Bool
+    private var storedControllerEnabled: Bool
+    private var storedControllerHidesTouch: Bool
 
     var controlMode: GameControlMode {
         get { storedControlMode }
@@ -111,6 +117,14 @@ final class ControlPreferences {
         get { storedNonColorIdentifiers }
         set { storedNonColorIdentifiers = newValue; defaults.set(newValue, forKey: Keys.nonColorIdentifiers) }
     }
+    var controllerEnabled: Bool {
+        get { storedControllerEnabled }
+        set { storedControllerEnabled = newValue; defaults.set(newValue, forKey: Keys.controllerEnabled) }
+    }
+    var controllerHidesTouch: Bool {
+        get { storedControllerHidesTouch }
+        set { storedControllerHidesTouch = newValue; defaults.set(newValue, forKey: Keys.controllerHidesTouch) }
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -125,6 +139,8 @@ final class ControlPreferences {
         storedHapticsEnabled = Self.storedBool(defaults, key: Keys.hapticsEnabled, fallback: Self.defaultHapticsEnabled)
         storedReducedDecorativeMotion = Self.storedBool(defaults, key: Keys.reducedDecorativeMotion, fallback: Self.defaultReducedDecorativeMotion)
         storedNonColorIdentifiers = Self.storedBool(defaults, key: Keys.nonColorIdentifiers, fallback: Self.defaultNonColorIdentifiers)
+        storedControllerEnabled = Self.storedBool(defaults, key: Keys.controllerEnabled, fallback: Self.defaultControllerEnabled)
+        storedControllerHidesTouch = Self.storedBool(defaults, key: Keys.controllerHidesTouch, fallback: Self.defaultControllerHidesTouch)
     }
 
     func restoreDefaults() {
@@ -139,6 +155,8 @@ final class ControlPreferences {
         hapticsEnabled = Self.defaultHapticsEnabled
         reducedDecorativeMotion = Self.defaultReducedDecorativeMotion
         nonColorIdentifiers = Self.defaultNonColorIdentifiers
+        controllerEnabled = Self.defaultControllerEnabled
+        controllerHidesTouch = Self.defaultControllerHidesTouch
     }
 
     func effectiveReducedMotion(systemReduceMotion: Bool) -> Bool {
