@@ -63,9 +63,42 @@ fastlane/test_output
 
 .DS_Store
 DerivedData/
+**/DerivedData/
+**/build/
+**/Build/
 .build/
 **/xcuserdata/
 *.xcuserstate
 *.xcarchive
 *.ipa
 *.dSYM
+
+# Test and local build results
+*.xcresult
+*.xctestrun
+**/*.xcresult
+**/*.xctestrun
+*.moved-aside
+*.swiftpm
+
+# Local-only media and private configuration
+PushNMove/PushNMove/Audio/*.mp3
+**/Audio/*.mp3
+*.p12
+*.mobileprovision
+*.provisionprofile
+*.key
+*.pem
+.env
+.env.*
+
+# Academic reports, evidence, and generated submission material
+technical-report-evidence/
+*_Technical_Report.docx
+*_Technical_Report.pdf
+final-presentation*.pptx
+submission*.zip
+
+# Local duplicate landing/config files kept outside the repository root
+PushNMove/README.md
+PushNMove/.gitignore
