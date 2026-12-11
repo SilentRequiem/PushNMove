@@ -229,6 +229,63 @@ struct PuzzleSolvabilityTests {
         #expect(result.termination == .cancelled)
     }
 
+    @Test func layeredAnalyzerReplaysKnownAndPersistedRoutes() {
+        let game = LevelCatalog.makeGame(for: 1)
+        let searched = solve(game, expanded: 20_000, seconds: 5)
+        guard case .verifiedSolvable(let solution) = searched.status else {
+            Issue.record("Expected a source solution")
+            return
+        }
+        let analyzer = PuzzleSolvabilityAnalyzer()
+        let known = analyzer.analyze(
+            level: game.level, start: game.player, goal: game.goal!,
+            configuration: PuzzleSearchPreset.quick.configuration,
+            knownSolution: solution
+        )
+        #expect(known.provenance == .knownConstructedSolution)
+        #expect(known.expandedStates == 0)
+
+        let persisted = analyzer.analyze(
+            level: game.level, start: game.player, goal: game.goal!,
+            configuration: PuzzleSearchPreset.quick.configuration,
+            persistedActions: solution.steps.map(\.action)
+        )
+        #expect(persisted.provenance == .verifiedCache)
+        #expect(persisted.termination == .solved)
+    }
+
+    @Test func persistedRouteFingerprintInvalidatesAfterRelevantPuzzleChange() {
+        let game = LevelCatalog.makeGame(for: 1)
+        var changedLevel = game.level
+        changedLevel.resetSwitches.append(ResetSwitch(column: 0, depth: 4))
+        let original = PuzzleImmutableDefinition(
+            level: game.level, start: game.player, goal: game.goal!
+        ).fingerprint
+        let changed = PuzzleImmutableDefinition(
+            level: changedLevel, start: game.player, goal: game.goal!
+        ).fingerprint
+        #expect(original != changed)
+    }
+
+    @Test func searchPresetsExposeRequestedBudgetsAndMemoryBounds() {
+        #expect(PuzzleSearchPreset.quick.configuration.maximumDuration == 2)
+        #expect(PuzzleSearchPreset.thorough.configuration.maximumDuration == 15)
+        #expect(PuzzleSearchPreset.extended.configuration.maximumDuration == 60)
+        let unlimited = PuzzleSearchPreset.unlimited.configuration
+        #expect(unlimited.maximumDuration.isInfinite)
+        #expect(unlimited.maximumExpandedStates > 0)
+        #expect(unlimited.maximumVisitedStates > 0)
+        #expect(unlimited.maximumFrontierStates > 0)
+    }
+
+    @Test func staircasePlannerDeclinesIntermediateGoal() {
+        let game = LevelCatalog.makeGame(for: 1)
+        let goal = LevelGoal(column: game.goal!.column, depth: game.goal!.depth, elevation: 1)
+        #expect(StaircaseRoutePlanner.route(
+            level: game.level, player: game.player, grabbedTarget: nil, goal: goal
+        ) == nil)
+    }
+
     @Test func benchmarkRepresentativePuzzles() {
         let ids = [1, 2, 3, 32, 37, 42, 47]
         for id in ids {

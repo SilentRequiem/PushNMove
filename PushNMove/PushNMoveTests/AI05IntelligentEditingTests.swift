@@ -94,4 +94,108 @@ struct AI05IntelligentEditingTests {
         #expect(try LevelFileCodec.decode(LevelFileCodec.encode(saved)).makeDraft() == proposed)
         #expect(try LevelShareCodec.decode(LevelShareCodec.encode(saved)).makeDraft() == proposed)
     }
+
+    @Test func smartEditCreatesRecognizableSpritesFromARequest() throws {
+        let interpreter = SmartEditPlanInterpreter()
+        let original = LevelEditorDraft()
+        for prompt in ["Create a yellow banana", "Build a red heart"] {
+            let plan = interpreter.interpret(prompt, in: original)
+            #expect(plan.operations.isEmpty == false)
+            let proposed = try SmartEditPlanExecutor().apply(plan, to: original).get()
+            #expect(proposed != original)
+            #expect(proposed.canPlaytest)
+            #expect(proposed.level.cells.contains(where: { $0.isOccupied }))
+        }
+    }
+
+    @Test func smartEditCreatesAndVerifiesAnOrangePuzzle() throws {
+        let original = LevelEditorDraft()
+        let plan = SmartEditPlanInterpreter().interpret("Create an orange puzzle", in: original)
+        guard case .success(let proposed) = SmartEditPlanExecutor().apply(plan, to: original) else {
+            Issue.record("Expected orange puzzle"); return
+        }
+        #expect(plan.operations.contains { operation in
+            if case .createSprite(id: "orange", primaryColor: nil, background: nil) = operation { return true }
+            return false
+        })
+        #expect(proposed.canPlaytest)
+        let puzzle = GeneratedPicturePuzzle.make(from: SpriteLibrary.sprite(id: "orange")!.artwork(), variation: 0)
+        #expect(puzzle.isVerified)
+    }
+
+    @Test func smartEditMakeItOrangeRecolorsExistingArtwork() throws {
+        let original = LevelEditorDraft()
+        let plan = SmartEditPlanInterpreter().interpret("Make it orange", in: original)
+        #expect(plan.operations.contains { operation in
+            if case .recolorAll = operation { return true }
+            return false
+        })
+        #expect(plan.operations.contains { operation in
+            if case .createSprite = operation { return true }
+            return false
+        } == false)
+        let proposed = try SmartEditPlanExecutor().apply(plan, to: original).get()
+        #expect(proposed.level.width == original.level.width)
+        #expect(proposed.level.height == original.level.height)
+        #expect(proposed != original)
+    }
+
+    @Test func smartEditInterpretsMultipleCompatibleInstructions() throws {
+        let original = LevelEditorDraft()
+        let plan = SmartEditPlanInterpreter().interpret(
+            "Build a red heart with two blue manholes",
+            in: original
+        )
+        #expect(plan.understood.count >= 2)
+        let proposed = try SmartEditPlanExecutor().apply(plan, to: original).get()
+        #expect(proposed.level.manholes.count == 2)
+        #expect(proposed.gadgetValidationIssues.isEmpty)
+    }
+
+    @Test func unsupportedModifiersDoNotCreateAReplacementPuzzle() {
+        let plan = SmartEditPlanInterpreter().interpret("Create a rotten orange", in: LevelEditorDraft())
+        #expect(plan.operations.isEmpty)
+        #expect(plan.unsupported.contains(where: { $0.contains("rotten") }))
+    }
+
+    @Test func unsupportedAndFeatureSpecificRequestsAreHonest() {
+        let interpreter = SmartEditPlanInterpreter()
+        let original = LevelEditorDraft()
+        let unknown = interpreter.interpret("Create a silver armadillo", in: original)
+        #expect(unknown.operations.isEmpty)
+        #expect(unknown.unsupported.isEmpty == false)
+        let feature = interpreter.interpret("Change the cat's eyes to green", in: original)
+        #expect(feature.unsupported.contains(where: { $0.contains("features") }))
+    }
+
+    @Test func smartEditMovesGoalToAnIntermediateRow() throws {
+        let original = LevelEditorDraft()
+        let plan = SmartEditPlanInterpreter().interpret("Move the goal three rows lower", in: original)
+        let proposed = try SmartEditPlanExecutor().apply(plan, to: original).get()
+        #expect(proposed.goalRow > original.goalRow)
+        #expect(proposed.level.cell(x: proposed.goalColumn, y: proposed.goalRow)?.isOccupied == true)
+    }
+
+    @Test func smartEditCanAuthorPulloutAndResetSwitches() throws {
+        let original = LevelEditorDraft()
+        let plan = SmartEditPlanInterpreter().interpret(
+            "Add a blue pullout switch and a reset switch",
+            in: original
+        )
+        let proposed = try SmartEditPlanExecutor().apply(plan, to: original).get()
+        #expect(proposed.level.pulloutSwitches.count == 1)
+        #expect(proposed.level.resetSwitches.count == 1)
+        #expect(proposed.gadgetValidationIssues.isEmpty)
+    }
+
+    @Test func acceptedSmartEditIsOneUndoableTransaction() throws {
+        let original = LevelEditorDraft()
+        let plan = SmartEditPlanInterpreter().interpret("Create a yellow banana", in: original)
+        let proposed = try SmartEditPlanExecutor().apply(plan, to: original).get()
+        var history = EditorChangeHistory()
+        history.beginStroke(current: original)
+        history.endStroke(current: proposed)
+        #expect(history.undo(current: proposed) == original)
+        #expect(history.redo(current: original) == proposed)
+    }
 }

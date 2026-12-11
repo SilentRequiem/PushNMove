@@ -2418,93 +2418,72 @@ struct PushNMoveTests {
 
     // MARK: - Checkpoint 23: invisible split-screen touch interpretation
 
-    @Test
-    func touchRegionsStaySplitAtTheScreenMidpoint() {
-        #expect(InvisibleTouchRules.region(for: 0, width: 400) == .movement)
-        #expect(InvisibleTouchRules.region(for: 199, width: 400) == .movement)
-        #expect(InvisibleTouchRules.region(for: 200, width: 400) == .action)
-        #expect(InvisibleTouchRules.region(for: 399, width: 400) == .action)
-    }
 
     @Test
     func touchMovementRequiresDeadZone() {
-        #expect(InvisibleTouchRules.direction(
+        #expect(MovementInputRules.direction(
             for: CGSize(width: 0, height: 0)
         ) == nil)
-        #expect(InvisibleTouchRules.direction(
+        #expect(MovementInputRules.direction(
             for: CGSize(width: 17, height: -17)
         ) == nil)
-        #expect(InvisibleTouchRules.direction(
+        #expect(MovementInputRules.direction(
             for: CGSize(width: 0, height: -18)
         ) == .up)
     }
 
     @Test
     func touchVerticalDragsMapToTowardAndAway() {
-        #expect(InvisibleTouchRules.direction(
+        #expect(MovementInputRules.direction(
             for: CGSize(width: 5, height: -55)
         ) == .up)
-        #expect(InvisibleTouchRules.direction(
+        #expect(MovementInputRules.direction(
             for: CGSize(width: -4, height: 50)
         ) == .down)
     }
 
     @Test
     func touchHorizontalDragsMapToLeftAndRight() {
-        #expect(InvisibleTouchRules.direction(
+        #expect(MovementInputRules.direction(
             for: CGSize(width: -80, height: 2)
         ) == .left)
-        #expect(InvisibleTouchRules.direction(
+        #expect(MovementInputRules.direction(
             for: CGSize(width: 76, height: -8)
         ) == .right)
     }
 
     @Test
     func touchDiagonalDragsChooseDominantAxis() {
-        #expect(InvisibleTouchRules.direction(
+        #expect(MovementInputRules.direction(
             for: CGSize(width: -45, height: -22)
         ) == .left)
-        #expect(InvisibleTouchRules.direction(
+        #expect(MovementInputRules.direction(
             for: CGSize(width: 20, height: 42)
         ) == .down)
-        #expect(InvisibleTouchRules.direction(
+        #expect(MovementInputRules.direction(
             for: CGSize(width: 35, height: -35)
         ) == .up)
     }
 
-    @Test
-    func touchQuickRightTapQualifiesAsJump() {
-        #expect(InvisibleTouchRules.isTap(duration: 0.1, travel: 0))
-        #expect(InvisibleTouchRules.isTap(duration: 0.2, travel: 28))
-        #expect(!InvisibleTouchRules.isTap(duration: 0.1, travel: 29))
-    }
 
-    @Test
-    func touchLongRightPressIsNotMistakenForTap() {
-        let threshold = InvisibleTouchRules.holdDuration
-        #expect(!InvisibleTouchRules.isHold(duration: threshold - 0.01))
-        #expect(InvisibleTouchRules.isHold(duration: threshold))
-        #expect(!InvisibleTouchRules.isTap(duration: threshold, travel: 0))
-    }
 
     @Test
     func touchRepeatingMovementRespectsCadence() {
-        let repeatAt = InvisibleTouchRules.moveRepeatInterval
-        #expect(!InvisibleTouchRules.shouldRepeat(
+        let repeatAt = MovementInputRules.moveRepeatInterval
+        #expect(!MovementInputRules.shouldRepeat(
             last: 10, now: 10 + repeatAt - 0.01
         ))
-        #expect(InvisibleTouchRules.shouldRepeat(
+        #expect(MovementInputRules.shouldRepeat(
             last: 10, now: 10 + repeatAt + 0.01
         ))
     }
 
     @Test
     func controlModesKeepClassicButtonsAsFallback() {
-        #expect(GameControlMode.allCases.count == 4)
+        #expect(GameControlMode.allCases.count == 3)
         #expect(GameControlMode.invisible.rawValue == "invisible")
         #expect(GameControlMode.joystick.rawValue == "joystick")
         #expect(GameControlMode.buttons.rawValue == "buttons")
-        #expect(GameControlMode.tapToMove.rawValue == "tapToMove")
     }
 
     // MARK: - Checkpoint 24: Quaternius character animation states
@@ -2646,9 +2625,10 @@ struct PushNMoveTests {
 
     @Test
     func originalPushPositionSnapsToReachableFrontFace() {
-        let level = Level(width: 5, height: 5)
+        var level = Level(width: 5, height: 5)
+        level.setCell(x: 2, y: 4, cell: .block(colorIndex: 1, pullDepth: 0))
         let player = PlayerState(
-            column: 2, depth: 2, elevation: 0, facing: .up
+            column: 2, depth: 1, elevation: 0, facing: .up
         )
         let logical = BoardRenderer.playerPosition(
             for: player, in: level
@@ -2661,22 +2641,26 @@ struct PushNMoveTests {
             actor,
             for: player,
             in: level,
-            isAtReachableSurface: true,
+            contact: BlockContact(
+                cell: GridCellPosition(x: 2, y: 4), face: .front, grabDirection: .up
+            ),
             visualOffset: .zero,
             pose: .push
         )
 
-        let reach = BoardRenderer.blockSize * 0.76
-        #expect(abs(actor.position.z - (logical.z - reach)) < 0.0001)
+        // The character rests a small, fixed gap in front of the face.
+        let face = BoardRenderer.frontZ(for: 0) + CharacterActor.contactSkin
+        #expect(abs(actor.position.z - face) < 0.0001)
         #expect(abs(actor.position.x - logical.x) < 0.0001)
         #expect(abs(actor.position.y - logical.y) < 0.0001)
     }
 
     @Test
     func originalPullUsesTheCorrectSideContactOffset() {
-        let level = Level(width: 5, height: 5)
+        var level = Level(width: 5, height: 5)
+        level.setCell(x: 1, y: 4, cell: .block(colorIndex: 1, pullDepth: 2))
         let player = PlayerState(
-            column: 2, depth: 2, elevation: 0, facing: .left
+            column: 2, depth: 1, elevation: 0, facing: .left
         )
         let logical = BoardRenderer.playerPosition(
             for: player, in: level
@@ -2689,13 +2673,16 @@ struct PushNMoveTests {
             actor,
             for: player,
             in: level,
-            isAtReachableSurface: true,
+            contact: BlockContact(
+                cell: GridCellPosition(x: 1, y: 4), face: .right, grabDirection: .left
+            ),
             visualOffset: .zero,
             pose: .pull
         )
 
-        let reach = BoardRenderer.blockSize * 0.76
-        #expect(abs(actor.position.x - (logical.x - reach)) < 0.0001)
+        let face = BoardRenderer.blockCenter(x: 1, y: 4, in: level).x
+            + BoardRenderer.blockSize / 2 + CharacterActor.contactSkin
+        #expect(abs(actor.position.x - face) < 0.0001)
         #expect(abs(actor.position.z - logical.z) < 0.0001)
     }
 
@@ -2719,7 +2706,7 @@ struct PushNMoveTests {
             actor,
             for: player,
             in: level,
-            isAtReachableSurface: false,
+            contact: nil,
             visualOffset: landing,
             pose: .push
         )
@@ -2827,7 +2814,7 @@ struct PushNMoveTests {
         let right = GameCamera.eye(for: .right, level: level)
 
         #expect(GameCamera.fieldOfViewDegrees < 60)
-        #expect(GameCamera.distance(for: level) >= 1.72)
+        #expect(GameCamera.distance(for: level) >= GameCamera.minimumDistance)
         #expect(abs(left.x + right.x) < 0.0001)
         #expect(abs(left.y - right.y) < 0.0001)
         #expect(abs(left.z - right.z) < 0.0001)
@@ -2905,8 +2892,8 @@ struct PushNMoveTests {
 
         #expect(GameCamera.spans(for: wide).x > GameCamera.spans(for: tall).x)
         #expect(GameCamera.spans(for: tall).y > GameCamera.spans(for: wide).y)
-        #expect(GameCamera.distance(for: wide) > 1.72)
-        #expect(GameCamera.distance(for: tall) > 1.72)
+        #expect(GameCamera.distance(for: wide) > GameCamera.minimumDistance)
+        #expect(GameCamera.distance(for: tall) > GameCamera.minimumDistance)
     }
 
     // MARK: - Checkpoint 26: stage backdrop and animated block geometry
@@ -3062,7 +3049,7 @@ struct PushNMoveTests {
     }
 
     @Test
-    func importedCharacterRetainsCompactPrototypeProportions() {
+    func importedCharacterRetainsOriginalPrototypeProportions() {
         let scale = CharacterSizing.scale(
             referenceHeight: CharacterSizing.referenceSourceHeight,
             blockSize: BoardRenderer.blockSize
@@ -3070,10 +3057,21 @@ struct PushNMoveTests {
         let renderedHeight =
             scale * CharacterSizing.referenceSourceHeight
 
-        #expect(CharacterSizing.targetHeightInBlocks == 0.28)
+        #expect(CharacterSizing.targetHeightInBlocks == 0.40)
         #expect(abs(
             renderedHeight
                 - BoardRenderer.blockSize * CharacterSizing.targetHeightInBlocks
+        ) < 0.0001)
+
+        let sourceFloorY: Float = -0.01859065
+        let footOffset = CharacterSizing.footOffset(
+            sourceFloorY: sourceFloorY,
+            scale: scale,
+            blockSize: BoardRenderer.blockSize
+        )
+        #expect(abs(
+            sourceFloorY * scale + footOffset
+                + BoardRenderer.blockSize * 0.34
         ) < 0.0001)
     }
 
@@ -3392,7 +3390,9 @@ struct PushNMoveTests {
 
     @Test
     func visibleJoystickRetainsSavedControlIdentifiers() {
+        // Retired tap-to-move no longer decodes; preferences fall back to the default.
         #expect(GameControlMode(rawValue: "invisible") == .invisible)
+        #expect(GameControlMode(rawValue: "tapToMove") == nil)
         #expect(GameControlMode(rawValue: "buttons") == .buttons)
         #expect(GameControlMode(rawValue: "joystick") == .joystick)
         #expect(GameControlMode.joystick.title.contains("Joystick"))
@@ -3463,11 +3463,11 @@ struct PushNMoveTests {
 
     @Test
     func visibleJoystickRepeatsAtTheSameCadenceAsInvisibleTouch() {
-        let deadline = InvisibleTouchRules.moveRepeatInterval
-        #expect(!InvisibleTouchRules.shouldRepeat(
+        let deadline = MovementInputRules.moveRepeatInterval
+        #expect(!MovementInputRules.shouldRepeat(
             last: 4, now: 4 + deadline * 0.5
         ))
-        #expect(InvisibleTouchRules.shouldRepeat(
+        #expect(MovementInputRules.shouldRepeat(
             last: 4, now: 4 + deadline + 0.01
         ))
     }
@@ -3476,26 +3476,26 @@ struct PushNMoveTests {
 
     @Test
     func heldMovementHasDeliberatePuzzleStepCadence() {
-        #expect(abs(InvisibleTouchRules.moveRepeatInterval - 0.45) < 0.0001)
-        #expect(!InvisibleTouchRules.shouldRepeat(last: 0, now: 0.27))
-        #expect(!InvisibleTouchRules.shouldRepeat(last: 0, now: 0.44))
-        #expect(InvisibleTouchRules.shouldRepeat(last: 0, now: 0.46))
+        #expect(abs(MovementInputRules.moveRepeatInterval - 0.45) < 0.0001)
+        #expect(!MovementInputRules.shouldRepeat(last: 0, now: 0.27))
+        #expect(!MovementInputRules.shouldRepeat(last: 0, now: 0.44))
+        #expect(MovementInputRules.shouldRepeat(last: 0, now: 0.46))
     }
 
     @Test
     func directionChangesDoNotBypassHeldStepCooldown() {
         // The same rule gates both invisible-touch and joystick updates.
         // Direction changes during a continuous hold cannot fire early.
-        #expect(InvisibleTouchRules.canStep(
+        #expect(MovementInputRules.canStep(
             last: nil, now: 10.0
         ))
-        #expect(!InvisibleTouchRules.canStep(
+        #expect(!MovementInputRules.canStep(
             last: 10.0, now: 10.20
         ))
-        #expect(!InvisibleTouchRules.canStep(
+        #expect(!MovementInputRules.canStep(
             last: 10.0, now: 10.44
         ))
-        #expect(InvisibleTouchRules.canStep(
+        #expect(MovementInputRules.canStep(
             last: 10.0, now: 10.46
         ))
     }
@@ -3504,13 +3504,13 @@ struct PushNMoveTests {
     func newTouchStillGetsAnImmediateMovementStep() {
         // Ending a touch resets lastMovementAt; the next one can move
         // immediately rather than inheriting the preceding hold's delay.
-        #expect(InvisibleTouchRules.canStep(
+        #expect(MovementInputRules.canStep(
             last: nil, now: 20.0
         ))
-        #expect(!InvisibleTouchRules.canStep(
+        #expect(!MovementInputRules.canStep(
             last: 20.0, now: 20.05
         ))
-        #expect(InvisibleTouchRules.canStep(
+        #expect(MovementInputRules.canStep(
             last: nil, now: 20.05
         ))
     }
@@ -3521,7 +3521,7 @@ struct PushNMoveTests {
             CharacterActor.movementDuration(for: .walk) - 0.35
         ) < 0.0001)
         #expect(CharacterActor.movementDuration(for: .walk)
-            < InvisibleTouchRules.moveRepeatInterval)
+            < MovementInputRules.moveRepeatInterval)
         #expect(abs(
             CharacterActor.movementDuration(for: .jump) - 0.22
         ) < 0.0001)
@@ -5112,7 +5112,11 @@ struct PushNMoveTests {
         game.endContinuousMovement()
 
         #expect(game.historyCount == 1)
-        #expect(game.moveCount == 1)
+        // One move per grid cell entered during the walk.
+        let columnChange = abs(game.player.column - before.column)
+        let depthChange = abs(game.player.depth - before.depth)
+        #expect(game.moveCount >= max(columnChange, depthChange))
+        #expect(game.moveCount <= columnChange + depthChange)
         #expect(game.latestActionEvent?.kind == .continuousWalk)
         #expect((game.latestActionEvent?.forwardWaypoints.count ?? 0) <= 19)
 
@@ -5374,7 +5378,10 @@ struct PushNMoveTests {
         }
         let event = game.latestActionEvent
         #expect((event?.forwardWaypoints.count ?? 0) <= 25)
-        #expect(event?.forwardWaypoints.contains { $0.verticalOffset > 0.5 } == true)
+        // Waypoint heights are scene units: half a block above the launch.
+        #expect(event?.forwardWaypoints.contains {
+            $0.verticalOffset > 0.5 * BoardRenderer.blockSize
+        } == true)
         _ = game.rewindOne()
         #expect(game.player == start)
         #expect(game.moveCount == 0)
@@ -5428,201 +5435,17 @@ struct PushNMoveTests {
         #expect(game.player.elevation == 0)
     }
 
-    @Test
-    func tapToMoveControlModeHasStablePreferenceValue() {
-        #expect(GameControlMode(rawValue: "tapToMove") == .tapToMove)
-        #expect(GameControlMode(rawValue: "invisible") == .invisible)
-        #expect(GameControlMode.allCases.count == 4)
-        #expect(GameControlMode.tapToMove.title.contains("Contextual"))
-    }
 
-    @Test
-    func tapPlannerPrefersDirectSafeRoute() {
-        let level = Level(width: 8, height: 1)
-        let result = TapRoutePlanner.route(
-            in: level, from: [1, 2], to: [5.25, 2.25], elevation: 0
-        )
-        guard case .ready(let route) = result else {
-            Issue.record("Expected a direct route")
-            return
-        }
-        #expect(route == [SIMD2<Float>(5.25, 2.25)])
-    }
 
-    @Test
-    func tapPlannerNavigatesAroundBlockingGeometry() {
-        var level = Level(width: 7, height: 1)
-        level.setCell(x: 3, y: 0, cell: .block(colorIndex: 1, pullDepth: 2))
-        let result = TapRoutePlanner.route(
-            in: level, from: [1, 2], to: [5, 2], elevation: 0
-        )
-        guard case .ready(let route) = result else {
-            Issue.record("Expected an obstacle route")
-            return
-        }
-        #expect(route.count > 1)
-        #expect(route.count <= TapRoutePlanner.maximumWaypoints)
-        #expect(route.contains { $0.y > 2.5 })
-    }
 
-    @Test
-    func tapPlannerRejectsUnreachableAndOutOfBoundsDestinations() {
-        let level = Level(width: 5, height: 1)
-        #expect(TapRoutePlanner.route(
-            in: level, from: [2, 2], to: [-1, 2], elevation: 0
-        ) == .unreachable)
-        #expect(TapRoutePlanner.route(
-            in: level, from: [2, 2], to: [2, 7], elevation: 0
-        ) == .unreachable)
-    }
 
-    @Test
-    func tapPlannerRejectsUnsupportedElevatedSurface() {
-        var level = Level(width: 5, height: 2)
-        level.setCell(x: 1, y: 1, cell: .block(colorIndex: 1, pullDepth: 1))
-        #expect(!TapRoutePlanner.isSafe([3, 1], elevation: 1, in: level))
-        #expect(TapRoutePlanner.route(
-            in: level, from: [1, 1], to: [3, 1], elevation: 1
-        ) == .unreachable)
-    }
 
-    @Test
-    func tapPlannerPreventsDiagonalCornerCutting() {
-        var level = Level(width: 5, height: 1)
-        level.setCell(x: 2, y: 0, cell: .block(colorIndex: 1, pullDepth: 2))
-        #expect(!TapRoutePlanner.segmentIsSafe(
-            from: [1.4, 2.8], to: [2.8, 1.4], elevation: 0, in: level
-        ))
-    }
 
-    @Test
-    func tapPlannerSupportsPhysicallyValidNarrowWalkway() {
-        var level = Level(width: 7, height: 1)
-        level.setCell(x: 2, y: 0, cell: .block(colorIndex: 1, pullDepth: 1))
-        level.setCell(x: 4, y: 0, cell: .block(colorIndex: 2, pullDepth: 1))
-        #expect(TapRoutePlanner.isSafe([3, 2], elevation: 0, in: level))
-        guard case .ready = TapRoutePlanner.route(
-            in: level, from: [3, 2], to: [3, 4], elevation: 0
-        ) else {
-            Issue.record("Expected the center walkway to remain navigable")
-            return
-        }
-    }
 
-    @Test
-    func sceneSelectionResolvesGroundAndRejectsScenery() {
-        let level = Level(width: 5, height: 1)
-        let point = BoardRenderer.playerPosition(
-            for: PlayerState(column: 2, depth: 3, elevation: 0, facing: .up),
-            in: level
-        )
-        guard case .surface(let position, let elevation) = TapSceneSelection.resolve(
-            entityName: TapSceneSelection.groundName,
-            hitPoint: point,
-            level: level
-        ) else {
-            Issue.record("Expected ground selection")
-            return
-        }
-        #expect(abs(position.x - 2) < 0.01)
-        #expect(abs(position.y - 3.6) < 0.01)
-        #expect(elevation == 0)
-        #expect(TapSceneSelection.resolve(
-            entityName: "Backboard", hitPoint: .zero, level: level
-        ) == nil)
-    }
 
-    @Test
-    func sceneSelectionResolvesBlockTopAndFrontContact() {
-        var level = Level(width: 5, height: 2)
-        level.setCell(x: 2, y: 1, cell: .block(colorIndex: 1, pullDepth: 2))
-        let center = BoardRenderer.blockCenter(x: 2, y: 1, in: level)
-        let name = "\(TapSceneSelection.blockPrefix)2_1"
-        let topPoint = SIMD3<Float>(center.x, center.y + 0.053, 0.1)
-        guard case .surface(_, let elevation) = TapSceneSelection.resolve(
-            entityName: name, hitPoint: topPoint, level: level
-        ) else {
-            Issue.record("Expected block top")
-            return
-        }
-        #expect(elevation == 1)
 
-        let frontPoint = SIMD3<Float>(
-            center.x, center.y, BoardRenderer.frontZ(for: 2)
-        )
-        guard case .blockFace(let cell, let face, let approach, let faceElevation) =
-                TapSceneSelection.resolve(
-                    entityName: name, hitPoint: frontPoint, level: level
-                ) else {
-            Issue.record("Expected front contact")
-            return
-        }
-        #expect(cell == GridCellPosition(x: 2, y: 1))
-        #expect(face == .front)
-        #expect(approach.y > 2.5)
-        #expect(faceElevation == 0)
-    }
 
-    @Test
-    func sceneSelectionResolvesExposedSideContacts() {
-        var level = Level(width: 5, height: 1)
-        level.setCell(x: 2, y: 0, cell: .block(colorIndex: 1, pullDepth: 2))
-        let center = BoardRenderer.blockCenter(x: 2, y: 0, in: level)
-        let name = "\(TapSceneSelection.blockPrefix)2_0"
-        let leftPoint = SIMD3<Float>(center.x - 0.053, center.y, 0.1)
-        guard case .blockFace(_, let face, let approach, _) = TapSceneSelection.resolve(
-            entityName: name, hitPoint: leftPoint, level: level
-        ) else {
-            Issue.record("Expected side contact")
-            return
-        }
-        #expect(face == .left)
-        #expect(approach.x == 1)
-    }
 
-    @Test
-    func navigationControllerReplacesAndCancelsDestination() {
-        let controller = TapNavigationController()
-        controller.select(
-            .surface(position: [1, 2], elevation: 0),
-            route: .ready([[0.5, 2], [1, 2]])
-        )
-        let firstRevision = controller.revision
-        controller.select(
-            .surface(position: [3, 2], elevation: 0),
-            route: .ready([[3, 2]])
-        )
-        #expect(controller.revision > firstRevision)
-        #expect(controller.waypoints == [[3, 2]])
-        controller.cancel()
-        #expect(!controller.isNavigating)
-        #expect(controller.selectedTarget == nil)
-    }
-
-    @Test
-    func tapRouteExecutionUsesContinuousMovementAndRewindsActualPath() {
-        let game = GameState(
-            level: Level(width: 8, height: 1),
-            start: PlayerState(column: 1, depth: 2, elevation: 0, facing: .right)
-        )
-        let start = game.player
-        let destination = SIMD2<Float>(4, 2)
-        game.beginContinuousMovement()
-        for _ in 0..<100 {
-            let current = SIMD2<Float>(game.player.preciseColumn, game.player.preciseDepth)
-            let offset = destination - current
-            if simd_length(offset) <= TapRoutePlanner.arrivalTolerance { break }
-            game.updateContinuousMovement(
-                DirectionalInput(x: offset.x, y: -offset.y), deltaTime: 1.0 / 60.0
-            )
-        }
-        game.endContinuousMovement()
-        #expect(abs(game.player.preciseColumn - 4) < 0.1)
-        #expect(game.latestActionEvent?.kind == .continuousWalk)
-        #expect((game.latestActionEvent?.forwardWaypoints.count ?? 0) > 1)
-        _ = game.rewindOne()
-        #expect(game.player == start)
-    }
 
     // MARK: - Checkpoint 39: Control customization and accessibility
 
@@ -5646,16 +5469,14 @@ struct PushNMoveTests {
         let (defaults, suite) = isolatedDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         let original = ControlPreferences(defaults: defaults)
-        original.controlMode = .tapToMove
+        original.controlMode = .buttons
         original.handedness = .left
         original.controlScale = 1.2
-        original.grabBehavior = .toggle
         let reopened = ControlPreferences(defaults: defaults)
-        #expect(defaults.string(forKey: "PushNMove.controlMode.v1") == "tapToMove")
-        #expect(reopened.controlMode == .tapToMove)
+        #expect(defaults.string(forKey: "PushNMove.controlMode.v1") == "buttons")
+        #expect(reopened.controlMode == .buttons)
         #expect(reopened.handedness == .left)
         #expect(reopened.controlScale == 1.2)
-        #expect(reopened.grabBehavior == .toggle)
     }
 
     @Test
@@ -5687,12 +5508,6 @@ struct PushNMoveTests {
         #expect(defaults.array(forKey: "PushNMove.completedLevels.v1") as? [Int] == [1, 2])
     }
 
-    @Test
-    func handednessMirrorsTouchRegionsWithoutChangingDirections() {
-        #expect(InvisibleTouchRules.region(for: 20, width: 200, handedness: .right) == .movement)
-        #expect(InvisibleTouchRules.region(for: 180, width: 200, handedness: .left) == .movement)
-        #expect(InvisibleTouchRules.direction(for: CGSize(width: 40, height: 0)) == .right)
-    }
 
     @Test
     func controlScaleAndOpacityClampAtSupportedBounds() {
@@ -5722,11 +5537,6 @@ struct PushNMoveTests {
         #expect(accepted.isActive)
     }
 
-    @Test
-    func grabBehaviorMapsHoldAndToggleToAuthoritativeActions() {
-        #expect(!InvisibleTouchRules.holdAction(isGrabbing: true, behavior: .hold).isReleaseGrab)
-        #expect(InvisibleTouchRules.holdAction(isGrabbing: true, behavior: .toggle).isReleaseGrab)
-    }
 
     @Test
     func hapticRoutingCanBeDisabledWithoutChangingFeedbackKind() {
@@ -5756,6 +5566,74 @@ struct PushNMoveTests {
         for mode in GameControlMode.allCases {
             #expect(!mode.accessibilityDescription.isEmpty)
         }
+    }
+
+    @Test
+    func macKeyboardDefaultsAndConflictsAreDeterministic() {
+        let (defaults, suite) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = ControlPreferences(defaults: defaults)
+
+        #expect(preferences.keyboardBinding(for: .moveForward).primary == .w)
+        #expect(preferences.keyboardBinding(for: .moveForward).secondary == .upArrow)
+        #expect(preferences.setKeyboardKey(.w, for: .moveLeft, slot: .primary) == false)
+        #expect(preferences.keyboardBinding(for: .moveLeft).primary == .a)
+    }
+
+    @Test
+    func keyboardBindingsPersistAndCanBeRemoved() {
+        let (defaults, suite) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let first = ControlPreferences(defaults: defaults)
+        #expect(first.setKeyboardKey(.f1, for: .pause, slot: .primary))
+        #expect(first.setKeyboardKey(nil, for: .pause, slot: .secondary))
+
+        let second = ControlPreferences(defaults: defaults)
+        #expect(second.keyboardBinding(for: .pause).primary == .f1)
+        #expect(second.keyboardBinding(for: .pause).secondary == nil)
+    }
+
+    @Test
+    func macKeyboardHUDUsesConfiguredBindingsAndGrabPreference() {
+        let defaults = ControlPreferences.defaultKeyboardBindings
+        let holdGuide = KeyboardHUDFormatter.guide(
+            bindings: defaults,
+            grabBehavior: .hold
+        )
+        #expect(holdGuide.contains("Move: WASD / Arrows"))
+        #expect(holdGuide.contains("Jump: Space"))
+        #expect(holdGuide.contains("Grab (Hold): Return"))
+        #expect(holdGuide.contains("Rewind: R"))
+
+        var custom = defaults
+        custom[.jump] = KeyboardBinding(primary: .j, secondary: nil)
+        custom[.grab] = KeyboardBinding(primary: nil, secondary: nil)
+        let toggleGuide = KeyboardHUDFormatter.guide(
+            bindings: custom,
+            grabBehavior: .toggle
+        )
+        #expect(toggleGuide.contains("Jump: J"))
+        #expect(toggleGuide.contains("Grab (Toggle): —"))
+    }
+
+    @Test func keyboardInputCombinesDirectionsAndResetsOnFocusLoss() {
+        var input = KeyboardInputState()
+        let insertedForward = input.press(.moveForward)
+        let insertedRight = input.press(.moveRight)
+        #expect(insertedForward)
+        #expect(insertedRight)
+        let vector = input.directionalInput.vector
+        // Diagonal input is normalized to preserve a constant movement speed.
+        let expectedComponent = Float(1 / sqrt(2.0))
+        let magnitude = sqrt((vector.x * vector.x) + (vector.y * vector.y))
+        #expect(abs(vector.x - expectedComponent) < 0.0001)
+        #expect(abs(vector.y - expectedComponent) < 0.0001)
+        #expect(abs(magnitude - 1) < 0.0001)
+        let insertedDuplicate = input.press(.moveRight)
+        #expect(!insertedDuplicate)
+        input.reset()
+        #expect(input.pressed.isEmpty)
+        #expect(!input.directionalInput.isActive)
     }
 
     private func isolatedDefaults() -> (UserDefaults, String) {

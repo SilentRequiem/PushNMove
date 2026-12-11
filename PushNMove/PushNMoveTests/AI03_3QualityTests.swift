@@ -32,23 +32,80 @@ struct AI03_3QualityTests {
         #expect(shared.level.cell(x: 3, y: 0)?.colorIndex == 5)
     }
 
-    @Test func semanticFlowerUsesObservedColorPaletteAndTwelveByTwelveArtwork() {
-        let pink = ImagePixel(red: 235, green: 35, blue: 170, alpha: 255)
-        let yellow = ImagePixel(red: 245, green: 205, blue: 35, alpha: 255)
-        let green = ImagePixel(red: 30, green: 165, blue: 45, alpha: 255)
-        let image = ImagePixelBuffer(width: 12, height: 12, pixels: (0..<144).map {
-            $0 % 3 == 0 ? pink : ($0 % 3 == 1 ? yellow : green)
-        })
-        let concept = RecognizedImageConcept(label: "flower garden", confidence: 0.9, family: .flower, source: "test")
-        var settings = ImagePuzzleSettings()
-        settings.gridWidth = 12
-        settings.gridHeight = 12
-        let result = SemanticPuzzleGenerator().generate(concept: concept, source: image, settings: settings, variationSeed: 3)
-        #expect(result.draft.level.width == 12)
-        #expect(result.draft.level.height == 12)
-        #expect(result.draft.level.palette.count >= 5)
-        #expect(result.draft.level.cells.filter(\.isOccupied).count > 30)
-        #expect(result.validation == .structurallyValidSolvabilityNotChecked)
+
+    @Test func maximumQRColorIndexRoundTrips() throws {
+        var level = Level(width: 8, height: 8)
+        level.palette = (0..<15).map {
+            LevelColor(red: UInt8($0), green: 100, blue: 200)
+        }
+        level.setCell(x: 3, y: 0, cell: .block(colorIndex: 14))
+        level.setCell(x: 3, y: 7, cell: .block(colorIndex: 14))
+
+        let saved = SavedCustomLevel(
+            id: UUID(),
+            name: "Maximum QR Color",
+            level: level,
+            goalColumn: 3,
+            savedAt: Date()
+        )
+
+        let decoded = try LevelShareCodec.decode(
+            LevelShareCodec.encode(saved)
+        )
+
+        #expect(decoded.level == saved.level)
+    }
+
+    @Test func unsupportedQRColorsPreserveNativeFile() throws {
+        for index in [15, 16] {
+            var level = Level(width: 8, height: 8)
+            level.palette = (0..<17).map {
+                LevelColor(red: UInt8($0), green: 100, blue: 200)
+            }
+            level.setCell(x: 3, y: 0, cell: .block(colorIndex: UInt8(index)))
+            level.setCell(x: 3, y: 7, cell: .block(colorIndex: UInt8(index)))
+
+            let saved = SavedCustomLevel(
+                id: UUID(),
+                name: "Extended RGB",
+                level: level,
+                goalColumn: 3,
+                savedAt: Date()
+            )
+
+            #expect(throws: LevelShareError.unsupportedColorIndex) {
+                _ = try LevelShareCodec.encode(saved)
+            }
+
+            let native = try LevelFileCodec.decode(
+                LevelFileCodec.encode(saved)
+            )
+
+            #expect(native.level == saved.level)
+        }
+    }
+
+    @Test func oversizedQRPayloadIsRejected() throws {
+        var level = Level(width: 8, height: 8)
+        level.palette = (0..<200).map {
+            LevelColor(red: UInt8($0), green: 100, blue: 200)
+        }
+        level.setCell(x: 3, y: 0, cell: .block(colorIndex: 0))
+        level.setCell(x: 3, y: 7, cell: .block(colorIndex: 0))
+
+        let saved = SavedCustomLevel(
+            id: UUID(),
+            name: "Large Palette",
+            level: level,
+            goalColumn: 3,
+            savedAt: Date()
+        )
+
+        #expect(saved.isValid)
+
+        #expect(throws: LevelShareError.codeTooLong) {
+            _ = try LevelShareCodec.encode(saved)
+        }
     }
 
     @Test func allEXIFOrientationsDecodeWithoutLosingAsymmetricDimensions() throws {
@@ -59,6 +116,31 @@ struct AI03_3QualityTests {
             #expect(decoded.height > 0)
             #expect(decoded.pixels.contains { $0.red > 180 } || decoded.pixels.contains { $0.blue > 180 })
         }
+    }
+
+    @Test func decodedImagesKeepTheirTopAtTheTop() throws {
+        // 8×8 PNG: top half red, bottom half blue.
+        let width = 8, height = 8
+        var bytes: [UInt8] = []
+        for y in 0..<height {
+            for _ in 0..<width { bytes += y < height / 2 ? [230, 20, 20, 255] : [20, 20, 230, 255] }
+        }
+        let provider = try #require(CGDataProvider(data: Data(bytes) as CFData))
+        let image = try #require(CGImage(
+            width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+        ))
+        let data = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, nil)
+        #expect(CGImageDestinationFinalize(destination))
+        let decoded = try ImagePuzzleImageProcessor().decode(data as Data, maximumDimension: 64)
+        let top = decoded[decoded.width / 2, 0]
+        let bottom = decoded[decoded.width / 2, decoded.height - 1]
+        #expect(top.red > top.blue, "top row should be red")
+        #expect(bottom.blue > bottom.red, "bottom row should be blue")
     }
 
     private func asymmetricJPEG(orientation: Int) throws -> Data {

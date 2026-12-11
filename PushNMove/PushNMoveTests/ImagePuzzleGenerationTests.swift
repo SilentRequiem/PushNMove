@@ -157,6 +157,52 @@ struct ImagePuzzleGenerationTests {
         #expect(decoded.height == 4)
     }
 
+    @Test func photoTransferFailureClearsProcessingState() {
+        let model = ImagePuzzleGeneratorModel()
+        model.isProcessing = true
+
+        model.failImport("Photos could not provide the selected image.")
+
+        #expect(!model.isProcessing)
+        #expect(model.errorMessage == "Photos could not provide the selected image.")
+        #expect(model.status == "Photo Library transfer failed.")
+    }
+
+    @Test func highEntropy1024SourceTerminatesAtRequestedGridSizes() {
+        let image = ImagePixelBuffer(
+            width: 1_024,
+            height: 1_024,
+            pixels: (0..<(1_024 * 1_024)).map { index in
+                let x = index % 1_024
+                let y = index / 1_024
+                return ImagePixel(
+                    red: UInt8(x % 256),
+                    green: UInt8(y % 256),
+                    blue: UInt8((x + y) % 256),
+                    alpha: 255
+                )
+            }
+        )
+
+        for gridSize in [8, 12, 16] {
+            var settings = ArtworkConversionSettings()
+            settings.longSide = gridSize
+            settings.maximumColors = 5
+            settings.removeBackground = false
+            settings.cleansNoise = false
+
+            let startedAt = Date()
+            let artwork = ArtworkImageConverter().convert(image, subjectMask: nil, settings: settings)
+            let duration = Date().timeIntervalSince(startedAt)
+            print("[ArtworkConversionTest] grid=\(gridSize)x\(gridSize) duration=\(String(format: "%.2f", duration))s")
+
+            #expect(artwork.width > 0)
+            #expect(artwork.height > 0)
+            #expect(artwork.distinctColors.count <= settings.maximumColors)
+            #expect(duration < 10)
+        }
+    }
+
     private let red = ImagePixel(red: 230, green: 35, blue: 45, alpha: 255)
     private let blue = ImagePixel(red: 35, green: 95, blue: 230, alpha: 255)
     private let green = ImagePixel(red: 35, green: 210, blue: 80, alpha: 255)

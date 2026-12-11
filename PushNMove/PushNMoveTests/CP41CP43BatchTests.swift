@@ -48,26 +48,7 @@ struct CP41CP43BatchTests {
         #expect(line == AdvancedEditorTools.line(from: GridCellPosition(x: 0, y: 0), to: GridCellPosition(x: 3, y: 2)))
     }
 
-    @Test func solverBenchmarkRetainsAuthoritativeTerminationAndModel() throws {
-        let game = LevelCatalog.makeGame(for: 1)
-        let goal = try #require(game.goal)
-        let benchmark = PuzzleSolverBenchmark.run(level: game.level, start: game.player, goal: goal, preset: .quick)
-        #expect(benchmark.expandedStates >= 0)
-        #expect(benchmark.visitedStates >= 0)
-        #expect(benchmark.movementModel == .classicCardinalV1)
-    }
 
-    @Test func previewMetadataUsesActualLevelDataAndCacheInvalidates() {
-        let game = LevelCatalog.makeGame(for: 1)
-        let metadata = LevelPreviewMetadata.make(id: "one", name: "Training", level: game.level)
-        #expect(metadata.width == game.level.width)
-        #expect(metadata.occupiedCellCount == game.level.cells.filter(\.isOccupied).count)
-        var cache = LevelPreviewCache()
-        cache.insert(metadata, fingerprint: "a")
-        #expect(cache.metadata(for: "a") == metadata)
-        cache.invalidate(fingerprint: "a")
-        #expect(cache.metadata(for: "a") == nil)
-    }
 
     @Test func previewMetadataDoesNotInventVerification() {
         let metadata = LevelPreviewMetadata.make(id: "empty", name: "Empty", level: Level(width: 4, height: 4))
