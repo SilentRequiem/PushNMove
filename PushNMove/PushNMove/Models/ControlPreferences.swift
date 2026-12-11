@@ -18,6 +18,122 @@ enum GrabInputBehavior: String, CaseIterable, Identifiable, Codable {
     var title: String { self == .hold ? "Hold to grab" : "Toggle grab" }
 }
 
+enum PushNMovePlatform {
+    static var isRunningOnMac: Bool { ProcessInfo.processInfo.isiOSAppOnMac }
+}
+
+enum KeyboardGameplayAction: String, CaseIterable, Codable, Identifiable {
+    case moveForward
+    case moveBackward
+    case moveLeft
+    case moveRight
+    case jump
+    case grab
+    case rewind
+    case pause
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .moveForward: "Move forward"
+        case .moveBackward: "Move backward"
+        case .moveLeft: "Move left"
+        case .moveRight: "Move right"
+        case .jump: "Jump"
+        case .grab: "Grab / Release"
+        case .rewind: "Rewind"
+        case .pause: "Pause"
+        }
+    }
+}
+
+enum KeyboardKey: String, CaseIterable, Codable, Identifiable {
+    case a, b, c, d, e, f, g, h, i, j, k, l, m
+    case n, o, p, q, r, s, t, u, v, w, x, y, z
+    case zero, one, two, three, four, five, six, seven, eight, nine
+    case upArrow, downArrow, leftArrow, rightArrow
+    case space, returnKey, escape, tab, delete, pageUp, pageDown, home, end
+    case f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .upArrow: "Up Arrow"
+        case .downArrow: "Down Arrow"
+        case .leftArrow: "Left Arrow"
+        case .rightArrow: "Right Arrow"
+        case .space: "Space"
+        case .returnKey: "Return"
+        case .escape: "Escape"
+        case .tab: "Tab"
+        case .delete: "Delete"
+        case .pageUp: "Page Up"
+        case .pageDown: "Page Down"
+        case .home: "Home"
+        case .end: "End"
+        case .f1: "F1"; case .f2: "F2"; case .f3: "F3"; case .f4: "F4"
+        case .f5: "F5"; case .f6: "F6"; case .f7: "F7"; case .f8: "F8"
+        case .f9: "F9"; case .f10: "F10"; case .f11: "F11"; case .f12: "F12"
+        default: rawValue.uppercased()
+        }
+    }
+
+    /// The characters reported by SwiftUI's hardware keyboard events.
+    var eventCharacters: String {
+        switch self {
+        case .a: "a"; case .b: "b"; case .c: "c"; case .d: "d"; case .e: "e"
+        case .f: "f"; case .g: "g"; case .h: "h"; case .i: "i"; case .j: "j"
+        case .k: "k"; case .l: "l"; case .m: "m"; case .n: "n"; case .o: "o"
+        case .p: "p"; case .q: "q"; case .r: "r"; case .s: "s"; case .t: "t"
+        case .u: "u"; case .v: "v"; case .w: "w"; case .x: "x"; case .y: "y"; case .z: "z"
+        case .zero: "0"; case .one: "1"; case .two: "2"; case .three: "3"; case .four: "4"
+        case .five: "5"; case .six: "6"; case .seven: "7"; case .eight: "8"; case .nine: "9"
+        case .upArrow: "\u{F700}"; case .downArrow: "\u{F701}"; case .leftArrow: "\u{F702}"; case .rightArrow: "\u{F703}"
+        case .space: " "; case .returnKey: "\r"; case .escape: "\u{1B}"; case .tab: "\t"
+        case .delete: "\u{8}"; case .pageUp: "\u{F72C}"; case .pageDown: "\u{F72D}"; case .home: "\u{F729}"; case .end: "\u{F72B}"
+        case .f1: "\u{F704}"; case .f2: "\u{F705}"; case .f3: "\u{F706}"; case .f4: "\u{F707}"
+        case .f5: "\u{F708}"; case .f6: "\u{F709}"; case .f7: "\u{F70A}"; case .f8: "\u{F70B}"
+        case .f9: "\u{F70C}"; case .f10: "\u{F70D}"; case .f11: "\u{F70E}"; case .f12: "\u{F70F}"
+        }
+    }
+}
+
+struct KeyboardBinding: Codable, Equatable {
+    var primary: KeyboardKey?
+    var secondary: KeyboardKey?
+
+    var keys: [KeyboardKey] { [primary, secondary].compactMap { $0 } }
+}
+
+/// Pure keyboard state used by the Mac input layer. Keeping this separate from
+/// the view makes simultaneous keys and focus-loss cleanup deterministic.
+struct KeyboardInputState: Equatable {
+    private(set) var pressed: Set<KeyboardGameplayAction> = []
+
+    mutating func press(_ action: KeyboardGameplayAction) -> Bool {
+        pressed.insert(action).inserted
+    }
+
+    mutating func release(_ action: KeyboardGameplayAction) {
+        pressed.remove(action)
+    }
+
+    mutating func reset() {
+        pressed.removeAll()
+    }
+
+    var directionalInput: DirectionalInput {
+        var vector = SIMD2<Float>.zero
+        if pressed.contains(.moveForward) { vector.y += 1 }
+        if pressed.contains(.moveBackward) { vector.y -= 1 }
+        if pressed.contains(.moveLeft) { vector.x -= 1 }
+        if pressed.contains(.moveRight) { vector.x += 1 }
+        return DirectionalInput(vector: vector)
+    }
+}
+
 @MainActor
 @Observable
 final class ControlPreferences {
@@ -26,7 +142,7 @@ final class ControlPreferences {
         static let controlOpacity = 0.4...1.0
         static let analogSensitivity = 0.6...1.6
         static let analogDeadZone = 0.05...0.45
-        static let audioVolume = 0.0...1.0
+        static let musicVolume = 0.0...1.0
     }
 
     enum Keys {
@@ -41,12 +157,10 @@ final class ControlPreferences {
         static let hapticsEnabled = "PushNMove.controls.haptics.v1"
         static let reducedDecorativeMotion = "PushNMove.controls.reducedMotion.v1"
         static let nonColorIdentifiers = "PushNMove.controls.nonColorIdentifiers.v1"
-        static let controllerEnabled = "PushNMove.controller.enabled.v1"
-        static let controllerHidesTouch = "PushNMove.controller.hidesTouch.v1"
-        static let masterVolume = "PushNMove.audio.master.v1"
-        static let musicVolume = "PushNMove.audio.music.v1"
-        static let soundEffectsVolume = "PushNMove.audio.sfx.v1"
-        static let audioMuted = "PushNMove.audio.muted.v1"
+        static let musicEnabled = "PushNMove.music.enabled.v1"
+        static let musicVolume = "PushNMove.music.volume.v1"
+        static let keyboardBindings = "PushNMove.keyboard.bindings.v1"
+        static let keyboardEnabled = "PushNMove.keyboard.enabled.v1"
     }
 
     static let defaultControlMode = GameControlMode.invisible
@@ -60,12 +174,18 @@ final class ControlPreferences {
     static let defaultHapticsEnabled = true
     static let defaultReducedDecorativeMotion = false
     static let defaultNonColorIdentifiers = false
-    static let defaultControllerEnabled = true
-    static let defaultControllerHidesTouch = false
-    static let defaultMasterVolume = 0.8
-    static let defaultMusicVolume = 0.55
-    static let defaultSoundEffectsVolume = 0.8
-    static let defaultAudioMuted = false
+    static let defaultMusicEnabled = true
+    static let defaultMusicVolume = 0.7
+    nonisolated static let defaultKeyboardBindings: [KeyboardGameplayAction: KeyboardBinding] = [
+        .moveForward: KeyboardBinding(primary: .w, secondary: .upArrow),
+        .moveBackward: KeyboardBinding(primary: .s, secondary: .downArrow),
+        .moveLeft: KeyboardBinding(primary: .a, secondary: .leftArrow),
+        .moveRight: KeyboardBinding(primary: .d, secondary: .rightArrow),
+        .jump: KeyboardBinding(primary: .space, secondary: nil),
+        .grab: KeyboardBinding(primary: .returnKey, secondary: nil),
+        .rewind: KeyboardBinding(primary: .r, secondary: nil),
+        .pause: KeyboardBinding(primary: .escape, secondary: nil)
+    ]
 
     @ObservationIgnored private let defaults: UserDefaults
     private var storedControlMode: GameControlMode
@@ -79,12 +199,9 @@ final class ControlPreferences {
     private var storedHapticsEnabled: Bool
     private var storedReducedDecorativeMotion: Bool
     private var storedNonColorIdentifiers: Bool
-    private var storedControllerEnabled: Bool
-    private var storedControllerHidesTouch: Bool
-    private var storedMasterVolume: Double
+    private var storedMusicEnabled: Bool
     private var storedMusicVolume: Double
-    private var storedSoundEffectsVolume: Double
-    private var storedAudioMuted: Bool
+    private var storedKeyboardBindings: [KeyboardGameplayAction: KeyboardBinding]
 
     var controlMode: GameControlMode {
         get { storedControlMode }
@@ -130,30 +247,54 @@ final class ControlPreferences {
         get { storedNonColorIdentifiers }
         set { storedNonColorIdentifiers = newValue; defaults.set(newValue, forKey: Keys.nonColorIdentifiers) }
     }
-    var controllerEnabled: Bool {
-        get { storedControllerEnabled }
-        set { storedControllerEnabled = newValue; defaults.set(newValue, forKey: Keys.controllerEnabled) }
-    }
-    var controllerHidesTouch: Bool {
-        get { storedControllerHidesTouch }
-        set { storedControllerHidesTouch = newValue; defaults.set(newValue, forKey: Keys.controllerHidesTouch) }
-    }
-    var masterVolume: Double {
-        get { storedMasterVolume }
-        set { storedMasterVolume = store(newValue, range: Limits.audioVolume, key: Keys.masterVolume) }
+    var musicEnabled: Bool {
+        get { storedMusicEnabled }
+        set { storedMusicEnabled = newValue; defaults.set(newValue, forKey: Keys.musicEnabled) }
     }
     var musicVolume: Double {
         get { storedMusicVolume }
-        set { storedMusicVolume = store(newValue, range: Limits.audioVolume, key: Keys.musicVolume) }
+        set { storedMusicVolume = store(newValue, range: Limits.musicVolume, key: Keys.musicVolume) }
     }
-    var soundEffectsVolume: Double {
-        get { storedSoundEffectsVolume }
-        set { storedSoundEffectsVolume = store(newValue, range: Limits.audioVolume, key: Keys.soundEffectsVolume) }
+
+    var keyboardBindings: [KeyboardGameplayAction: KeyboardBinding] {
+        get { storedKeyboardBindings }
+        set {
+            storedKeyboardBindings = Self.normalizedKeyboardBindings(newValue)
+            if let data = try? JSONEncoder().encode(storedKeyboardBindings) {
+                defaults.set(data, forKey: Keys.keyboardBindings)
+            }
+        }
     }
-    var audioMuted: Bool {
-        get { storedAudioMuted }
-        set { storedAudioMuted = newValue; defaults.set(newValue, forKey: Keys.audioMuted) }
+
+    var keyboardEnabled: Bool {
+        get { PushNMovePlatform.isRunningOnMac && (defaults.object(forKey: Keys.keyboardEnabled) as? Bool ?? true) }
+        set { defaults.set(newValue, forKey: Keys.keyboardEnabled) }
     }
+
+    func keyboardBinding(for action: KeyboardGameplayAction) -> KeyboardBinding {
+        keyboardBindings[action] ?? Self.defaultKeyboardBindings[action]!
+    }
+
+    func conflictingKeyboardActions(for key: KeyboardKey, excluding action: KeyboardGameplayAction) -> [KeyboardGameplayAction] {
+        KeyboardGameplayAction.allCases.filter { candidate in
+            candidate != action && keyboardBinding(for: candidate).keys.contains(key)
+        }
+    }
+
+    func setKeyboardKey(_ key: KeyboardKey?, for action: KeyboardGameplayAction, slot: KeyboardBindingSlot) -> Bool {
+        if let key, !conflictingKeyboardActions(for: key, excluding: action).isEmpty { return false }
+        var binding = keyboardBinding(for: action)
+        switch slot {
+        case .primary: binding.primary = key
+        case .secondary: binding.secondary = key
+        }
+        var updated = keyboardBindings
+        updated[action] = binding
+        keyboardBindings = updated
+        return true
+    }
+
+    func restoreKeyboardDefaults() { keyboardBindings = Self.defaultKeyboardBindings }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -168,12 +309,14 @@ final class ControlPreferences {
         storedHapticsEnabled = Self.storedBool(defaults, key: Keys.hapticsEnabled, fallback: Self.defaultHapticsEnabled)
         storedReducedDecorativeMotion = Self.storedBool(defaults, key: Keys.reducedDecorativeMotion, fallback: Self.defaultReducedDecorativeMotion)
         storedNonColorIdentifiers = Self.storedBool(defaults, key: Keys.nonColorIdentifiers, fallback: Self.defaultNonColorIdentifiers)
-        storedControllerEnabled = Self.storedBool(defaults, key: Keys.controllerEnabled, fallback: Self.defaultControllerEnabled)
-        storedControllerHidesTouch = Self.storedBool(defaults, key: Keys.controllerHidesTouch, fallback: Self.defaultControllerHidesTouch)
-        storedMasterVolume = Self.storedDouble(defaults, key: Keys.masterVolume, fallback: Self.defaultMasterVolume, range: Limits.audioVolume)
-        storedMusicVolume = Self.storedDouble(defaults, key: Keys.musicVolume, fallback: Self.defaultMusicVolume, range: Limits.audioVolume)
-        storedSoundEffectsVolume = Self.storedDouble(defaults, key: Keys.soundEffectsVolume, fallback: Self.defaultSoundEffectsVolume, range: Limits.audioVolume)
-        storedAudioMuted = Self.storedBool(defaults, key: Keys.audioMuted, fallback: Self.defaultAudioMuted)
+        storedMusicEnabled = Self.storedBool(defaults, key: Keys.musicEnabled, fallback: Self.defaultMusicEnabled)
+        storedMusicVolume = Self.storedDouble(defaults, key: Keys.musicVolume, fallback: Self.defaultMusicVolume, range: Limits.musicVolume)
+        if let data = defaults.data(forKey: Keys.keyboardBindings),
+           let decoded = try? JSONDecoder().decode([KeyboardGameplayAction: KeyboardBinding].self, from: data) {
+            storedKeyboardBindings = Self.normalizedKeyboardBindings(decoded)
+        } else {
+            storedKeyboardBindings = Self.defaultKeyboardBindings
+        }
     }
 
     func restoreDefaults() {
@@ -188,12 +331,10 @@ final class ControlPreferences {
         hapticsEnabled = Self.defaultHapticsEnabled
         reducedDecorativeMotion = Self.defaultReducedDecorativeMotion
         nonColorIdentifiers = Self.defaultNonColorIdentifiers
-        controllerEnabled = Self.defaultControllerEnabled
-        controllerHidesTouch = Self.defaultControllerHidesTouch
-        masterVolume = Self.defaultMasterVolume
+        musicEnabled = Self.defaultMusicEnabled
         musicVolume = Self.defaultMusicVolume
-        soundEffectsVolume = Self.defaultSoundEffectsVolume
-        audioMuted = Self.defaultAudioMuted
+        restoreKeyboardDefaults()
+        keyboardEnabled = true
     }
 
     func effectiveReducedMotion(systemReduceMotion: Bool) -> Bool {
@@ -217,6 +358,50 @@ final class ControlPreferences {
         guard defaults.object(forKey: key) != nil else { return fallback }
         return defaults.bool(forKey: key)
     }
+
+    private static func normalizedKeyboardBindings(_ bindings: [KeyboardGameplayAction: KeyboardBinding]) -> [KeyboardGameplayAction: KeyboardBinding] {
+        var result = defaultKeyboardBindings
+        for action in KeyboardGameplayAction.allCases where bindings[action] != nil {
+            result[action] = bindings[action]
+        }
+        return result
+    }
+}
+
+nonisolated enum KeyboardHUDFormatter {
+    static func guide(
+        bindings: [KeyboardGameplayAction: KeyboardBinding],
+        grabBehavior: GrabInputBehavior
+    ) -> String {
+        let movementActions: [KeyboardGameplayAction] = [
+            .moveForward, .moveBackward, .moveLeft, .moveRight
+        ]
+        let usesDefaultMovement = movementActions.allSatisfy { action in
+            bindings[action] == ControlPreferences.defaultKeyboardBindings[action]
+        }
+        let movement = usesDefaultMovement
+            ? "WASD / Arrows"
+            : movementActions.map { label(for: $0, in: bindings) }
+                .joined(separator: " / ")
+        let grabTitle = grabBehavior == .hold ? "Grab (Hold)" : "Grab (Toggle)"
+        return "Move: \(movement) · Jump: \(label(for: .jump, in: bindings)) · \(grabTitle): \(label(for: .grab, in: bindings)) · Rewind: \(label(for: .rewind, in: bindings))"
+    }
+
+    private static func label(
+        for action: KeyboardGameplayAction,
+        in bindings: [KeyboardGameplayAction: KeyboardBinding]
+    ) -> String {
+        let keys = bindings[action]?.keys ?? []
+        return keys.isEmpty
+            ? "—"
+            : keys.map(\.title).joined(separator: " / ")
+    }
+}
+
+enum KeyboardBindingSlot: String, CaseIterable, Identifiable {
+    case primary, secondary
+    var id: String { rawValue }
+    var title: String { self == .primary ? "Primary" : "Secondary" }
 }
 
 enum GameplayFeedback: Equatable {

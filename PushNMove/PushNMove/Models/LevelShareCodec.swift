@@ -5,6 +5,8 @@ enum LevelShareError: Error, Equatable {
     case invalidCode
     case unsupportedVersion
     case corruptedCode
+    case unsupportedColorIndex
+    case codeTooLong
 }
 
 /// Original offline QR format for Push N' Move. No server or account needed.
@@ -15,6 +17,7 @@ enum LevelShareCodec {
     private static let pulloutSwitchVersion: UInt8 = 3
     private static let resetSwitchVersion: UInt8 = 4
     private static let paletteVersion: UInt8 = 5
+    private static let flexibleGoalVersion: UInt8 = 6
     private static let maxTextLength = 800
 
     static func encode(_ saved: SavedCustomLevel) throws -> String {
@@ -42,7 +45,9 @@ enum LevelShareCodec {
         }
 
         let version: UInt8
-        if saved.level.palette != LevelColor.legacy {
+        if saved.goalRow != 0 {
+            version = flexibleGoalVersion
+        } else if saved.level.palette != LevelColor.legacy {
             version = paletteVersion
         } else if !saved.level.resetSwitches.isEmpty {
             version = resetSwitchVersion
@@ -61,6 +66,9 @@ enum LevelShareCodec {
             UInt8(nameBytes.count)
         ]
         bytes.append(contentsOf: nameBytes)
+        if version >= flexibleGoalVersion {
+            bytes.append(UInt8(saved.goalRow))
+        }
 
         guard saved.level.palette.count <= 255,
               Set(saved.level.palette).count == saved.level.palette.count else {
@@ -81,6 +89,9 @@ enum LevelShareCodec {
                 guard Int(cell.colorIndex) < saved.level.palette.count,
                       cell.pullDepth == 0 else {
                     throw LevelShareError.invalidLevel
+                }
+                guard cell.colorIndex < 15 else {
+                    throw LevelShareError.unsupportedColorIndex
                 }
                 nibbleValues.append(cell.colorIndex)
             }
@@ -158,7 +169,11 @@ enum LevelShareCodec {
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
 
-        return prefix + encoded
+        let code = prefix + encoded
+        guard code.utf8.count <= maxTextLength else {
+            throw LevelShareError.codeTooLong
+        }
+        return code
     }
 
     static func decode(_ text: String) throws -> SavedCustomLevel {
@@ -190,7 +205,8 @@ enum LevelShareCodec {
                 || version == manholeVersion
                 || version == pulloutSwitchVersion
                 || version == resetSwitchVersion
-                || version == paletteVersion else {
+                || version == paletteVersion
+                || version == flexibleGoalVersion else {
             throw LevelShareError.unsupportedVersion
         }
 
@@ -206,7 +222,15 @@ enum LevelShareCodec {
             throw LevelShareError.invalidCode
         }
 
-        let paletteStart = 5 + nameLength
+        guard bytes.count > 5 + nameLength else {
+            throw LevelShareError.invalidCode
+        }
+        let goalRow = version >= flexibleGoalVersion
+            ? Int(bytes[5 + nameLength]) : 0
+        guard (0..<height).contains(goalRow) else {
+            throw LevelShareError.invalidCode
+        }
+        let paletteStart = 5 + nameLength + (version >= flexibleGoalVersion ? 1 : 0)
         let paletteByteCount: Int
         if version >= paletteVersion {
             guard bytes.count > paletteStart else { throw LevelShareError.invalidCode }
@@ -386,6 +410,7 @@ enum LevelShareCodec {
             name: name,
             level: level,
             goalColumn: goal,
+            goalRow: goalRow,
             savedAt: Date()
         )
 

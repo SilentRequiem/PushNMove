@@ -6,24 +6,57 @@ struct SavedCustomLevel: Codable, Equatable, Identifiable {
     let name: String
     let level: Level
     let goalColumn: Int
+    let goalRow: Int
     let savedAt: Date
+
+    init(
+        id: UUID,
+        name: String,
+        level: Level,
+        goalColumn: Int,
+        goalRow: Int = 0,
+        savedAt: Date
+    ) {
+        self.id = id
+        self.name = name
+        self.level = level
+        self.goalColumn = goalColumn
+        self.goalRow = goalRow
+        self.savedAt = savedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, level, goalColumn, goalRow, savedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        level = try container.decode(Level.self, forKey: .level)
+        goalColumn = try container.decode(Int.self, forKey: .goalColumn)
+        goalRow = try container.decodeIfPresent(Int.self, forKey: .goalRow) ?? 0
+        savedAt = try container.decode(Date.self, forKey: .savedAt)
+    }
 
     var isValid: Bool {
         guard (LevelEditorDraft.minWidth...LevelEditorDraft.maxWidth).contains(level.width),
               (LevelEditorDraft.minHeight...LevelEditorDraft.maxHeight).contains(level.height),
               level.cells.count == level.width * level.height,
-              (0..<level.width).contains(goalColumn) else {
+              (0..<level.width).contains(goalColumn),
+              (0..<level.height).contains(goalRow) else {
             return false
         }
 
         return LevelEditorDraft(
             level: level,
-            goalColumn: goalColumn
+            goalColumn: goalColumn,
+            goalRow: goalRow
         ).canPlaytest
     }
 
     func makeDraft() -> LevelEditorDraft {
-        LevelEditorDraft(level: level, goalColumn: goalColumn)
+        LevelEditorDraft(level: level, goalColumn: goalColumn, goalRow: goalRow)
     }
 
     func makeGame() -> GameState {
@@ -64,6 +97,7 @@ final class CustomLevelLibrary {
             name: trimmed,
             level: draft.level,
             goalColumn: draft.goalColumn,
+            goalRow: draft.goalRow,
             savedAt: Date()
         )
 
@@ -87,6 +121,7 @@ final class CustomLevelLibrary {
             name: shared.name,
             level: shared.level,
             goalColumn: shared.goalColumn,
+            goalRow: shared.goalRow,
             savedAt: Date()
         )
 

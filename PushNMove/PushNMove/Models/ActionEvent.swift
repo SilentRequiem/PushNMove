@@ -33,6 +33,7 @@ nonisolated struct ActionWaypoint: Equatable, Sendable {
     let player: PlayerState
     let pose: CharacterPose
     let duration: TimeInterval
+    /// Extra height above `player`, in scene units (meters), not blocks.
     let verticalOffset: Float
 
     init(

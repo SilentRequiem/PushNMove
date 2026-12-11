@@ -37,9 +37,15 @@ nonisolated final class GameState {
     private var undoStack: [Snapshot] = []
     private var continuousStart: Snapshot?
     private var continuousWaypoints: [ActionWaypoint] = []
+    /// Grid cells entered during the current continuous walk. Each one
+    /// counts as a move, so walking scores the same as stepping.
+    private var continuousCellsEntered = 0
     private var continuousElapsed: TimeInterval = 0
     private var lastContinuousWaypointAt: TimeInterval = 0
     private var lastGrabAnalogStepAt: TimeInterval = -.infinity
+    /// Runs across the per-step transactions of a held grab, so the repeat
+    /// interval survives each block step instead of resetting every tick.
+    private var grabAnalogClock: TimeInterval = 0
     private var airborneStart: Snapshot?
     private var airborneWaypoints: [ActionWaypoint] = []
     private var lastAirborneWaypointAt: TimeInterval = 0
@@ -159,6 +165,9 @@ nonisolated final class GameState {
     
     private let initialLevel: Level
     private let initialPlayer: PlayerState
+    /// The level and player as play began (what Restart returns to).
+    var startingLevel: Level { initialLevel }
+    var startingPlayer: PlayerState { initialPlayer }
 
     let goal: LevelGoal?
 
@@ -503,6 +512,7 @@ nonisolated final class GameState {
         ]
         continuousElapsed = 0
         lastContinuousWaypointAt = 0
+        continuousCellsEntered = 0
     }
 
     func updateContinuousMovement(
@@ -513,11 +523,11 @@ nonisolated final class GameState {
         if continuousStart == nil { beginContinuousMovement() }
 
         if isGrabbing {
-            continuousElapsed += deltaTime
-            guard continuousElapsed - lastGrabAnalogStepAt
-                    >= InvisibleTouchRules.moveRepeatInterval,
+            grabAnalogClock += deltaTime
+            guard grabAnalogClock - lastGrabAnalogStepAt
+                    >= MovementInputRules.moveRepeatInterval,
                   let direction = input.nearestCardinal else { return }
-            lastGrabAnalogStepAt = continuousElapsed
+            lastGrabAnalogStepAt = grabAnalogClock
             // Held block movement remains a deliberate grid-depth action.
             endContinuousMovement(cancelled: true)
             handle(.move(direction))
@@ -530,7 +540,7 @@ nonisolated final class GameState {
         let distance = simd_length(displacement)
         let steps = max(1, Int(ceil(distance / Self.maximumSimulationStep)))
         let substep = displacement / Float(steps)
-        var moved = false
+        var moved = pushOutOfBlocks(height: Float(player.elevation))
 
         for _ in 0..<steps {
             let start = SIMD2<Float>(player.preciseColumn, player.preciseDepth)
@@ -562,8 +572,12 @@ nonisolated final class GameState {
         let maximumTurn = Self.maximumTurningSpeed * Float(clampedTime)
         player.facingAngle += min(max(shortestDifference, -maximumTurn), maximumTurn)
         if let direction = input.nearestCardinal { player.facing = direction }
+        let previousCell = (player.column, player.depth)
         player.column = Int(player.preciseColumn.rounded())
         player.depth = Int(player.preciseDepth.rounded())
+        if previousCell != (player.column, player.depth) {
+            continuousCellsEntered += 1
+        }
         continuousElapsed += clampedTime
 
         if moved {
@@ -587,13 +601,19 @@ nonisolated final class GameState {
     }
 
     func endContinuousMovement(cancelled: Bool = false) {
+        // A cancelled transaction is the internal hand-off before a held
+        // block step; keep the throttle. A real release resets it.
+        if !cancelled {
+            lastGrabAnalogStepAt = -.infinity
+            grabAnalogClock = 0
+        }
         guard let before = continuousStart else { return }
         defer {
             continuousStart = nil
             continuousWaypoints = []
             continuousElapsed = 0
             lastContinuousWaypointAt = 0
-            lastGrabAnalogStepAt = -.infinity
+            continuousCellsEntered = 0
         }
         guard !cancelled,
               simd_distance(
@@ -610,7 +630,7 @@ nonisolated final class GameState {
                 )
             )
         }
-        moveCount += 1
+        moveCount += continuousCellsEntered
         let eventKind: GameActionKind = player.elevation < before.player.elevation
             ? .fall(player.facing) : .continuousWalk
         let blockChanges: [BlockDepthChange] = before.level.cells.indices.compactMap {
@@ -721,6 +741,9 @@ nonisolated final class GameState {
             return
         }
         guard let before = continuousStart else { return }
+        // Cells walked before stepping off the ledge still count.
+        moveCount += continuousCellsEntered
+        continuousCellsEntered = 0
         airborneStart = before
         airborneWaypoints = continuousWaypoints
         airborneWaypoints.append(ActionWaypoint(
@@ -843,7 +866,7 @@ nonisolated final class GameState {
                 player.preciseColumn, player.preciseDepth
             )
             let proposed = currentPosition + airborne.horizontalVelocity * step
-            let resolved = resolveAirborneHorizontal(
+            var resolved = resolveAirborneHorizontal(
                 from: currentPosition,
                 to: proposed,
                 height: airborne.absoluteHeight
@@ -876,6 +899,18 @@ nonisolated final class GameState {
                 airborne.phase = .descending
             }
 
+            // Falling past the edge of a block must not sink into it: slide
+            // the character out sideways, the way modern platformers do.
+            if airborne.verticalVelocity <= 0,
+               airborneCollision(at: resolved, height: max(0, newHeight)),
+               let free = nearestFreePosition(to: resolved, height: max(0, newHeight)) {
+                resolved = free
+                player.preciseColumn = free.x
+                player.preciseDepth = free.y
+                player.column = Int(free.x.rounded())
+                player.depth = Int(free.y.rounded())
+            }
+
             if airborne.phase == .descending,
                let surface = landingSurface(
                     at: resolved,
@@ -896,7 +931,9 @@ nonisolated final class GameState {
                 player: player,
                 pose: airborne.phase == .rising ? .jump : .fall,
                 duration: airborne.elapsed - lastAirborneWaypointAt,
-                verticalOffset: airborne.verticalOffset
+                // Waypoint offsets are scene distances (see ActionWaypoint);
+                // the airborne height is in blocks.
+                verticalOffset: airborne.verticalOffset * BoardRenderer.blockSize
             ))
             if airborneWaypoints.count > 24 { airborneWaypoints.remove(at: 1) }
             lastAirborneWaypointAt = airborne.elapsed
@@ -973,6 +1010,84 @@ nonisolated final class GameState {
         return false
     }
 
+    /// Moves the character to the closest free spot if its body overlaps a
+    /// block. Returns true when it had to move. Getting stuck inside a block
+    /// (for example after landing on a ledge's edge) is never permanent.
+    @discardableResult
+    func pushOutOfBlocks(height: Float) -> Bool {
+        let position = SIMD2<Float>(player.preciseColumn, player.preciseDepth)
+        guard !canOccupyAirborne(position, height: height),
+              let free = nearestFreePosition(to: position, height: height),
+              simd_distance(free, position) > 0.0001 else { return false }
+        player.preciseColumn = free.x
+        player.preciseDepth = free.y
+        player.column = Int(free.x.rounded())
+        player.depth = Int(free.y.rounded())
+        return true
+    }
+
+    /// The closest position at `height` where the character's body touches
+    /// no block. Tries pushing straight out of each overlapped block first,
+    /// then widens the search ring by ring.
+    func nearestFreePosition(
+        to position: SIMD2<Float>,
+        height: Float
+    ) -> SIMD2<Float>? {
+        if canOccupyAirborne(position, height: height) { return position }
+        let radius = Self.continuousCollisionRadius + 0.01
+        var candidates: [SIMD2<Float>] = []
+        for (minimum, maximum) in overlappedBlockFootprints(at: position, height: height) {
+            let left = minimum.x - radius, right = maximum.x + radius
+            let back = minimum.y - radius, front = maximum.y + radius
+            candidates += [
+                [left, position.y], [right, position.y],
+                [position.x, back], [position.x, front],
+                [left, front], [right, front], [left, back], [right, back],
+            ]
+        }
+        if let best = candidates
+            .filter({ canOccupyAirborne($0, height: height) })
+            .min(by: { simd_distance($0, position) < simd_distance($1, position) }) {
+            return best
+        }
+        for ring in 1...40 {
+            let distance = Float(ring) * 0.05
+            var ringBest: SIMD2<Float>?
+            for step in 0..<24 {
+                let angle = Float(step) / 24 * 2 * .pi
+                let point = position + SIMD2<Float>(cos(angle), sin(angle)) * distance
+                if canOccupyAirborne(point, height: height) {
+                    // Prefer stepping out toward the player (away from the wall).
+                    if ringBest == nil || point.y > ringBest!.y { ringBest = point }
+                }
+            }
+            if let ringBest { return ringBest }
+        }
+        return nil
+    }
+
+    private func overlappedBlockFootprints(
+        at position: SIMD2<Float>,
+        height: Float
+    ) -> [(SIMD2<Float>, SIMD2<Float>)] {
+        let radius = Self.continuousCollisionRadius
+        var boxes: [(SIMD2<Float>, SIMD2<Float>)] = []
+        for row in 0..<level.height {
+            let lower = Float(level.height - 1 - row)
+            let upper = lower + 1
+            guard height < upper - 0.04, height + 0.72 > lower + 0.04 else { continue }
+            for column in 0..<level.width {
+                guard let cell = level.cell(x: column, y: row), cell.isOccupied else { continue }
+                let minimum = SIMD2<Float>(Float(column) - 0.5, -0.5)
+                let maximum = SIMD2<Float>(Float(column) + 0.5, Float(cell.pullDepth) + 0.5)
+                if simd_distance(position, simd_clamp(position, minimum, maximum)) < radius {
+                    boxes.append((minimum, maximum))
+                }
+            }
+        }
+        return boxes
+    }
+
     private func landingSurface(
         at position: SIMD2<Float>,
         fromHeight: Float,
@@ -999,6 +1114,7 @@ nonisolated final class GameState {
     private func finishAirborneMovement(at elevation: Int) {
         guard let before = airborneStart, let airborne = airborneMovement else { return }
         player.elevation = elevation
+        _ = pushOutOfBlocks(height: Float(elevation))
         airborneMovement = nil
         _ = activatePulloutSwitchIfPresent()
         _ = activateResetSwitchAtCurrentPositionIfPresent()
@@ -1009,7 +1125,8 @@ nonisolated final class GameState {
         )
         airborneWaypoints.append(finalWaypoint)
         if airborneWaypoints.count > 25 { airborneWaypoints.remove(at: 1) }
-        moveCount += 1
+        // A jump is one move; dropping off a ledge is part of the walk.
+        if airborne.launchedByJump { moveCount += 1 }
         let blockChanges: [BlockDepthChange] = before.level.cells.indices.compactMap {
             index -> BlockDepthChange? in
             let old = before.level.cells[index]
@@ -1528,6 +1645,15 @@ nonisolated final class GameState {
         )
 
         next.elevation += 1
+
+        // Same headroom rule as the free jump: a block directly overhead
+        // stops the character from rising.
+        var overhead = player
+        overhead.elevation += 1
+        guard !isBlocked(overhead, in: level) else {
+            statusText = "Not enough headroom to jump."
+            return
+        }
 
         guard inBounds(next),
               !isBlocked(next, in: level),

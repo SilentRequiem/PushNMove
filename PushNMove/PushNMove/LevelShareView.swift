@@ -121,7 +121,7 @@ struct LevelShareView: View {
                     ContentUnavailableView(
                         "Unable to Create QR",
                         systemImage: "qrcode",
-                        description: Text("Check the level and its name.")
+                        description: Text(qrFailureMessage)
                     )
                 }
 
@@ -178,6 +178,19 @@ struct LevelShareView: View {
                     }
                 }
             }
+        }
+    }
+
+    private var qrFailureMessage: String {
+        do {
+            _ = try LevelShareCodec.encode(saved)
+            return "Unable to create the QR image. Share the .pnm file below instead."
+        } catch LevelShareError.unsupportedColorIndex {
+            return "This puzzle uses colors outside the compact QR format. Share the .pnm file below to preserve every color."
+        } catch LevelShareError.codeTooLong {
+            return "This puzzle is too large for QR sharing. Share the .pnm file below instead."
+        } catch {
+            return "Check the level and its name, or try sharing the native puzzle file."
         }
     }
 

@@ -23,10 +23,14 @@ nonisolated struct ImagePuzzleImageProcessor: Sendable {
 
     /// ImageIO creates an orientation-correct thumbnail without first decoding the full-resolution image.
     func decode(_ data: Data, maximumDimension: Int = maximumDecodeDimension) throws -> ImagePixelBuffer {
+        let startedAt = Date()
+        print("[ArtworkConversion] image data received bytes=\(data.count)")
         guard !data.isEmpty,
               let source = CGImageSourceCreateWithData(data as CFData, nil) else {
             throw ImagePuzzleImageError.invalidData
         }
+        let format = CGImageSourceGetType(source) as String? ?? "unknown"
+        print("[ArtworkConversion] image decoding started format=\(format) maximumDimension=\(maximumDimension)")
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
@@ -36,7 +40,9 @@ nonisolated struct ImagePuzzleImageProcessor: Sendable {
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
             throw ImagePuzzleImageError.decodingFailed
         }
-        return try pixels(from: image)
+        let result = try pixels(from: image)
+        print("[ArtworkConversion] image decoding completed dimensions=\(result.width)x\(result.height) elapsed=\(String(format: "%.2f", Date().timeIntervalSince(startedAt)))s")
+        return result
     }
 
     func foregroundMask(for image: ImagePixelBuffer) throws -> [UInt8] {
@@ -55,6 +61,46 @@ nonisolated struct ImagePuzzleImageProcessor: Sendable {
         return maskBytes(from: buffer, width: image.width, height: image.height)
     }
 
+    /// Subject mask as 0...1 values, one per image pixel.
+    func subjectMask(for image: ImagePixelBuffer) throws -> [Float] {
+        let cgImage = try self.cgImage(from: image)
+        let request = VNGenerateForegroundInstanceMaskRequest()
+        let handler = VNImageRequestHandler(cgImage: cgImage, orientation: .up, options: [:])
+        try handler.perform([request])
+        guard let observation = request.results?.first, !observation.allInstances.isEmpty else {
+            throw ImagePuzzleImageError.maskUnavailable
+        }
+        let buffer = try observation.generateScaledMaskForImage(
+            forInstances: observation.allInstances,
+            from: handler
+        )
+        return Self.maskValues(from: buffer, width: image.width, height: image.height)
+    }
+
+    /// Reads a Vision mask. The scaled mask is normally 32-bit float
+    /// (OneComponent32Float); 8-bit masks are also handled.
+    static func maskValues(from buffer: CVPixelBuffer, width: Int, height: Int) -> [Float] {
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return [] }
+        let maskWidth = CVPixelBufferGetWidth(buffer)
+        let maskHeight = CVPixelBufferGetHeight(buffer)
+        let rowBytes = CVPixelBufferGetBytesPerRow(buffer)
+        let isFloat = CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_OneComponent32Float
+        var result = Array(repeating: Float(0), count: width * height)
+        for y in 0..<height {
+            let sourceY = min(maskHeight - 1, y * maskHeight / height)
+            let row = base.advanced(by: sourceY * rowBytes)
+            for x in 0..<width {
+                let sourceX = min(maskWidth - 1, x * maskWidth / width)
+                result[y * width + x] = isFloat
+                    ? row.assumingMemoryBound(to: Float.self)[sourceX]
+                    : Float(row.assumingMemoryBound(to: UInt8.self)[sourceX]) / 255
+            }
+        }
+        return result
+    }
+
     private func pixels(from image: CGImage) throws -> ImagePixelBuffer {
         let width = image.width
         let height = image.height
@@ -69,11 +115,11 @@ nonisolated struct ImagePuzzleImageProcessor: Sendable {
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { throw ImagePuzzleImageError.decodingFailed }
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        // CGContext stores rows from the bottom. Reverse them once so ImagePixelBuffer
-        // has the canonical top-left origin used by SwiftUI, Vision, and the grid.
+        // A bitmap context's memory already starts with the image's top row,
+        // which is the top-left origin ImagePixelBuffer, Vision and the grid use.
         var pixels: [ImagePixel] = []
         pixels.reserveCapacity(width * height)
-        for y in stride(from: height - 1, through: 0, by: -1) {
+        for y in 0..<height {
             for x in 0..<width {
                 let offset = (y * width + x) * 4
                 pixels.append(ImagePixel(red: bytes[offset], green: bytes[offset + 1], blue: bytes[offset + 2], alpha: bytes[offset + 3]))
@@ -103,19 +149,6 @@ nonisolated struct ImagePuzzleImageProcessor: Sendable {
         return result
     }
 
-    func foregroundInstanceSummaries(for image: ImagePixelBuffer) throws -> [ForegroundInstanceSummary] {
-        guard #available(iOS 17.0, *) else { throw ImagePuzzleImageError.maskUnavailable }
-        let cgImage = try cgImage(from: image)
-        let request = VNGenerateForegroundInstanceMaskRequest()
-        let handler = VNImageRequestHandler(cgImage: cgImage, orientation: .up, options: [:])
-        try handler.perform([request])
-        guard let observation = request.results?.first else { throw ImagePuzzleImageError.maskUnavailable }
-        let relativeArea = 1.0 / Double(max(1, observation.allInstances.count))
-        return observation.allInstances.map { instance in
-            ForegroundInstanceSummary(id: instance, relativeArea: relativeArea, maskAvailable: true)
-        }
-    }
-
     func dominantColors(in image: ImagePixelBuffer, mask: [UInt8]?) -> [ImagePixel] {
         let selected = image.pixels.enumerated().compactMap { element -> ImagePixel? in
             let index = element.offset
@@ -128,20 +161,8 @@ nonisolated struct ImagePuzzleImageProcessor: Sendable {
     }
 
     private func maskBytes(from buffer: CVPixelBuffer, width: Int, height: Int) -> [UInt8] {
-        CVPixelBufferLockBaseAddress(buffer, .readOnly)
-        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return [] }
-        let maskWidth = CVPixelBufferGetWidth(buffer)
-        let maskHeight = CVPixelBufferGetHeight(buffer)
-        let rowBytes = CVPixelBufferGetBytesPerRow(buffer)
-        var result = Array(repeating: UInt8(0), count: width * height)
-        for y in 0..<height {
-            let sourceY = min(maskHeight - 1, y * maskHeight / height)
-            let row = base.advanced(by: sourceY * rowBytes).assumingMemoryBound(to: UInt8.self)
-            for x in 0..<width {
-                result[y * width + x] = row[min(maskWidth - 1, x * maskWidth / width)]
-            }
+        Self.maskValues(from: buffer, width: width, height: height).map {
+            UInt8(max(0, min(255, ($0 * 255).rounded())))
         }
-        return result
     }
 }

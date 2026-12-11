@@ -6,6 +6,10 @@
 	objectVersion = 110;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		E92EE85730C70CED00D672BE /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E92EE85630C70CED00D672BE /* AboutView.swift */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		E964761A30965AED00D1E837 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -25,6 +29,8 @@
 
 /* Begin PBXFileReference section */
 		E911B64F30AB1199002F081B /* PushNMove.xctestplan */ = {isa = PBXFileReference; lastKnownFileType = text; path = PushNMove.xctestplan; sourceTree = "<group>"; };
+		E92EE85630C70CED00D672BE /* AboutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutView.swift; sourceTree = "<group>"; };
+		E92EE87230C70DD200D672BE /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		E964760C30965AEB00D1E837 /* PushNMove.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PushNMove.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E964761930965AED00D1E837 /* PushNMoveTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PushNMoveTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		E964762330965AED00D1E837 /* PushNMoveUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PushNMoveUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -34,7 +40,55 @@
 		E916531E30B0C6A40050DDBA /* Exceptions for "PushNMove" folder in "PushNMove" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				"docs/agentic-coding-log-checklist.md",
+				"docs/apple-api-audit.md",
+				"docs/architecture-guide.md",
+				"docs/batch-cp40-through-cp43-progress.md",
+				"docs/batch-cp44-through-cp46-progress.md",
+				"docs/batch-cp51-through-cp53-progress.md",
+				"docs/batch-cp54-through-cp57-progress.md",
+				"docs/campaign-validation-manifest.md",
+				"docs/checkpoint-36-movement-architecture.md",
+				"docs/checkpoint-37-airborne-architecture.md",
+				"docs/checkpoint-38-tap-navigation-architecture.md",
+				"docs/checkpoint-39-control-customization-architecture.md",
+				"docs/checkpoint-40-2-feature-integration.md",
+				"docs/checkpoint-40-controller-support-architecture.md",
+				"docs/checkpoint-41-advanced-editor-architecture.md",
+				"docs/checkpoint-42-advanced-solver-architecture.md",
+				"docs/checkpoint-43-level-previews-architecture.md",
+				"docs/checkpoint-44-interactive-tutorials.md",
+				"docs/checkpoint-45-1-campaign-validation.md",
+				"docs/checkpoint-45-campaign-progression.md",
+				"docs/checkpoint-46-level-selection.md",
+				"docs/checkpoint-51-audio.md",
+				"docs/checkpoint-52-interface-polish.md",
+				"docs/checkpoint-53-performance.md",
+				"docs/checkpoint-54-final-regression.md",
+				"docs/checkpoint-55-branding.md",
+				"docs/checkpoint-56-documentation.md",
+				"docs/checkpoint-57-release-packaging.md",
+				"docs/checkpoint-ai-03-2-semantic-generation-architecture.md",
+				"docs/checkpoint-ai-03-3-real-photo-validation-architecture.md",
+				"docs/checkpoint-ai-04-text-to-puzzle-architecture.md",
+				"docs/checkpoint-ai-05-intelligent-editing-architecture.md",
+				"docs/checkpoint-ai-06-hints-and-difficulty-architecture.md",
+				"docs/checkpoint-ai-07-unified-ai-experience-architecture.md",
+				"docs/feature-inventory.md",
+				"docs/final-presentation-outline.md",
+				"docs/final-submission-checklist.md",
+				"docs/final-validation-report.md",
+				"docs/human-centered-ai-evidence.md",
+				"docs/known-limitations.md",
+				"docs/live-demo-guide.md",
+				"docs/photo-fixture-attributions.md",
+				"docs/proposed-release-manifest.md",
+				"docs/report-presentation-update-list.md",
+				"docs/screen-recording-script.md",
+				"docs/technical-report-outline.md",
 				Info.plist,
+				QuaterniusHero_Run_Carry.usdz,
+				QuaterniusHero_Run.usdz,
 			);
 			target = E964760B30965AEB00D1E837 /* PushNMove */;
 		};
@@ -87,6 +141,8 @@
 				E964760E30965AEB00D1E837 /* PushNMove */,
 				E964761C30965AED00D1E837 /* PushNMoveTests */,
 				E964762630965AED00D1E837 /* PushNMoveUITests */,
+				E92EE85630C70CED00D672BE /* AboutView.swift */,
+				E92EE87230C70DD200D672BE /* README.md */,
 				E964760D30965AEB00D1E837 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -230,6 +286,7 @@
 		E964760830965AEB00D1E837 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			files = (
+				E92EE85730C70CED00D672BE /* AboutView.swift in Sources */,
 			);
 		};
 		E964761530965AED00D1E837 /* Sources */ = {

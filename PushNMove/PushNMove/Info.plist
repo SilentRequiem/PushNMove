@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
-<dict>
-	<key>NSCameraUsageDescription</key>
-	<string>Take a photo to recognize a subject and create a playable puzzle.</string>
+	<dict>
+		<key>CFBundleDisplayName</key>
+		<string>Push N Move</string>
+		<key>CFBundleName</key>
+		<string>Push N Move</string>
+		<key>NSCameraUsageDescription</key>
+	<string>Use the camera to create puzzles from photos and scan shared puzzle QR codes.</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

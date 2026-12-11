@@ -142,15 +142,15 @@ nonisolated struct PuzzleImprovementEngine: Sendable {
                 let changed = (x + y + phase).isMultiple(of: preset == .preserveImage ? 5 : 3)
                 if changed { level.setCell(x: x, y: y, cell: .block(colorIndex: UInt8((x + 2 * y + phase) % 5))) }
             }}
-            drafts.append((LevelEditorDraft(level: level, goalColumn: original.goalColumn), "Split oversized connected color groups while preserving the silhouette.", false))
+            drafts.append((LevelEditorDraft(level: level, goalColumn: original.goalColumn, goalRow: original.goalRow), "Split oversized connected color groups while preserving the silhouette.", false))
         }
 
         // Deterministic goal alternatives use existing exposed top cells only.
         let goalAlternatives = (0..<width).filter {
-            $0 != original.goalColumn && original.level.cell(x: $0, y: 0)?.isOccupied == true
+            $0 != original.goalColumn && original.level.cell(x: $0, y: original.goalRow)?.isOccupied == true
         }.sorted { abs($0 - original.goalColumn) < abs($1 - original.goalColumn) }.prefix(3)
         for x in goalAlternatives {
-            drafts.append((LevelEditorDraft(level: original.level, goalColumn: x), "Moved the goal to an existing exposed upper block.", false))
+            drafts.append((LevelEditorDraft(level: original.level, goalColumn: x, goalRow: original.goalRow), "Moved the goal to an existing block on the same row.", false))
         }
 
         if preset != .preserveImage {
@@ -197,7 +197,11 @@ nonisolated struct PuzzleImprovementEngine: Sendable {
             for y in 0..<2 { for x in 0..<compact.width {
                 compact.setCell(x: x, y: y, cell: .block(colorIndex: UInt8((x + y) % 5)))
             }}
-            return LevelEditorDraft(level: compact, goalColumn: min(original.goalColumn, compact.width - 1))
+            return LevelEditorDraft(
+                level: compact,
+                goalColumn: min(original.goalColumn, compact.width - 1),
+                goalRow: min(original.goalRow, compact.height - 1)
+            )
         }
         var level = original.level
         let column = min(max(original.goalColumn, 0), level.width - 1)
@@ -207,7 +211,7 @@ nonisolated struct PuzzleImprovementEngine: Sendable {
             let color = (0..<5).map(UInt8.init).first { !neighborColors.contains($0) && $0 != preferred } ?? preferred
             level.setCell(x: column, y: y, cell: .block(colorIndex: color))
         }
-        return LevelEditorDraft(level: level, goalColumn: column)
+        return LevelEditorDraft(level: level, goalColumn: column, goalRow: original.goalRow)
     }
 
     private func score(_ candidate: PuzzleImprovementCandidate, preset: PuzzleImprovementPreset) -> Double {

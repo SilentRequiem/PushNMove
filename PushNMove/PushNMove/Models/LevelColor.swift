@@ -15,7 +15,7 @@ struct LevelColor: Codable, Equatable, Hashable, Sendable {
         self = Self.parse(hex: hex) ?? LevelColor(red: 0, green: 0, blue: 0)
     }
 
-    static func parse(hex: String) -> LevelColor? {
+    nonisolated static func parse(hex: String) -> LevelColor? {
         let normalized = hex.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "#", with: "")
         guard normalized.count == 6,

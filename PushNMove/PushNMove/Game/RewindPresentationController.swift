@@ -31,7 +31,18 @@ final class RewindPresentationController {
             await reverseWaypoints(action, token: token)
         }
 
-        guard token == generation, !Task.isCancelled else { return }
+        // A newer play or an explicit reconcile owns the presentation now.
+        guard token == generation else { return }
+        if Task.isCancelled {
+            // The task was cancelled without a reconcile. Still finish, so
+            // `isRewinding` can never stay true and lock out player input.
+            visualPlayerState = nil
+            verticalOffset = 0
+            pose = action.beforeGrabbedTarget == nil ? .idle : .grab
+            event = nil
+            isRewinding = false
+            return
+        }
         visualPlayerState = transaction.restoredPlayer
         verticalOffset = 0
         pose = action.beforeGrabbedTarget == nil ? .idle : .grab

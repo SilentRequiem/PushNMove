@@ -11,9 +11,9 @@ import UIKit
 
 enum BoardRenderer {
 
-    static let blockSize: Float = 0.10
-    static let blockGap: Float = 0.006
-    static let depthStep: Float = 0.10
+    nonisolated static let blockSize: Float = 0.10
+    nonisolated static let blockGap: Float = 0.006
+    nonisolated static let depthStep: Float = 0.10
     
     
     /// A pulled block grows outward from the wall.
@@ -124,9 +124,10 @@ extension BoardRenderer {
         let y = floorY + radius
             + Float(player.elevation) * spacing
 
-        // Positive Z moves outward, toward the camera.
+        // Positive Z moves outward, toward the camera. Depth uses the same
+        // scale as the blocks, so the drawn character sits exactly where its
+        // collision body is: a block face at depth d + 0.5 is frontZ(d).
         let z = player.preciseDepth * depthStep
-            + blockSize * 0.6
 
         return SIMD3<Float>(x, y, z)
     }

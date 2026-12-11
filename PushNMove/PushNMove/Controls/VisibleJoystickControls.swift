@@ -8,7 +8,7 @@ enum VisibleJoystickRules {
     static let maxTravel: CGFloat = 36
 
     static func direction(for translation: CGSize) -> GridDirection? {
-        InvisibleTouchRules.direction(for: translation)
+        MovementInputRules.direction(for: translation)
     }
 
     static func input(

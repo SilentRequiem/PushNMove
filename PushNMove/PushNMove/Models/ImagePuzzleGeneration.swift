@@ -97,9 +97,6 @@ struct ImagePuzzleGenerationResult: Equatable, Sendable {
     let occupiedCellCount: Int
     let paletteIndices: [UInt8]
     let backgroundMethod: String
-    let mode: ImageGenerationMode
-    let semanticConcept: SemanticConceptFamily?
-    let semanticFeatureSummary: [String]
     let variationSeed: UInt64
 
     init(
@@ -108,9 +105,6 @@ struct ImagePuzzleGenerationResult: Equatable, Sendable {
         occupiedCellCount: Int,
         paletteIndices: [UInt8],
         backgroundMethod: String,
-        mode: ImageGenerationMode = .pixelArt,
-        semanticConcept: SemanticConceptFamily? = nil,
-        semanticFeatureSummary: [String] = [],
         variationSeed: UInt64 = 0
     ) {
         self.draft = draft
@@ -118,9 +112,6 @@ struct ImagePuzzleGenerationResult: Equatable, Sendable {
         self.occupiedCellCount = occupiedCellCount
         self.paletteIndices = paletteIndices
         self.backgroundMethod = backgroundMethod
-        self.mode = mode
-        self.semanticConcept = semanticConcept
-        self.semanticFeatureSummary = semanticFeatureSummary
         self.variationSeed = variationSeed
     }
 }
@@ -142,8 +133,9 @@ nonisolated struct GeneratedPuzzleStructuralValidator {
             issues.append("Generated blocks must begin retracted")
         }
         if !(0..<level.width).contains(draft.goalColumn)
-            || level.cell(x: draft.goalColumn, y: 0)?.isOccupied != true {
-            issues.append("The goal is not attached to a top block")
+            || !(0..<level.height).contains(draft.goalRow)
+            || level.cell(x: draft.goalColumn, y: draft.goalRow)?.isOccupied != true {
+            issues.append("The goal is not attached to a block")
         }
         if !(0..<level.width).contains(where: { level.cell(x: $0, y: level.height - 1)?.isOccupied == true }) {
             issues.append("No floor-row support is present")

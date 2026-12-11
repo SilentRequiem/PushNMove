@@ -5,36 +5,38 @@
 //  Created by Computer Science Swift on 10/31/26.
 //
 
-
-
 import SwiftUI
 import RealityKit
 import UIKit
 
+/// The gameplay screen. AppRootView opens it with a GameLaunch and
+/// closes it through `onExit`.
 struct ContentView: View {
+
+    let launch: GameLaunch
+    let levelProgress: LevelProgress
+    let customLevelLibrary: CustomLevelLibrary
+    @Bindable var controlPreferences: ControlPreferences
+    let onExit: () -> Void
+    let onEditDraft: (LevelEditorDraft) -> Void
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
-    @State private var gameState = LevelCatalog.makeGame(for: 1)
-    @State private var selectedLevelID = 1
-    @State private var showingLevelPicker = false
-    @State private var levelProgress = LevelProgress()
+    @State private var gameState: GameState
+    @State private var selectedLevelID: Int
+    @State private var customLevelTitle: String
+    @State private var currentDraft: LevelEditorDraft?
+    @State private var savedLevel: SavedCustomLevel?
     @State private var tutorialProgress = TutorialProgress()
-    @State private var isTutorialActive = false
+    @State private var isTutorialActive: Bool
+    @State private var tutorialJustFinished = false
+    @State private var showingLevelPicker = false
     @State private var showingDebugHUD = false
-    @State private var showingEditor = false
-    @State private var showingImageGenerator = false
-    @State private var showingTextGenerator = false
     @State private var showingHintPanel = false
-    @State private var editorDraft = LevelEditorDraft()
-    @State private var showingSavedLevels = false
-    @State private var showingQRImport = false
-    @State private var incomingSharedCode = ""
-    @State private var incomingLevelFileData: Data?
-    @State private var customLevelLibrary = CustomLevelLibrary()
-    @State private var customLevelTitle = "Custom Level: Playtest"
+    @State private var showingControlSettings = false
     @State private var boardSceneRevision = 0
+    @State private var characterPreparationToken = 0
     @State private var cameraMode: GameCameraMode = .front
     @State private var characterPose: CharacterPose = .idle
     @State private var characterMotionToken = 0
@@ -50,14 +52,61 @@ struct ContentView: View {
     @State private var characterLandingOffset = SIMD3<Float>.zero
     @State private var currentDirectionalInput = DirectionalInput.zero
     @State private var airborneTask: Task<Void, Never>?
-    @State private var tapNavigation = TapNavigationController()
-    @State private var navigationTask: Task<Void, Never>?
-    @State private var controlPreferences = ControlPreferences()
-    @State private var controllerManager = ControllerManager()
-    @State private var controllerInterpreter = ControllerGameplayInterpreter()
-    @State private var showingControlSettings = false
+    @State private var keyboardMovementTask: Task<Void, Never>?
+    @State private var keyboardMovementToken = UUID()
+    @State private var keyboardRewindTask: Task<Void, Never>?
+    @State private var keyboardInputState = KeyboardInputState()
+    @State private var keyboardRewindDidBeginHold = false
+    @State private var showingPauseOverlay = false
+    @FocusState private var gameplayKeyboardFocused: Bool
     @AppStorage("PushNMove.cameraTrackingMode.v1")
     private var cameraTrackingModeRaw = CameraTrackingMode.fixed.rawValue
+
+    init(
+        launch: GameLaunch,
+        levelProgress: LevelProgress,
+        customLevelLibrary: CustomLevelLibrary,
+        controlPreferences: ControlPreferences,
+        onExit: @escaping () -> Void,
+        onEditDraft: @escaping (LevelEditorDraft) -> Void
+    ) {
+        self.launch = launch
+        self.levelProgress = levelProgress
+        self.customLevelLibrary = customLevelLibrary
+        self.controlPreferences = controlPreferences
+        self.onExit = onExit
+        self.onEditDraft = onEditDraft
+
+        var levelID = 0
+        var title = "Custom Level"
+        var draft: LevelEditorDraft?
+        var saved: SavedCustomLevel?
+        var tutorial = false
+        let game: GameState
+        switch launch.kind {
+        case .builtIn(let id):
+            levelID = id
+            game = LevelCatalog.makeGame(for: id)
+        case .tutorial:
+            levelID = TutorialCatalog.steps.first?.levelID ?? 1
+            tutorial = true
+            game = LevelCatalog.makeGame(for: levelID)
+        case .saved(let level):
+            title = level.name
+            saved = level
+            game = level.makeGame()
+        case .draft(let level):
+            title = "Playtest"
+            draft = level
+            game = level.makeGame()
+        }
+        _gameState = State(initialValue: game)
+        _selectedLevelID = State(initialValue: levelID)
+        _customLevelTitle = State(initialValue: title)
+        _currentDraft = State(initialValue: draft)
+        _savedLevel = State(initialValue: saved)
+        _isTutorialActive = State(initialValue: tutorial)
+    }
 
     private var selectedControlMode: GameControlMode {
         controlPreferences.controlMode
@@ -67,25 +116,21 @@ struct ContentView: View {
         CameraTrackingMode(rawValue: cameraTrackingModeRaw) ?? .fixed
     }
 
-    private var usingInvisibleControls: Bool {
-        selectedControlMode == .invisible
-    }
+    private var usingInvisibleControls: Bool { selectedControlMode == .invisible }
+    private var usingClassicButtons: Bool { selectedControlMode == .buttons }
+    private var usingVisibleJoystick: Bool { selectedControlMode == .joystick }
+    private var showsTutorialHUD: Bool { isTutorialActive && tutorialProgress.currentStep != nil }
 
-    private var usingClassicButtons: Bool {
-        selectedControlMode == .buttons
-    }
-
-    private var usingVisibleJoystick: Bool {
-        selectedControlMode == .joystick
-    }
-
-    private var usingTapToMove: Bool {
-        selectedControlMode == .tapToMove
+    private var levelTitle: String {
+        if isTutorialActive || tutorialJustFinished { return "Tutorial" }
+        return selectedLevelID == 0
+            ? customLevelTitle
+            : "Level \(LevelCatalog.displayNumber(for: selectedLevelID)): \(LevelCatalog.title(for: selectedLevelID))"
     }
 
     private var canReceiveTouchInput: Bool {
-        !showingLevelPicker && !showingEditor && !showingImageGenerator && !showingTextGenerator && !showingSavedLevels
-            && !showingQRImport && !showingControlSettings
+        scenePhase == .active
+            && !showingLevelPicker && !showingHintPanel && !showingControlSettings
             && !gameState.isComplete && activeFall == nil
             && activeManholeTraversal == nil
             && activePulloutSwitchActivation == nil
@@ -114,30 +159,9 @@ struct ContentView: View {
                     )
                 )
 
-                // Shows the block currently being targeted.
-                let targetMarker = ModelEntity(
-                    mesh: .generateSphere(radius: 0.013),
-                    materials: [
-                        SimpleMaterial(
-                            color: .white,
-                            roughness: 0.4,
-                            isMetallic: false
-                        )
-                    ]
-                )
+                // Outlines the block face currently in reach.
+                board.addChild(TargetOutline.make())
 
-                targetMarker.name = "TargetMarker"
-                targetMarker.isEnabled = false
-                board.addChild(targetMarker)
-
-                let destinationMarker = ModelEntity(
-                    mesh: .generateCylinder(height: 0.004, radius: 0.025),
-                    materials: [UnlitMaterial(color: .systemMint.withAlphaComponent(0.8))]
-                )
-                destinationMarker.name = "TapDestinationMarker"
-                destinationMarker.isEnabled = false
-                board.addChild(destinationMarker)
-                board.addChild(TapSceneSelection.makeLayer(for: gameState.level))
 
                 // The goal symbol belongs to its block's front face.
                 // Its pennant rises from the block when pulled outward.
@@ -194,7 +218,6 @@ struct ContentView: View {
                     from: level,
                     contact: blockSparkleContact
                 )
-                TapSceneSelection.sync(in: board, from: level)
                 ManholeRenderer.sync(in: board, from: level)
                 PulloutSwitchRenderer.sync(
                     in: board,
@@ -222,9 +245,17 @@ struct ContentView: View {
                         actor,
                         for: playerState,
                         in: level,
-                        isAtReachableSurface: activeFall == nil
-                            && gameState.isGrabbing && target != nil
-                            && characterLandingOffset == .zero,
+                        // Lean against the block face whenever one is in
+                        // reach, grabbing or not, so the gap never changes.
+                        contact: activeFall == nil
+                            && characterLandingOffset == .zero
+                            && visualPlayerState == nil
+                            && !rewindController.isRewinding
+                            && !gameState.isAirborne
+                            ? gameState.targetContact : nil,
+                        followsLiveSimulation: !rewindController.isRewinding
+                            && visualPlayerState == nil
+                            && (gameState.isAirborne || currentDirectionalInput.isActive),
                         visualOffset: characterLandingOffset + [
                             0,
                             rewindController.verticalOffset
@@ -253,91 +284,15 @@ struct ContentView: View {
                 }
 
                 
-                // Position the marker using the grid, not individual meshes.
-                if let marker = board.findEntity(
-                    named: "TargetMarker"
-                ) {
-                    if let target,
-                       let cell = level.cell(
-                        x: target.x,
-                        y: target.y
-                       ) {
+                // Rainbow-outline the whole piece the player would grab.
+                TargetOutline.sync(
+                    board: board,
+                    target: target,
+                    facing: playerState.facing,
+                    in: level
+                )
 
-                        marker.isEnabled = true
-
-                        let center = BoardRenderer.blockCenter(
-                            x: target.x,
-                            y: target.y,
-                            in: level
-                        )
-
-                        let half = (
-                            BoardRenderer.blockSize
-                            + BoardRenderer.blockGap
-                        ) / 2
-
-                        switch playerState.facing {
-                        case .up:
-                            marker.position = [
-                                center.x,
-                                center.y,
-                                BoardRenderer.frontZ(
-                                    for: cell.pullDepth
-                                ) + 0.018
-                            ]
-
-                        case .left:
-                            marker.position = [
-                                center.x + half + 0.018,
-                                center.y,
-                                Float(playerState.depth)
-                                    * BoardRenderer.depthStep
-                            ]
-
-                        case .right:
-                            marker.position = [
-                                center.x - half - 0.018,
-                                center.y,
-                                Float(playerState.depth)
-                                    * BoardRenderer.depthStep
-                            ]
-
-                        case .down:
-                            marker.isEnabled = false
-                        }
-                    } else {
-                        marker.isEnabled = false
-                    }
-                }
-
-                if let marker = board.findEntity(named: "TapDestinationMarker") {
-                    if usingTapToMove, let selected = tapNavigation.selectedTarget {
-                        marker.isEnabled = true
-                        marker.position = TapSceneSelection.markerPosition(
-                            for: selected, in: level
-                        )
-                        marker.components.set(OpacityComponent(
-                            opacity: tapNavigation.isUnreachable ? 0.35 : 0.9
-                        ))
-                    } else {
-                        marker.isEnabled = false
-                    }
-                }
             }
-            .gesture(
-                SpatialTapGesture()
-                    .targetedToAnyEntity()
-                    .onEnded { value in
-                        guard usingTapToMove, canReceiveTouchInput else { return }
-                        guard let point = value.unproject(
-                            \.location, to: .scene
-                        ) else { return }
-                        handleSceneTap(
-                            entityName: value.entity.name,
-                            point: point
-                        )
-                    }
-            )
             // A different level needs a fresh RealityKit scene.
             .id(boardSceneRevision)
             .ignoresSafeArea()
@@ -382,607 +337,82 @@ struct ContentView: View {
                 }
             }
 
-            if usingVisibleJoystick {
+            if usingInvisibleControls && !showsTutorialHUD {
                 VStack {
-                    Spacer(minLength: 0)
-                    HStack(alignment: .bottom, spacing: 18) {
-                        VisibleJoystickSurface(
-                            enabled: canReceiveTouchInput,
-                            sensitivity: controlPreferences.analogSensitivity,
-                            deadZone: controlPreferences.analogDeadZone,
-                            reducedMotion: controlPreferences.effectiveReducedMotion(
-                                systemReduceMotion: systemReduceMotion
-                            ),
-                            onMove: handleDirectionalInput
-                        )
-                        .frame(
-                            width: VisibleJoystickRules.size * controlPreferences.controlScale,
-                            height: VisibleJoystickRules.size * controlPreferences.controlScale
-                        )
-                        .accessibilityLabel("Movement joystick")
-
-                        Spacer(minLength: 12)
-
-                        VStack(spacing: 12) {
-                            Button {
-                                performAction(.jump)
-                            } label: {
-                                Label("Jump", systemImage: "arrow.up")
-                                    .labelStyle(.titleAndIcon)
-                                    .frame(width: 86, height: 44)
-                            }
-                            .tint(.cyan)
-                            .accessibilityLabel("Jump")
-
-                            Button {
-                                performAction(
-                                    gameState.isGrabbing ? .releaseGrab : .grab
-                                )
-                            } label: {
-                                Label(
-                                    gameState.isGrabbing ? "Release" : "Grab",
-                                    systemImage: gameState.isGrabbing
-                                        ? "hand.raised.fill" : "hand.point.up.fill"
-                                )
-                                .labelStyle(.titleAndIcon)
-                                .frame(width: 86, height: 44)
-                            }
-                            .tint(gameState.isGrabbing ? .mint : .blue)
-                            .disabled(
-                                !gameState.isGrabbing && !gameState.canGrab
-                            )
-                            .accessibilityLabel(
-                                gameState.isGrabbing
-                                    ? "Release block" : "Grab block"
-                            )
-                        }
-                        .font(.caption.bold())
-                        .buttonStyle(.borderedProminent)
-                    }
-                    .padding(.horizontal, 22)
-                    .padding(.bottom, 148)
-                    .opacity(controlPreferences.controlOpacity)
-                    .environment(
-                        \.layoutDirection,
-                        controlPreferences.handedness == .right ? .leftToRight : .rightToLeft
-                    )
-                }
-                .allowsHitTesting(canReceiveTouchInput)
-                .id(boardSceneRevision)
-            }
-
-            if usingTapToMove {
-                TapContextualControls(
-                    isGrabbing: gameState.isGrabbing,
-                    canGrab: gameState.canGrab,
-                    canPush: gameState.canPush,
-                    canPull: gameState.canPull,
-                    hasBlockSelection: {
-                        if case .blockFace = tapNavigation.selectedTarget { return true }
-                        return false
-                    }(),
-                    isUnreachable: tapNavigation.isUnreachable,
-                    handedness: controlPreferences.handedness,
-                    controlScale: controlPreferences.controlScale,
-                    controlOpacity: controlPreferences.controlOpacity,
-                    onAction: performAction,
-                    onCancelNavigation: { cancelTapNavigation() }
-                )
-            }
-
-            VStack(spacing: 8) {
-                HStack(spacing: 12) {
-                    Text("Push N' Move")
-                        .font(.headline)
-
-                    Button("Play") {
-                        showingLevelPicker = true
-                    }
-                    .buttonStyle(.bordered)
-
-                    Menu {
-                        Button {
-                            showingImageGenerator = true
-                        } label: {
-                            Label("Create from Image", systemImage: "photo.badge.plus")
-                        }
-
-                        Button {
-                            showingTextGenerator = true
-                        } label: {
-                            Label("Create from Text", systemImage: "text.bubble")
-                        }
-
-                        Button {
-                            showingHintPanel = true
-                        } label: {
-                            Label("Hint", systemImage: "lightbulb")
-                        }
-
-                        Button {
-                            showingEditor = true
-                        } label: {
-                            Label("Create Manually", systemImage: "square.and.pencil")
-                        }
-                    } label: {
-                        Text("Create")
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityHint("Choose image generation or the manual level editor")
-
-                    Button("My Levels") {
-                        showingSavedLevels = true
-                    }
-                    .buttonStyle(.bordered)
-
-                    Button {
-                        incomingSharedCode = ""
-                        showingQRImport = true
-                    } label: {
-                        Image(systemName: "qrcode.viewfinder")
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityLabel("Scan QR Level")
-
                     Spacer()
-
-                    Text("\(levelProgress.completedCount)/\(LevelCatalog.levels.count) cleared")
-                        .font(.caption)
-                        .foregroundStyle(.mint)
-
-                    Menu {
-                        Picker("Controls", selection: $controlPreferences.controlMode) {
-                            ForEach(GameControlMode.allCases) { mode in
-                                Text(mode.title).tag(mode)
-                            }
-                        }
-
-                        Button {
-                            prepareToPresentControlSettings()
-                        } label: {
-                            Label("Controls & Accessibility", systemImage: "accessibility")
-                        }
-
-                        Button {
-                            incomingSharedCode = ""
-                            showingQRImport = true
-                        } label: {
-                            Label("Import QR Level", systemImage: "qrcode.viewfinder")
-                        }
-
-                        Button {
-                            showingDebugHUD.toggle()
-                        } label: {
-                            Label(
-                                showingDebugHUD ? "Hide Debug HUD" : "Show Debug HUD",
-                                systemImage: "ladybug"
-                            )
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                            .font(.title3)
-                            .accessibilityLabel("Options")
-                    }
+                    Text(macKeyboardActive
+                         ? keyboardControlGuide
+                         : "Left side: drag to move  ·  Right side: tap to jump, hold to grab")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.7))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(.black.opacity(0.55), in: Capsule())
+                        .padding(.bottom, 10)
                 }
-                .foregroundStyle(.white)
-                .padding(.top, 12)
-
-                Text(
-                    selectedLevelID == 0
-                        ? customLevelTitle
-                        : "Training \(selectedLevelID): \(LevelCatalog.title(for: selectedLevelID))"
-                )
-                .font(.headline)
-                .foregroundStyle(.white)
-
-                if usingInvisibleControls {
-                    Text("Left drag: Move  ·  Right tap: Jump  ·  Right hold: Grab")
-                        .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.65))
-                }
-                if usingVisibleJoystick {
-                    Text("Drag stick: Move  ·  Jump button  ·  Grab toggles grip")
-                        .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.75))
-                }
-
-                if showingDebugHUD {
-                    Text(LevelCatalog.objective(for: selectedLevelID))
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.8))
-
-                    Text(
-                        "Depth \(gameState.player.depth) | Height \(gameState.player.elevation)"
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.8))
-                }
-
-
-                if gameState.isComplete {
-                    HStack(spacing: 12) {
-                        Text("LEVEL COMPLETE!")
-                            .font(.headline.bold())
-                            .foregroundStyle(.green)
-
-                        if selectedLevelID > 0,
-                           let next = LevelCatalog.nextID(
-                            after: selectedLevelID
-                           ) {
-                            Button("Next Level") {
-                                loadLevel(next)
-                            }
-                            .buttonStyle(.borderedProminent)
-                        }
-                    }
-                    .padding(10)
-                    .background(
-                        .black.opacity(0.85),
-                        in: RoundedRectangle(cornerRadius: 12)
-                    )
-                }
-
-                Spacer()
-
-                HStack(alignment: .bottom, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 12) {
-                            Text("Moves: \(gameState.moveCount)")
-
-                            if let best = levelProgress.bestMoves(for: selectedLevelID) {
-                                Text("Best: \(best)")
-                            }
-                        }
-                        .font(.caption)
-                        .foregroundStyle(.white)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityLabel(
-                            "Moves: \(gameState.moveCount)" +
-                            (levelProgress.bestMoves(for: selectedLevelID).map { ", best: \($0)" } ?? "")
-                        )
-
-                        Text(gameState.statusText)
-                            .font(.caption)
-                            .foregroundStyle(gameState.isGrabbing ? .mint : .white)
-                            .accessibilityLabel(gameState.statusText)
-
-                        if showingDebugHUD {
-                            Text(
-                                gameState.targetPullDepth.map {
-                                    "Target: \(gameState.targetGroupCount) blocks | Depth: \($0) / 3"
-                                } ?? "No block in reach"
-                            )
-                            .font(.caption)
-                            .foregroundStyle(.white)
-
-                            Text("History: \(gameState.historyCount)")
-                                .font(.caption)
-                                .foregroundStyle(.white.opacity(0.75))
-                        }
-
-                        HStack(spacing: 8) {
-                            if usingClassicButtons {
-                                Button(gameState.isGrabbing ? "Release" : "Grab") {
-                                    performAction(
-                                        gameState.isGrabbing ? .releaseGrab : .grab
-                                    )
-                                }
-                                .disabled(!gameState.isGrabbing && !gameState.canGrab)
-
-                                Button("Jump") {
-                                    performAction(.jump)
-                                }
-                            }
-
-                            RewindPressControl(
-                                enabled: gameState.canUndo,
-                                onTap: requestSingleRewind,
-                                onHoldStart: startContinuousRewind,
-                                onHoldEnd: stopContinuousRewind
-                            ) {
-                                Text("Rewind")
-                                    .font(.callout.weight(.semibold))
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 8)
-                                    .foregroundStyle(.white)
-                                    .background(.blue, in: Capsule())
-                            }
-
-                            Button("Reset") {
-                                performAction(.reset)
-                            }
-                        }
-                        .buttonStyle(.borderedProminent)
-
-                        // Temporary direct buttons for comparing old and new
-                        // mechanics. Normal play uses Grab plus movement arrows.
-                        if showingDebugHUD {
-                            HStack(spacing: 8) {
-                                Button("Push (debug)") {
-                                    performAction(.push)
-                                }
-                                .disabled(!gameState.canPush)
-
-                                Button("Pull (debug)") {
-                                    performAction(.pull)
-                                }
-                                .disabled(!gameState.canPull)
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                    }
-                    .padding(12)
-                    .background(
-                        .black.opacity(0.8),
-                        in: RoundedRectangle(cornerRadius: 14)
-                    )
-
-                    Spacer(minLength: 12)
-
-                    HStack(spacing: 8) {
-                        Button {
-                            cameraMode = cameraMode.next
-                        } label: {
-                            VStack(spacing: 4) {
-                                Image(systemName: "view.3d")
-                                    .font(.title3)
-                                Text(cameraMode.title)
-                                    .font(.caption2)
-                                    .lineLimit(1)
-                            }
-                            .frame(minWidth: 60, minHeight: 44)
-                        }
-                        .accessibilityLabel(
-                            "Perspective: \(cameraMode.title)"
-                        )
-                        .accessibilityHint(
-                            "Switches between front, left, and right camera views."
-                        )
-
-                        Button {
-                            let next = cameraTrackingMode.next
-                            cameraTrackingModeRaw = next.rawValue
-                        } label: {
-                            VStack(spacing: 4) {
-                                Image(systemName: cameraTrackingMode == .fixed
-                                    ? "rectangle.center.inset.filled"
-                                    : "figure.walk.motion")
-                                    .font(.title3)
-                                Text(cameraTrackingMode.title)
-                                    .font(.caption2)
-                            }
-                            .frame(minWidth: 58, minHeight: 44)
-                        }
-                        .accessibilityLabel(
-                            "Camera tracking: \(cameraTrackingMode.title)"
-                        )
-                        .accessibilityHint(
-                            "Switches between full-puzzle and character-follow views."
-                        )
-                    }
-                    .buttonStyle(.borderedProminent)
-
-                    if usingClassicButtons {
-                        VStack(spacing: 4) {
-                            moveButton(
-                                .up,
-                                symbol: "arrow.up",
-                                label: "Move toward wall"
-                            )
-
-                            HStack(spacing: 4) {
-                                moveButton(
-                                    .left,
-                                    symbol: "arrow.left",
-                                    label: "Move left"
-                                )
-
-                                moveButton(
-                                    .down,
-                                    symbol: "arrow.down",
-                                    label: "Move away from wall"
-                                )
-
-                                moveButton(
-                                    .right,
-                                    symbol: "arrow.right",
-                                    label: "Move right"
-                                )
-                            }
-                        }
-                    }
-                }
-                .environment(
-                    \.layoutDirection,
-                    usingClassicButtons && controlPreferences.handedness == .left
-                        ? .rightToLeft : .leftToRight
-                )
-                .padding(.bottom, 12)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
-            .padding(.horizontal, 20)
-        }
-        .overlay(alignment: .topLeading) {
-            if isTutorialActive, let step = tutorialProgress.currentStep {
-                TutorialObjectiveView(
-                    step: step,
-                    onSkip: { tutorialProgress.skip(); isTutorialActive = false },
-                    onRestart: { startTutorial() }
-                )
-                .padding(.top, 72)
-                .padding(.leading, 16)
-                .frame(maxWidth: 360, alignment: .leading)
+
+            if usingVisibleJoystick || usingClassicButtons {
+                bottomControls
+                    .allowsHitTesting(canReceiveTouchInput)
+                    .id(boardSceneRevision)
+            }
+
+            // Compact tutorial bar in place of the bottom control guide.
+            // The puzzle and character stay fully visible above it.
+            if showsTutorialHUD, let step = tutorialProgress.currentStep {
+                VStack {
+                    Spacer()
+                    TutorialHUD(
+                        step: step,
+                        stepNumber: tutorialProgress.stepIndex + 1,
+                        stepCount: TutorialCatalog.steps.count,
+                        controlMode: selectedControlMode,
+                        handedness: controlPreferences.handedness,
+                        keyboardEnabled: macKeyboardActive,
+                        keyboardBindings: controlPreferences.keyboardBindings,
+                        onRestart: { startTutorial() },
+                        onSkip: {
+                            tutorialProgress.skip()
+                            isTutorialActive = false
+                            onExit()
+                        }
+                    )
+                    .frame(maxWidth: usingInvisibleControls ? 560 : 440)
+                    .padding(.bottom, 8)
+                }
+                .padding(.horizontal, 16)
+            }
+
+            VStack(spacing: 10) {
+                topBar
+#if DEBUG
+                if showingDebugHUD { debugPanel }
+#endif
+                if tutorialJustFinished {
+                    finishedTutorialBanner
+                } else if gameState.isComplete {
+                    completionBanner
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 6)
+
+            if showingPauseOverlay {
+                pauseOverlay
             }
         }
         .sheet(isPresented: $showingLevelPicker) {
-            CampaignNavigationView(
-                progress: levelProgress,
-                onSelectLevel: { id in loadLevel(id) },
-                onOpenTutorial: { startTutorial() }
-            )
-        }
-        .sheet(isPresented: $showingEditor) {
-            NavigationStack {
-                List(LevelCatalog.levels) { entry in
-                    Button {
-                        loadLevel(entry.id)
-                        showingLevelPicker = false
-                    } label: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text("Training \(entry.id): \(entry.title)")
-                                    .font(.headline)
-
-                                Spacer()
-
-                                if levelProgress.isComplete(entry.id) {
-                                    Label(
-                                        "Cleared",
-                                        systemImage: "checkmark.circle.fill"
-                                    )
-                                    .font(.caption)
-                                    .foregroundStyle(.green)
-                                }
-                            }
-
-                            Text(entry.description)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-
-                            if let best = levelProgress.bestMoves(for: entry.id) {
-                                Text("Best: \(best) moves")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding(.vertical, 6)
-                    }
-                }
-                .navigationTitle("Select Level")
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Close") {
-                            showingLevelPicker = false
-                        }
-                    }
-                }
-            }
-        }
-        .sheet(isPresented: $showingEditor) {
-            LevelEditorView(
-                draft: $editorDraft,
-                library: customLevelLibrary
-            ) { draft in
-                playtestDraft(draft)
-            }
+            LevelListView(progress: levelProgress) { id in loadLevel(id) }
         }
         .sheet(isPresented: $showingHintPanel) {
             GameplayHintPanel(snapshot: CurrentGameplaySnapshot.capture(from: gameState))
         }
-        .sheet(isPresented: $showingTextGenerator) {
-            TextPuzzleGeneratorView { draft in
-                editorDraft = draft
-                showingTextGenerator = false
-                Task { @MainActor in
-                    await Task.yield()
-                    showingEditor = true
-                }
-            } onPlay: { draft in
-                showingTextGenerator = false
-                playtestDraft(draft)
-            }
-        }
-        .sheet(isPresented: $showingImageGenerator) {
-            ImagePuzzleGeneratorView({ draft in
-                editorDraft = draft
-                showingImageGenerator = false
-                Task { @MainActor in
-                    await Task.yield()
-                    showingEditor = true
-                }
-            }, onPlay: { draft in
-                showingImageGenerator = false
-                playtestDraft(draft)
-            })
-        }
-        .sheet(isPresented: $showingSavedLevels) {
-            SavedLevelsView(
-                library: customLevelLibrary,
-                actionLabel: "Play"
-            ) { saved in
-                playSavedLevel(saved)
-            }
-        }
-        .sheet(isPresented: $showingQRImport) {
-            LevelImportView(
-                library: customLevelLibrary,
-                initialCode: incomingSharedCode,
-                initialFileData: incomingLevelFileData
-            ) { saved in
-                playSavedLevel(saved)
-                showingQRImport = false
-                incomingSharedCode = ""
-                incomingLevelFileData = nil
-            }
-        }
         .sheet(isPresented: $showingControlSettings, onDismiss: cancelActiveControlInput) {
             ControlsAccessibilitySettingsView(preferences: controlPreferences)
-        }
-        .onOpenURL { url in
-            if url.isFileURL && url.pathExtension.lowercased() == "pnm" {
-                let hasAccess = url.startAccessingSecurityScopedResource()
-                defer {
-                    if hasAccess {
-                        url.stopAccessingSecurityScopedResource()
-                    }
-                }
-
-                // Read before the security scope ends. Large files are
-                // rejected by the importer instead of being fully loaded.
-                let size = (try? url.resourceValues(
-                    forKeys: [.fileSizeKey]
-                ).fileSize) ?? 0
-
-                if size > LevelFileCodec.maxFileBytes {
-                    incomingLevelFileData = Data(
-                        repeating: 0,
-                        count: LevelFileCodec.maxFileBytes + 1
-                    )
-                } else {
-                    incomingLevelFileData = (try? Data(contentsOf: url)) ?? Data()
-                }
-                incomingSharedCode = ""
-                showingQRImport = true
-                return
-            }
-
-            guard let code = LevelDeepLink.code(from: url.absoluteString) else {
-                return
-            }
-
-            incomingLevelFileData = nil
-            incomingSharedCode = code
-            showingQRImport = true
-        }
-        .task(id: controlPreferences.controllerEnabled) {
-            guard controlPreferences.controllerEnabled else { return }
-            while !Task.isCancelled {
-                let mapper = ControllerInputMapper(
-                    deadZone: controlPreferences.analogDeadZone,
-                    sensitivity: controlPreferences.analogSensitivity
-                )
-                if let snapshot = controllerManager.readSnapshot(using: mapper) {
-                    for action in controllerInterpreter.actions(from: snapshot, using: mapper) {
-                        handleControllerAction(action)
-                    }
-                } else {
-                    controllerInterpreter.reset()
-                    controllerManager.cancelHeldInputs()
-                    if currentDirectionalInput.isActive {
-                        handleDirectionalInput(.zero, phase: .ended, deltaTime: 0)
-                    }
-                }
-                try? await Task.sleep(for: .milliseconds(32))
-            }
         }
         .task(id: characterMotionToken) {
             let token = characterMotionToken
@@ -1058,28 +488,41 @@ struct ContentView: View {
                 isComplete: gameState.isComplete
             )
         }
+        .task(id: characterPreparationToken) {
+            let preparationToken = characterPreparationToken
+            guard scenePhase == .active,
+                  CharacterActor.renderMode == .idleSkeleton else { return }
+            let prepared = await CharacterActor.prepareIdleModel()
+            guard !Task.isCancelled,
+                  preparationToken == characterPreparationToken,
+                  prepared,
+                  CharacterActor.renderMode == .idleSkeleton,
+                  scenePhase == .active else { return }
+            // Rebuild the RealityKit scene after the asynchronous load so the
+            // cached idle prototype replaces the temporary fallback.
+            boardSceneRevision += 1
+        }
         .onChange(of: gameState.isComplete) { _, completed in
             if completed {
-                cancelTapNavigation()
                 HapticFeedbackRouter.play(
                     .success,
                     enabled: controlPreferences.hapticsEnabled
                 )
-                AudioManager.shared.play(.completion)
-                levelProgress.recordCompletion(
-                    levelID: selectedLevelID,
-                    moves: gameState.moveCount
-                )
+                if selectedLevelID > 0 && !isTutorialActive {
+                    levelProgress.recordCompletion(
+                        levelID: selectedLevelID,
+                        moves: gameState.moveCount
+                    )
+                }
             }
         }
-        .task {
-            AudioManager.shared.start(using: controlPreferences)
-        }
         .onChange(of: scenePhase) { _, phase in
-            AudioManager.shared.setAppActive(phase == .active)
             if phase != .active {
-                cancelTapNavigation()
+                characterPreparationToken += 1
                 cancelRewindPresentation()
+                cancelKeyboardInput()
+            } else if PushNMovePlatform.isRunningOnMac {
+                characterPreparationToken += 1
             }
         }
         .onChange(of: controlPreferences.controlMode) { _, _ in
@@ -1097,23 +540,408 @@ struct ContentView: View {
         .onChange(of: controlPreferences.grabBehavior) { _, _ in
             cancelActiveControlInput()
         }
-        .onChange(of: controlPreferences.masterVolume) { _, _ in AudioManager.shared.updateSettings() }
-        .onChange(of: controlPreferences.musicVolume) { _, _ in AudioManager.shared.updateSettings() }
-        .onChange(of: controlPreferences.soundEffectsVolume) { _, _ in AudioManager.shared.updateSettings() }
-        .onChange(of: controlPreferences.audioMuted) { _, _ in AudioManager.shared.updateSettings() }
         .onDisappear {
-            cancelTapNavigation()
             cancelRewindPresentation()
-            AudioManager.shared.stop()
+            cancelKeyboardInput()
+        }
+        .onAppear {
+            updateMusic()
+            if PushNMovePlatform.isRunningOnMac && controlPreferences.keyboardEnabled {
+                gameplayKeyboardFocused = true
+            }
+        }
+        .onChange(of: isShowingMenu) { _, _ in updateMusic() }
+        .onChange(of: controlPreferences.keyboardEnabled) { _, enabled in
+            if enabled && PushNMovePlatform.isRunningOnMac {
+                gameplayKeyboardFocused = true
+            } else {
+                cancelKeyboardInput()
+                gameplayKeyboardFocused = false
+            }
+        }
+        .onChange(of: gameplayKeyboardFocused) { _, focused in
+            if !focused { cancelKeyboardInput() }
+        }
+        .focusable(PushNMovePlatform.isRunningOnMac && controlPreferences.keyboardEnabled)
+        .focused($gameplayKeyboardFocused)
+        .onKeyPress(phases: .all, action: handleKeyboardPress)
+    }
+
+    /// Full menus opened over the game switch to the menu music;
+    /// closing them resumes the level music where it left off.
+    private var isShowingMenu: Bool {
+        showingLevelPicker || showingControlSettings || showingPauseOverlay
+    }
+
+    private var macKeyboardActive: Bool {
+        PushNMovePlatform.isRunningOnMac && controlPreferences.keyboardEnabled
+    }
+
+    private var keyboardControlGuide: String {
+        KeyboardHUDFormatter.guide(
+            bindings: controlPreferences.keyboardBindings,
+            grabBehavior: controlPreferences.grabBehavior
+        )
+    }
+
+    private func updateMusic() {
+        MusicPlayer.shared.play(isShowingMenu ? .menu : .level)
+    }
+
+    private var pauseOverlay: some View {
+        VStack(spacing: 14) {
+            Text("Paused")
+                .font(.title.bold())
+                .accessibilityAddTraits(.isHeader)
+            Button("Resume") {
+                showingPauseOverlay = false
+                gameplayKeyboardFocused = true
+            }
+            .buttonStyle(PNMGameButtonStyle())
+            Button("Restart Level") {
+                showingPauseOverlay = false
+                restartCurrentLevel()
+                gameplayKeyboardFocused = true
+            }
+            .buttonStyle(PNMGameButtonStyle())
+            Button("Home") {
+                showingPauseOverlay = false
+                cancelActiveControlInput()
+                onExit()
+            }
+            .buttonStyle(PNMGameButtonStyle())
+        }
+        .padding(28)
+        .frame(maxWidth: 280)
+        .background(.black.opacity(0.92), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Pause menu")
+    }
+
+    // MARK: - HUD
+
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            Button {
+                cancelActiveControlInput()
+                onExit()
+            } label: {
+                Image(systemName: "house.fill")
+                    .frame(width: 22, height: 22)
+            }
+            .buttonStyle(PNMGameButtonStyle())
+            .accessibilityLabel("Home")
+
+            VStack(spacing: 2) {
+                Text(levelTitle)
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                HStack(spacing: 10) {
+                    Text("Moves: \(gameState.moveCount)")
+                    if selectedLevelID > 0, let best = levelProgress.bestMoves(for: selectedLevelID) {
+                        Text("Best: \(best)")
+                    }
+                }
+                .font(.caption.monospacedDigit().weight(.semibold))
+                .foregroundStyle(PushNMovePalette.accent)
+                Text(gameState.statusText)
+                    .font(.caption2)
+                    .foregroundStyle(gameState.isGrabbing ? .mint : .white.opacity(0.75))
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .padding(.horizontal, 10)
+            .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .accessibilityElement(children: .combine)
+
+            RewindPressControl(
+                enabled: gameState.canUndo,
+                onTap: requestSingleRewind,
+                onHoldStart: startContinuousRewind,
+                onHoldEnd: stopContinuousRewind
+            ) {
+                Image(systemName: "backward.fill")
+                    .font(.subheadline.weight(.bold))
+                    .frame(width: 22, height: 22)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(Color.blue, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .opacity(gameState.canUndo ? 1 : 0.45)
+            }
+            .accessibilityLabel("Rewind")
+            .accessibilityHint("Tap to undo one action. Hold to keep rewinding.")
+
+            gameMenu
         }
     }
 
+    private var gameMenu: some View {
+        Menu {
+            Button {
+                showingHintPanel = true
+            } label: {
+                Label("Hint", systemImage: "lightbulb")
+            }
+            Button {
+                restartCurrentLevel()
+            } label: {
+                Label("Restart Level", systemImage: "arrow.counterclockwise")
+            }
+            if let currentDraft {
+                Button {
+                    cancelActiveControlInput()
+                    onEditDraft(currentDraft)
+                } label: {
+                    Label("Edit Level", systemImage: "square.and.pencil")
+                }
+            }
+            if !isTutorialActive {
+                Button {
+                    showingLevelPicker = true
+                } label: {
+                    Label("Choose Level", systemImage: "square.grid.3x3")
+                }
+            }
+            Picker("Camera Angle", selection: $cameraMode) {
+                ForEach(GameCameraMode.allCases, id: \.self) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            Button {
+                cancelActiveControlInput()
+                showingControlSettings = true
+            } label: {
+                Label("Settings", systemImage: "gearshape")
+            }
+#if DEBUG
+            Divider()
+            Button {
+                showingDebugHUD.toggle()
+            } label: {
+                Label(showingDebugHUD ? "Hide Debug Info" : "Show Debug Info", systemImage: "ladybug")
+            }
+            if showingDebugHUD {
+                // Device diagnostic: switch how the character is
+                // drawn to isolate rendering artifacts.
+                Picker(
+                    "Character Rendering",
+                    selection: Binding(
+                        get: { CharacterActor.renderMode },
+                        set: { mode in
+                            CharacterActor.renderMode = mode
+                            characterPreparationToken += 1
+                            boardSceneRevision += 1
+                        }
+                    )
+                ) {
+                    ForEach(CharacterActor.RenderMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+            }
+#endif
+        } label: {
+            Image(systemName: "line.3.horizontal")
+                .font(.subheadline.weight(.bold))
+                .frame(width: 22, height: 22)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(PushNMovePalette.cardRaised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .accessibilityLabel("Game menu")
+    }
+
+    private var debugPanel: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if selectedLevelID > 0 {
+                Text(LevelCatalog.objective(for: selectedLevelID))
+            }
+            Text("Depth \(gameState.player.depth) | Height \(gameState.player.elevation) | History \(gameState.historyCount)")
+            Text(
+                gameState.targetPullDepth.map {
+                    "Target: \(gameState.targetGroupCount) blocks | Depth: \($0) / 3"
+                } ?? "No block in reach"
+            )
+            HStack(spacing: 8) {
+                Button("Push (debug)") { performAction(.push) }
+                    .disabled(!gameState.canPush)
+                Button("Pull (debug)") { performAction(.pull) }
+                    .disabled(!gameState.canPull)
+            }
+            .buttonStyle(.bordered)
+        }
+        .font(.caption)
+        .foregroundStyle(.white)
+        .padding(10)
+        .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var completionBanner: some View {
+        VStack(spacing: 10) {
+            Text("Level Complete!")
+                .font(.title2.weight(.heavy))
+                .foregroundStyle(.green)
+            Text("\(gameState.moveCount) moves")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+            HStack(spacing: 12) {
+                if isTutorialActive {
+                    Button("Retry Level") { restartCurrentLevel() }
+                        .buttonStyle(PNMGameButtonStyle())
+                } else if selectedLevelID > 0, let next = LevelCatalog.nextID(after: selectedLevelID) {
+                    Button("Next Level") { loadLevel(next) }
+                        .buttonStyle(PNMGameButtonStyle(tint: PushNMovePalette.accent, foreground: .black))
+                } else if let currentDraft {
+                    Button("Edit Level") { onEditDraft(currentDraft) }
+                        .buttonStyle(PNMGameButtonStyle(tint: PushNMovePalette.accent, foreground: .black))
+                }
+                if !isTutorialActive {
+                    Button("Play Again") { restartCurrentLevel() }
+                        .buttonStyle(PNMGameButtonStyle())
+                }
+                Button("Home") { onExit() }
+                    .buttonStyle(PNMGameButtonStyle())
+            }
+        }
+        .padding(18)
+        .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private var finishedTutorialBanner: some View {
+        VStack(spacing: 10) {
+            Text("Tutorial Complete!")
+                .font(.title2.weight(.heavy))
+                .foregroundStyle(PushNMovePalette.warmGold)
+            Text("You know every move. Try the levels next.")
+                .font(.subheadline)
+                .foregroundStyle(.white)
+            HStack(spacing: 12) {
+                Button("Play Level 1") {
+                    tutorialJustFinished = false
+                    loadLevel(LevelCatalog.levels.first?.id ?? 1)
+                }
+                .buttonStyle(PNMGameButtonStyle(tint: PushNMovePalette.accent, foreground: .black))
+                Button("Home") { onExit() }
+                    .buttonStyle(PNMGameButtonStyle())
+            }
+        }
+        .padding(18)
+        .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    /// Joystick or arrow buttons on one side, Jump and Grab on the other.
+    private var bottomControls: some View {
+        VStack {
+            Spacer(minLength: 0)
+            HStack(alignment: .bottom, spacing: 18) {
+                if controlPreferences.handedness == .right {
+                    movementControl
+                    Spacer(minLength: 12)
+                    actionButtons
+                } else {
+                    actionButtons
+                    Spacer(minLength: 12)
+                    movementControl
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 28)
+            .opacity(controlPreferences.controlOpacity)
+        }
+    }
+
+    @ViewBuilder
+    private var movementControl: some View {
+        if usingVisibleJoystick {
+            VisibleJoystickSurface(
+                enabled: canReceiveTouchInput,
+                sensitivity: controlPreferences.analogSensitivity,
+                deadZone: controlPreferences.analogDeadZone,
+                reducedMotion: controlPreferences.effectiveReducedMotion(
+                    systemReduceMotion: systemReduceMotion
+                ),
+                onMove: handleDirectionalInput
+            )
+            .frame(
+                width: VisibleJoystickRules.size * controlPreferences.controlScale,
+                height: VisibleJoystickRules.size * controlPreferences.controlScale
+            )
+            .accessibilityLabel("Movement joystick")
+        } else {
+            VStack(spacing: 6) {
+                moveButton(.up, symbol: "arrow.up", label: "Move toward wall")
+                HStack(spacing: 6) {
+                    moveButton(.left, symbol: "arrow.left", label: "Move left")
+                    moveButton(.down, symbol: "arrow.down", label: "Move away from wall")
+                    moveButton(.right, symbol: "arrow.right", label: "Move right")
+                }
+            }
+            .scaleEffect(controlPreferences.controlScale)
+        }
+    }
+
+    private var actionButtons: some View {
+        VStack(spacing: 12) {
+            Button {
+                performAction(.jump)
+            } label: {
+                Label("Jump", systemImage: "arrow.up.circle.fill")
+                    .frame(width: 96, height: 30)
+            }
+            .buttonStyle(PNMGameButtonStyle(tint: .cyan, foreground: .black))
+            .accessibilityLabel("Jump")
+
+            Button {
+                performAction(gameState.isGrabbing ? .releaseGrab : .grab)
+            } label: {
+                Label(
+                    gameState.isGrabbing ? "Release" : "Grab",
+                    systemImage: gameState.isGrabbing ? "hand.raised.fill" : "hand.point.up.fill"
+                )
+                .frame(width: 96, height: 30)
+            }
+            .buttonStyle(PNMGameButtonStyle(tint: gameState.isGrabbing ? .mint : .blue, foreground: gameState.isGrabbing ? .black : .white))
+            .disabled(!gameState.isGrabbing && !gameState.canGrab)
+            .opacity(!gameState.isGrabbing && !gameState.canGrab ? 0.5 : 1)
+            .accessibilityLabel(gameState.isGrabbing ? "Release block" : "Grab block")
+        }
+        .scaleEffect(controlPreferences.controlScale, anchor: .bottom)
+    }
+
+    // MARK: - Level loading
+
     /// Loading a level also gives it fresh Undo history.
-    private func loadLevel(_ id: Int) {
-        cancelTapNavigation()
-        cancelRewindPresentation()
+    private func loadLevel(_ id: Int, keepTutorial: Bool = false) {
+        // Choosing any level outside the tutorial flow ends the tutorial,
+        // so beginner prompts never follow the player into other levels.
+        if !keepTutorial { isTutorialActive = false }
         selectedLevelID = id
-        gameState = LevelCatalog.makeGame(for: id)
+        currentDraft = nil
+        savedLevel = nil
+        resetPresentation(with: LevelCatalog.makeGame(for: id))
+    }
+
+    private func restartCurrentLevel() {
+        if selectedLevelID > 0 {
+            loadLevel(selectedLevelID, keepTutorial: isTutorialActive)
+        } else if let currentDraft {
+            resetPresentation(with: currentDraft.makeGame())
+        } else if let savedLevel {
+            resetPresentation(with: savedLevel.makeGame())
+        } else {
+            performAction(.reset)
+        }
+    }
+
+    private func resetPresentation(with game: GameState) {
+        cancelRewindPresentation()
+        characterPreparationToken += 1
+        gameState = game
         cameraMode = .front
         characterPose = .idle
         visualPlayerState = nil
@@ -1126,18 +954,62 @@ struct ContentView: View {
         boardSceneRevision += 1
     }
 
-    private func prepareToPresentControlSettings() {
-        cancelActiveControlInput()
-        showingControlSettings = true
+    // MARK: - Tutorial
+
+    private func startTutorial() {
+        tutorialProgress.restart()
+        tutorialJustFinished = false
+        isTutorialActive = true
+        loadLevel(TutorialCatalog.steps.first?.levelID ?? 1, keepTutorial: true)
     }
 
+    private func consumeTutorialEvent(_ event: TutorialEvent) {
+        guard isTutorialActive else { return }
+        guard tutorialProgress.consume(event) else { return }
+        HapticFeedbackRouter.play(.success, enabled: controlPreferences.hapticsEnabled)
+        if tutorialProgress.isFinished {
+            isTutorialActive = false
+            tutorialJustFinished = true
+            return
+        }
+        // Each lesson has its own level; move there after a short pause
+        // so the player sees the result of the step they just finished.
+        if let next = tutorialProgress.currentStep, next.levelID != selectedLevelID {
+            let expectedStep = next.id
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(900))
+                guard isTutorialActive, tutorialProgress.currentStep?.id == expectedStep else { return }
+                loadLevel(next.levelID, keepTutorial: true)
+            }
+        }
+    }
+
+    /// Reports a successful push or pull, including whether it moved a
+    /// connected group and whether it was made from the side of a block.
+    private func reportTutorialExtension(groupSize: Int, facing: GridDirection) {
+        guard isTutorialActive else { return }
+        consumeTutorialEvent(.extended)
+        if groupSize > 1 { consumeTutorialEvent(.connectedGroup) }
+        if facing == .left || facing == .right { consumeTutorialEvent(.sideInteraction) }
+    }
+
+    /// Loading a level also gives it fresh Undo history.
+
+
     private func cancelActiveControlInput() {
-        cancelTapNavigation()
+        cancelKeyboardInput()
         gameState.endContinuousMovement(cancelled: true)
         currentDirectionalInput = .zero
         isHoldingRewind = false
         rewindTask?.cancel()
         rewindTask = nil
+        if rewindController.isRewinding {
+            rewindController.cancelAndReconcile(
+                to: gameState.player,
+                isGrabbing: gameState.isGrabbing
+            )
+            rewindController.clearVisualOverride()
+        }
         if gameState.isGrabbing {
             gameState.handle(.releaseGrab)
             characterPose = .idle
@@ -1145,62 +1017,160 @@ struct ContentView: View {
         }
     }
 
-    private func playtestDraft(_ draft: LevelEditorDraft) {
-        cancelTapNavigation()
-        cancelRewindPresentation()
-        customLevelTitle = "Custom Level: Playtest"
-        selectedLevelID = 0
-        gameState = draft.makeGame()
-        cameraMode = .front
-        characterPose = .idle
-        visualPlayerState = nil
-        activeFall = nil
-        activeManholeTraversal = nil
-        activePulloutSwitchActivation = nil
-        activeResetSwitchActivation = nil
-        characterLandingOffset = .zero
-        characterMotionToken += 1
-        boardSceneRevision += 1
-        showingEditor = false
-    }
-
-    private func playSavedLevel(_ saved: SavedCustomLevel) {
-        cancelTapNavigation()
-        cancelRewindPresentation()
-        customLevelTitle = saved.name
-        selectedLevelID = 0
-        gameState = saved.makeGame()
-        cameraMode = .front
-        characterPose = .idle
-        visualPlayerState = nil
-        activeFall = nil
-        activeManholeTraversal = nil
-        activePulloutSwitchActivation = nil
-        activeResetSwitchActivation = nil
-        characterLandingOffset = .zero
-        characterMotionToken += 1
-        boardSceneRevision += 1
-        showingSavedLevels = false
-    }
-
-    private func startTutorial() {
-        tutorialProgress.restart()
-        isTutorialActive = true
-        loadLevel(TutorialCatalog.steps.first?.levelID ?? 1)
-    }
-
-    private func consumeTutorialEvent(_ event: TutorialEvent) {
-        guard isTutorialActive else { return }
-        _ = tutorialProgress.consume(event)
-        if tutorialProgress.isFinished {
-            isTutorialActive = false
+    private func cancelKeyboardInput() {
+        keyboardMovementToken = UUID()
+        keyboardMovementTask?.cancel()
+        keyboardMovementTask = nil
+        keyboardRewindTask?.cancel()
+        keyboardRewindTask = nil
+        keyboardInputState.reset()
+        keyboardRewindDidBeginHold = false
+        gameState.endContinuousMovement(cancelled: true)
+        currentDirectionalInput = .zero
+        if gameState.isGrabbing {
+            gameState.handle(.releaseGrab)
         }
     }
 
+    private func handleKeyboardPress(_ press: KeyPress) -> KeyPress.Result {
+        guard PushNMovePlatform.isRunningOnMac,
+              scenePhase == .active,
+              gameplayKeyboardFocused,
+              controlPreferences.keyboardEnabled,
+              !showingLevelPicker,
+              !showingControlSettings,
+              !showingPauseOverlay,
+              press.modifiers.contains(.command) == false,
+              press.modifiers.contains(.control) == false,
+              press.modifiers.contains(.option) == false,
+              let action = keyboardAction(for: press) else {
+            return .ignored
+        }
+
+        switch press.phase {
+        case .down:
+            guard keyboardInputState.press(action) else { return .handled }
+            handleKeyboardDown(action)
+        case .repeat:
+            // Movement is driven by our task, not operating-system key repeat.
+            break
+        case .up:
+            keyboardInputState.release(action)
+            handleKeyboardUp(action)
+        default:
+            break
+        }
+        return .handled
+    }
+
+    private func keyboardAction(for press: KeyPress) -> KeyboardGameplayAction? {
+        let characters = press.characters.lowercased()
+        return KeyboardGameplayAction.allCases.first { action in
+            preferencesForKeyboard.keyboardBinding(for: action).keys.contains { key in
+                key.eventCharacters == characters
+            }
+        }
+    }
+
+    private var preferencesForKeyboard: ControlPreferences { controlPreferences }
+
+    private func handleKeyboardDown(_ action: KeyboardGameplayAction) {
+        switch action {
+        case .moveForward, .moveBackward, .moveLeft, .moveRight:
+            beginKeyboardMovement()
+        case .jump:
+            performAction(.jump)
+        case .grab:
+            if controlPreferences.grabBehavior == .toggle {
+                performAction(gameState.isGrabbing ? .releaseGrab : .grab)
+            } else if !gameState.isGrabbing {
+                performAction(.grab)
+            }
+        case .rewind:
+            beginKeyboardRewind()
+        case .pause:
+            showingPauseOverlay = true
+            cancelActiveControlInput()
+            gameplayKeyboardFocused = true
+        }
+    }
+
+    private func handleKeyboardUp(_ action: KeyboardGameplayAction) {
+        switch action {
+        case .moveForward, .moveBackward, .moveLeft, .moveRight:
+            if keyboardDirectionInput.isActive {
+                currentDirectionalInput = keyboardDirectionInput
+            } else {
+                keyboardMovementTask?.cancel()
+                keyboardMovementTask = nil
+                handleDirectionalInput(.zero, phase: .ended, deltaTime: 0)
+            }
+        case .grab:
+            if controlPreferences.grabBehavior == .hold && gameState.isGrabbing {
+                performAction(.releaseGrab)
+            }
+        case .rewind:
+            finishKeyboardRewind()
+        case .jump, .pause:
+            break
+        }
+    }
+
+    private var keyboardDirectionInput: DirectionalInput {
+        keyboardInputState.directionalInput
+    }
+
+    private func beginKeyboardMovement() {
+        currentDirectionalInput = keyboardDirectionInput
+        guard keyboardMovementTask == nil, currentDirectionalInput.isActive else { return }
+        guard canReceiveTouchInput else { return }
+        let token = UUID()
+        keyboardMovementToken = token
+        handleDirectionalInput(currentDirectionalInput, phase: .began, deltaTime: 0.05)
+        keyboardMovementTask = Task { @MainActor in
+            while !Task.isCancelled && keyboardMovementToken == token {
+                let input = keyboardDirectionInput
+                guard input.isActive, canReceiveTouchInput else { break }
+                currentDirectionalInput = input
+                handleDirectionalInput(input, phase: .changed, deltaTime: 0.05)
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            guard keyboardMovementToken == token else { return }
+            if !Task.isCancelled {
+                handleDirectionalInput(.zero, phase: .ended, deltaTime: 0)
+            }
+            keyboardMovementTask = nil
+        }
+    }
+
+    private func beginKeyboardRewind() {
+        guard !keyboardRewindDidBeginHold else { return }
+        keyboardRewindDidBeginHold = false
+        keyboardRewindTask?.cancel()
+        keyboardRewindTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(RewindPresentationController.holdThreshold))
+            guard !Task.isCancelled, keyboardInputState.pressed.contains(.rewind) else { return }
+            keyboardRewindDidBeginHold = true
+            startContinuousRewind()
+        }
+    }
+
+    private func finishKeyboardRewind() {
+        keyboardRewindTask?.cancel()
+        keyboardRewindTask = nil
+        if keyboardRewindDidBeginHold {
+            stopContinuousRewind()
+        } else {
+            requestSingleRewind()
+        }
+        keyboardRewindDidBeginHold = false
+    }
+
+
+
+
+
     private func performAction(_ action: PlayerAction) {
-        let launchInput = currentDirectionalInput
-        cancelTapNavigation(clearSelection: false, preserveInput: true)
-        currentDirectionalInput = launchInput
         gameState.endContinuousMovement()
         if gameState.isAirborne {
             if case .reset = action {
@@ -1236,6 +1206,7 @@ struct ContentView: View {
         let before = gameState.player
         let beforeLevel = gameState.level
         let heldBefore = gameState.isGrabbing
+        let groupBefore = gameState.targetGroupCount
         characterLandingOffset = .zero
         let contactBefore = gameState.targetBlock.map { target in
             BlockSparkleContact(
@@ -1246,7 +1217,6 @@ struct ContentView: View {
         }
 
         gameState.handle(action)
-        playAudio(for: action, before: before, beforeLevel: beforeLevel, heldBefore: heldBefore)
 
         if isTutorialActive {
             switch action {
@@ -1256,7 +1226,9 @@ struct ContentView: View {
             case .grab:
                 if !heldBefore && gameState.isGrabbing { consumeTutorialEvent(.grabbed) }
             case .pull, .push:
-                if beforeLevel != gameState.level { consumeTutorialEvent(.extended) }
+                if beforeLevel != gameState.level {
+                    reportTutorialExtension(groupSize: groupBefore, facing: before.facing)
+                }
             case .undo:
                 consumeTutorialEvent(.rewound)
             default:
@@ -1358,74 +1330,7 @@ struct ContentView: View {
         characterMotionToken += 1
     }
 
-    private func playAudio(
-        for action: PlayerAction,
-        before: PlayerState,
-        beforeLevel: Level,
-        heldBefore: Bool
-    ) {
-        switch action {
-        case .move where before != gameState.player:
-            AudioManager.shared.play(.walk)
-        case .jump:
-            AudioManager.shared.play(.jump)
-        case .grab where !heldBefore && gameState.isGrabbing:
-            AudioManager.shared.play(.grab)
-        case .releaseGrab where heldBefore:
-            AudioManager.shared.play(.release)
-        case .push where beforeLevel != gameState.level:
-            AudioManager.shared.play(.blockExtend)
-        case .pull where beforeLevel != gameState.level:
-            AudioManager.shared.play(.blockRetract)
-        case .reset:
-            AudioManager.shared.play(.resetSwitch)
-        default:
-            break
-        }
-        if gameState.lastManholeTraversal != nil {
-            AudioManager.shared.play(.manhole)
-        } else if gameState.lastPulloutSwitchActivation != nil {
-            AudioManager.shared.play(.pulloutSwitch)
-        } else if gameState.lastResetSwitchActivation != nil {
-            AudioManager.shared.play(.resetSwitch)
-        }
-    }
 
-    private func handleControllerAction(_ action: ControllerAction) {
-        guard controlPreferences.controllerEnabled else { return }
-        switch action {
-        case .move(let vector):
-            let input = DirectionalInput(x: Float(vector.x), y: Float(-vector.y))
-            handleDirectionalInput(
-                input,
-                phase: input.isActive ? (currentDirectionalInput.isActive ? .changed : .began) : .ended,
-                deltaTime: 0.032
-            )
-        case .jump:
-            performAction(.jump)
-        case .grab:
-            performAction(gameState.isGrabbing ? .releaseGrab : .grab)
-        case .releaseGrab:
-            if gameState.isGrabbing { performAction(.releaseGrab) }
-        case .interact:
-            performAction(gameState.isGrabbing ? .releaseGrab : .grab)
-        case .undo:
-            performAction(.undo)
-        case .rewind(let isPressed):
-            if isPressed { startContinuousRewind() } else { stopContinuousRewind() }
-        case .pause:
-            cancelActiveControlInput()
-            showingControlSettings = true
-        case .hint:
-            showingHintPanel = true
-        case .adjustCamera(let vector):
-            if abs(vector.x) > abs(vector.y) {
-                cameraMode = vector.x > 0 ? .right : .left
-            }
-        case .cycleCamera:
-            cameraMode = cameraMode.next
-        }
-    }
 
     private func handleDirectionalInput(
         _ input: DirectionalInput,
@@ -1434,7 +1339,6 @@ struct ContentView: View {
     ) {
         switch phase {
         case .began:
-            cancelTapNavigation()
             guard canReceiveTouchInput else { return }
             currentDirectionalInput = input
             if gameState.isAirborne { return }
@@ -1448,7 +1352,17 @@ struct ContentView: View {
                 return
             }
             let before = gameState.player
+            let levelBefore = isTutorialActive ? gameState.level : nil
+            let groupBefore = gameState.targetGroupCount
             gameState.updateContinuousMovement(input, deltaTime: deltaTime)
+            // Continuous controls must report tutorial progress too;
+            // otherwise the first lesson can only advance with buttons.
+            if isTutorialActive {
+                if gameState.player != before { consumeTutorialEvent(.moved) }
+                if let levelBefore, levelBefore != gameState.level {
+                    reportTutorialExtension(groupSize: groupBefore, facing: before.facing)
+                }
+            }
             if gameState.isAirborne {
                 characterPose = .fall
                 characterMotionToken += 1
@@ -1499,6 +1413,7 @@ struct ContentView: View {
             characterPose = .jump
             characterMotionToken += 1
         }
+        let launchElevation = gameState.player.elevation
         airborneTask = Task { @MainActor in
             var previous = Date.timeIntervalSinceReferenceDate
             while !Task.isCancelled && gameState.isAirborne {
@@ -1513,6 +1428,9 @@ struct ContentView: View {
                 characterPose = gameState.airborneMovement?.phase == .descending
                     ? .fall : .jump
                 if landed {
+                    if gameState.player.elevation > launchElevation {
+                        consumeTutorialEvent(.climbed)
+                    }
                     characterPose = gameState.isComplete ? .celebrate : .land
                     characterMotionToken += 1
                     try? await Task.sleep(for: .milliseconds(160))
@@ -1527,195 +1445,9 @@ struct ContentView: View {
         }
     }
 
-    private func handleSceneTap(entityName: String, point: SIMD3<Float>) {
-        guard let rawTarget = TapSceneSelection.resolve(
-            entityName: entityName,
-            hitPoint: point,
-            level: gameState.level
-        ) else {
-            cancelTapNavigation()
-            return
-        }
-        let target = contextualTarget(from: rawTarget)
-        if gameState.isAirborne {
-            let offset = target.destination - SIMD2<Float>(
-                gameState.player.preciseColumn,
-                gameState.player.preciseDepth
-            )
-            currentDirectionalInput = DirectionalInput(x: offset.x, y: -offset.y)
-            return
-        }
-        guard !gameState.isGrabbing else {
-            tapNavigation.select(target, route: .unreachable)
-            return
-        }
 
-        navigationTask?.cancel()
-        gameState.endContinuousMovement()
-        let start = SIMD2<Float>(
-            gameState.player.preciseColumn,
-            gameState.player.preciseDepth
-        )
-        let route: NavigationResult
-        if target.elevation == gameState.player.elevation {
-            route = TapRoutePlanner.route(
-                in: gameState.level,
-                from: start,
-                to: target.destination,
-                elevation: gameState.player.elevation
-            )
-        } else {
-            route = .unreachable
-        }
-        tapNavigation.select(target, route: route)
-        guard case .ready(let waypoints) = route, !waypoints.isEmpty else {
-            HapticFeedbackRouter.play(.warning, enabled: controlPreferences.hapticsEnabled)
-            return
-        }
-        startTapNavigation()
-    }
 
-    private func contextualTarget(
-        from target: SceneSelectionTarget
-    ) -> SceneSelectionTarget {
-        let destination = target.destination
-        if let reset = gameState.level.resetSwitches.first(where: {
-            simd_distance(destination, [Float($0.column), Float($0.depth)]) <= 0.42
-        }) {
-            return .gadget(
-                position: [Float(reset.column), Float(reset.depth)], elevation: 0
-            )
-        }
-        for manhole in gameState.level.manholes {
-            guard let cell = gameState.level.cell(x: manhole.column, y: manhole.row),
-                  cell.isOccupied else { continue }
-            let position = SIMD2<Float>(
-                Float(manhole.column), Float(cell.pullDepth)
-            )
-            if simd_distance(destination, position) <= 0.42 {
-                return .gadget(
-                    position: position,
-                    elevation: gameState.level.height - manhole.row
-                )
-            }
-        }
-        for pulloutSwitch in gameState.level.pulloutSwitches {
-            guard let cell = gameState.level.cell(
-                x: pulloutSwitch.column, y: pulloutSwitch.row
-            ), cell.isOccupied else { continue }
-            let position = SIMD2<Float>(
-                Float(pulloutSwitch.column), Float(cell.pullDepth)
-            )
-            if simd_distance(destination, position) <= 0.42 {
-                return .gadget(
-                    position: position,
-                    elevation: gameState.level.height - pulloutSwitch.row
-                )
-            }
-        }
-        if let goal = gameState.goal {
-            let goalDepth: Float
-            if let cell = goal.flagBlockCell(in: gameState.level),
-               let block = gameState.level.cell(x: cell.x, y: cell.y),
-               block.pullDepth > 0 {
-                goalDepth = Float(block.pullDepth)
-            } else {
-                goalDepth = Float(goal.depth)
-            }
-            let goalPosition = SIMD2<Float>(Float(goal.column), goalDepth)
-            if simd_distance(destination, goalPosition) <= 0.42 {
-                return .goal(position: goalPosition, elevation: goal.elevation)
-            }
-        }
-        return target
-    }
 
-    private func startTapNavigation() {
-        navigationTask?.cancel()
-        let revision = tapNavigation.revision
-        let plannedLevel = gameState.level
-        gameState.beginContinuousMovement()
-        characterPose = .walk
-        characterMotionToken += 1
-        navigationTask = Task { @MainActor in
-            var previous = Date.timeIntervalSinceReferenceDate
-            var stationaryTicks = 0
-            var previousPosition = SIMD2<Float>(
-                gameState.player.preciseColumn,
-                gameState.player.preciseDepth
-            )
-            while !Task.isCancelled,
-                  tapNavigation.revision == revision,
-                  tapNavigation.isNavigating,
-                  !gameState.isComplete {
-                guard gameState.level == plannedLevel,
-                      let waypoint = tapNavigation.waypoints.first else {
-                    cancelTapNavigation()
-                    return
-                }
-                let current = SIMD2<Float>(
-                    gameState.player.preciseColumn,
-                    gameState.player.preciseDepth
-                )
-                let offset = waypoint - current
-                if simd_length(offset) <= TapRoutePlanner.arrivalTolerance {
-                    tapNavigation.reachedWaypoint()
-                    continue
-                }
-                guard TapRoutePlanner.segmentIsSafe(
-                    from: current,
-                    to: current + simd_normalize(offset) * 0.06,
-                    elevation: gameState.player.elevation,
-                    in: gameState.level
-                ) else {
-                    cancelTapNavigation(clearSelection: false)
-                    HapticFeedbackRouter.play(.warning, enabled: controlPreferences.hapticsEnabled)
-                    return
-                }
-
-                let input = DirectionalInput(x: offset.x, y: -offset.y)
-                currentDirectionalInput = input
-                try? await Task.sleep(for: .milliseconds(16))
-                let now = Date.timeIntervalSinceReferenceDate
-                let delta = min(max(now - previous, 0), 0.05)
-                previous = now
-                gameState.updateContinuousMovement(input, deltaTime: delta)
-
-                let updated = SIMD2<Float>(
-                    gameState.player.preciseColumn,
-                    gameState.player.preciseDepth
-                )
-                stationaryTicks = simd_distance(updated, previousPosition) < 0.0005
-                    ? stationaryTicks + 1 : 0
-                previousPosition = updated
-                if stationaryTicks > 30 || gameState.isAirborne {
-                    cancelTapNavigation(clearSelection: false)
-                    return
-                }
-            }
-            guard !Task.isCancelled, tapNavigation.revision == revision else { return }
-            gameState.endContinuousMovement()
-            currentDirectionalInput = .zero
-            characterPose = CharacterMotion.restingPose(
-                isGrabbing: gameState.isGrabbing,
-                isComplete: gameState.isComplete
-            )
-            HapticFeedbackRouter.play(.lightImpact, enabled: controlPreferences.hapticsEnabled)
-        }
-    }
-
-    private func cancelTapNavigation(
-        clearSelection: Bool = true,
-        preserveInput: Bool = false
-    ) {
-        navigationTask?.cancel()
-        navigationTask = nil
-        if tapNavigation.isNavigating {
-            gameState.endContinuousMovement()
-        }
-        tapNavigation.cancel(clearSelection: clearSelection)
-        if !preserveInput { currentDirectionalInput = .zero }
-    }
 
     private var rewindPulloutSwitchID: UUID? {
         guard case .pulloutSwitch(let activation) = rewindController.event?.gadget
@@ -1730,8 +1462,10 @@ struct ContentView: View {
     }
 
     private func requestSingleRewind() {
-        cancelTapNavigation()
-        guard !rewindController.isRewinding, gameState.canUndo else { return }
+        guard !rewindController.isRewinding, !gameState.isAirborne,
+              gameState.canUndo else { return }
+        commitActiveMovementBeforeRewind()
+        consumeTutorialEvent(.rewound)
         rewindTask?.cancel()
         rewindTask = Task { @MainActor in
             await rewindNextEvent()
@@ -1739,8 +1473,10 @@ struct ContentView: View {
     }
 
     private func startContinuousRewind() {
-        cancelTapNavigation()
-        guard !isHoldingRewind, gameState.canUndo else { return }
+        guard !isHoldingRewind, !gameState.isAirborne,
+              gameState.canUndo else { return }
+        commitActiveMovementBeforeRewind()
+        consumeTutorialEvent(.rewound)
         isHoldingRewind = true
         rewindTask?.cancel()
         rewindTask = Task { @MainActor in
@@ -1753,6 +1489,14 @@ struct ContentView: View {
             }
             isHoldingRewind = false
         }
+    }
+
+    /// Records any in-progress walk as its own history entry before rewinding,
+    /// so the walk is undone first instead of being saved later with a
+    /// "before" state that predates the rewind.
+    private func commitActiveMovementBeforeRewind() {
+        gameState.endContinuousMovement()
+        currentDirectionalInput = .zero
     }
 
     private func stopContinuousRewind() {
@@ -1833,8 +1577,4 @@ struct ContentView: View {
     }
     
     
-}
-
-#Preview {
-    ContentView()
 }

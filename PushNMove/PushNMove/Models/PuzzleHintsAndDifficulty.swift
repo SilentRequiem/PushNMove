@@ -6,6 +6,9 @@ struct CurrentGameplaySnapshot: Equatable, Sendable {
     let goal: LevelGoal
     let grabbedTarget: GridCellPosition?
     let fractionalPosition: Bool
+    /// The level as it was when play began, for "restart" advice.
+    let startingLevel: Level?
+    let startingPlayer: PlayerState?
     let fingerprint: String
 
     init(
@@ -13,15 +16,19 @@ struct CurrentGameplaySnapshot: Equatable, Sendable {
         player: PlayerState,
         goal: LevelGoal,
         grabbedTarget: GridCellPosition? = nil,
-        fractionalPosition: Bool = false
+        fractionalPosition: Bool = false,
+        startingLevel: Level? = nil,
+        startingPlayer: PlayerState? = nil
     ) {
         self.level = level
         self.player = player
         self.goal = goal
         self.grabbedTarget = grabbedTarget
         self.fractionalPosition = fractionalPosition
+        self.startingLevel = startingLevel
+        self.startingPlayer = startingPlayer
         self.fingerprint = PuzzleImmutableDefinition(level: level, start: player, goal: goal).fingerprint
-            + "-grabbed-(grabbedTarget?.x ?? -1)-(grabbedTarget?.y ?? -1)-fractional-(fractionalPosition)"
+            + "-grabbed-\(grabbedTarget?.x ?? -1)-\(grabbedTarget?.y ?? -1)-fractional-\(fractionalPosition)"
     }
 
     static func capture(from game: GameState, fractionalPosition: Bool = false) -> CurrentGameplaySnapshot? {
@@ -32,7 +39,9 @@ struct CurrentGameplaySnapshot: Equatable, Sendable {
             player: snapshot.player,
             goal: goal,
             grabbedTarget: snapshot.grabbedTarget,
-            fractionalPosition: fractionalPosition
+            fractionalPosition: fractionalPosition,
+            startingLevel: game.startingLevel,
+            startingPlayer: game.startingPlayer
         )
     }
 }
@@ -75,42 +84,91 @@ struct CurrentStateHintAnalyzer: Sendable {
         guard !snapshot.fractionalPosition else {
             return .unavailable("Hints are unavailable while the player is between grid states or airborne.")
         }
-        let definition = PuzzleImmutableDefinition(
-            level: snapshot.level,
-            start: snapshot.player,
-            goal: snapshot.goal
+        // Big boards (generated picture puzzles) are out of the search's
+        // reach and would only stall the hint panel; try their staircase
+        // route first.
+        if snapshot.level.width * snapshot.level.height >= 100,
+           StaircaseRoutePlanner.route(
+               level: snapshot.level, player: snapshot.player,
+               grabbedTarget: snapshot.grabbedTarget, goal: snapshot.goal
+           ) != nil {
+            return hint(from: nil, snapshot: snapshot, level: level)
+        }
+        return hint(
+            from: search(snapshot, configuration: configuration),
+            snapshot: snapshot, level: level
         )
+    }
+
+    private func search(
+        _ snapshot: CurrentGameplaySnapshot,
+        configuration: PuzzleSearchConfiguration
+    ) -> PuzzleSolvabilityResult {
         var configuration = configuration
         configuration.maximumExpandedStates = min(configuration.maximumExpandedStates, 25_000)
-        let result = PuzzleSolvabilitySolver().solve(
+        return PuzzleSolvabilitySolver().solve(
             level: snapshot.level,
             start: snapshot.player,
             goal: snapshot.goal,
             configuration: configuration
         )
-        guard case .verifiedSolvable(let solution) = result.status,
-              let first = solution.steps.first else {
+    }
+
+    private func hint(
+        from result: PuzzleSolvabilityResult?,
+        snapshot: CurrentGameplaySnapshot,
+        level: HintLevel
+    ) -> CurrentStateHintResult {
+        var staircase: StaircaseRoutePlanner.Route?
+        let solution: VerifiedPuzzleSolution
+        if case .verifiedSolvable(let found)? = result?.status, !found.steps.isEmpty {
+            solution = found
+        } else if let route = StaircaseRoutePlanner.route(
+            level: snapshot.level,
+            player: snapshot.player,
+            grabbedTarget: snapshot.grabbedTarget,
+            goal: snapshot.goal
+        ) {
+            // Large boards (generated picture puzzles) are too big for the
+            // search, but they are built around one pull-out staircase.
+            staircase = route
+            solution = route.solution
+        } else {
+            if let startLevel = snapshot.startingLevel,
+               let startPlayer = snapshot.startingPlayer,
+               let fresh = StaircaseRoutePlanner.route(
+                    level: startLevel, player: startPlayer,
+                    grabbedTarget: nil, goal: snapshot.goal
+               ) {
+                return .noRoute(
+                    "The flag can't be reached from here any more. Restart the level, then "
+                    + fresh.summary
+                )
+            }
+            return .noRoute("No verified route is available from the current state.")
+        }
+        guard let first = solution.steps.first else {
             return .noRoute("No verified route is available from the current state.")
         }
         let relevant = relevantCells(for: first.action, snapshot: snapshot)
         let message: String
         switch level {
         case .directional:
-            message = directionalMessage(for: first.action)
+            message = staircase.map { "Build stairs: " + $0.summary }
+                ?? directionalMessage(for: first.action)
         case .specific:
             message = specificMessage(for: first.action, snapshot: snapshot)
         case .exact:
             message = exactMessage(for: first.action, snapshot: snapshot)
         }
         let hint = PuzzleHint(
-            id: "(snapshot.fingerprint)-(level.rawValue)-(first.index)",
+            id: "\(snapshot.fingerprint)-\(level.rawValue)-\(first.index)",
             level: level,
             message: message,
             verifiedAction: level == .exact ? first.action : nil,
             relevantCells: relevant,
             fingerprint: snapshot.fingerprint
         )
-        _ = definition
         return .available(hint, solution)
     }
 
@@ -128,12 +186,12 @@ struct CurrentStateHintAnalyzer: Sendable {
     private func specificMessage(for action: SolverAction, snapshot: CurrentGameplaySnapshot) -> String {
         switch action {
         case .move(let direction):
-            "Move (direction.title.lowercased()) toward the next verified position."
+            "Move \(direction.title.lowercased()) toward the next verified position."
         case .jump:
             "Use the ledge directly ahead to climb."
         case .grab, .push, .pull, .release:
             if let target = snapshot.grabbedTarget {
-                "Consider the block at column (target.x + 1), row (target.y + 1)."
+                "Consider the block at column \(target.x + 1), row \(target.y + 1)."
             } else {
                 "Consider the block currently facing the player."
             }
@@ -142,7 +200,7 @@ struct CurrentStateHintAnalyzer: Sendable {
 
     private func exactMessage(for action: SolverAction, snapshot: CurrentGameplaySnapshot) -> String {
         switch action {
-        case .move(let direction): "Move (direction.title.lowercased())."
+        case .move(let direction): "Move \(direction.title.lowercased())."
         case .jump: "Jump now."
         case .grab: "Face the block ahead and grab it."
         case .release: "Release the grabbed block."
@@ -283,5 +341,116 @@ private extension GridDirection {
         case .left: (-1, 0)
         case .right: (1, 0)
         }
+    }
+}
+
+/// Finds the route a generated picture puzzle is built around: one pull-out
+/// block in each column, each one row higher than the last, rising to the
+/// flag. Every candidate route is replayed in the real game rules, so a
+/// returned route always reaches the flag.
+nonisolated enum StaircaseRoutePlanner {
+    struct Route: Sendable {
+        let solution: VerifiedPuzzleSolution
+        /// One-based columns of the lowest and highest stair.
+        let firstColumn: Int
+        let lastColumn: Int
+
+        var summary: String {
+            "pull out one block in each column from column \(firstColumn) to column \(lastColumn), "
+                + "each one row higher than the last, so they rise like stairs to the flag."
+        }
+    }
+
+    static func route(
+        level: Level,
+        player: PlayerState,
+        grabbedTarget: GridCellPosition?,
+        goal: LevelGoal
+    ) -> Route? {
+        // Plans walk the floor on whole grid cells.
+        guard player.elevation == 0, goal.elevation == level.height,
+              goal.elevation <= level.height,
+              player.preciseColumn == Float(player.column),
+              player.preciseDepth == Float(player.depth) else { return nil }
+        let definition = PuzzleImmutableDefinition(level: level, start: player, goal: goal)
+        var best: Route?
+        for direction in [1, -1] {
+            guard let actions = actions(
+                level: level, player: player, grabbed: grabbedTarget,
+                goal: goal, direction: direction
+            ) else { continue }
+            let game = GameState(level: level, start: player, goal: goal)
+            game.restoreSimulationSnapshot(GameSimulationSnapshot(
+                level: level, player: player,
+                grabbedTarget: grabbedTarget, reachedFlagByWalking: false
+            ))
+            var steps: [PuzzleSolutionStep] = []
+            for (index, action) in actions.enumerated() {
+                game.handle(action.playerAction)
+                steps.append(PuzzleSolutionStep(
+                    index: index + 1, action: action,
+                    expectedState: definition.state(from: game)
+                ))
+                if game.isComplete { break }
+            }
+            guard game.isComplete else { continue }
+            let stairs = goal.elevation
+            let low = goal.column - direction * (stairs - 1)
+            let route = Route(
+                solution: VerifiedPuzzleSolution(steps: steps, gameplayMoveCount: game.moveCount),
+                firstColumn: low + 1,
+                lastColumn: goal.column + 1
+            )
+            if best == nil || steps.count < best!.solution.steps.count { best = route }
+        }
+        return best
+    }
+
+    private static func actions(
+        level: Level,
+        player: PlayerState,
+        grabbed: GridCellPosition?,
+        goal: LevelGoal,
+        direction: Int
+    ) -> [SolverAction]? {
+        let height = level.height
+        let stairs = goal.elevation
+        // The stair stood on at elevation e is row height - e.
+        let columns = (1...stairs).map { goal.column - direction * (stairs - $0) }
+        guard columns.allSatisfy({ (0..<level.width).contains($0) }) else { return nil }
+
+        var actions: [SolverAction] = []
+        if grabbed != nil { actions.append(.release) }
+        var column = player.column
+        var depth = player.depth
+        func walk(to target: Int) {
+            while depth > 2 { actions.append(.move(.up)); depth -= 1 }
+            while depth < 2 { actions.append(.move(.down)); depth += 1 }
+            while column < target { actions.append(.move(.right)); column += 1 }
+            while column > target { actions.append(.move(.left)); column -= 1 }
+        }
+
+        for (offset, stairColumn) in columns.enumerated() {
+            let row = height - 1 - offset
+            guard let top = level.cell(x: stairColumn, y: row), top.isOccupied else { return nil }
+            if top.pullDepth > 0 { continue }   // already out
+            let group = level.connectedGroup(atX: stairColumn, y: row)
+            // Pull from the floor: prefer the floor cell under the stair.
+            let floor = group.filter { $0.y == height - 1 }
+                .min { abs($0.x - stairColumn) < abs($1.x - stairColumn) }
+            guard let floor else { return nil }
+            walk(to: floor.x)
+            actions += [.move(.up), .grab, .pull, .release]
+            depth = 2   // pulling steps the player back
+        }
+        walk(to: columns[0])
+        actions += [.move(.up), .jump]
+        let sideways: GridDirection = direction > 0 ? .right : .left
+        for _ in 1..<columns.count {
+            actions += [.move(sideways), .jump]
+        }
+        // The flag is collected by walking onto it.
+        actions += [.move(.up), .move(.down)]
+        return actions
     }
 }

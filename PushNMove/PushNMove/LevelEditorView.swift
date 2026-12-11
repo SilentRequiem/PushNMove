@@ -11,6 +11,10 @@ struct LevelEditorView: View {
     @State private var selectedBrush: EditorBrush = .blue
     @State private var paintColor: EditorBrush = .blue
     @State private var customColor = Color(red: 0.82, green: 0.18, blue: 0.45)
+    @State private var selectedPuzzleObject: EditorPuzzleObject?
+    @State private var puzzleObjectColorIndex: UInt8 = 2
+    @State private var resetSwitchDepth = 1
+    @State private var removesPuzzleObjects = false
     @State private var changeHistory = EditorChangeHistory()
     @State private var strokeBrush: EditorBrush?
     @State private var lastStrokeCell: GridCellPosition?
@@ -37,8 +41,8 @@ struct LevelEditorView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                HStack(alignment: .top, spacing: 24) {
+            HStack(alignment: .top, spacing: 16) {
+                ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
                             Text("Wall")
@@ -112,7 +116,7 @@ struct LevelEditorView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
 
-                        Text("Goal: column \(draft.goalColumn + 1), at the top")
+                        Text("Goal: column \(draft.goalColumn + 1), row \(draft.goalRow + 1)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
 
@@ -122,8 +126,12 @@ struct LevelEditorView: View {
                                 .foregroundStyle(.green)
                         }
                     }
-                    .frame(width: 355)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                }
+                .frame(maxWidth: .infinity)
 
+                ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Brush")
                             .font(.headline)
@@ -138,6 +146,8 @@ struct LevelEditorView: View {
                             ForEach(EditorBrush.allCases) { brush in
                                 Button {
                                     selectedBrush = brush
+                                    selectedPuzzleObject = nil
+                                    removesPuzzleObjects = false
                                     if brush.colorIndex != nil {
                                         paintColor = brush
                                     }
@@ -176,17 +186,56 @@ struct LevelEditorView: View {
                             }
                         }
 
-                        GroupBox("Advanced tools") {
+                        GroupBox("Editing Mode") {
+                            HStack(spacing: 8) {
+                                editorModeButton(
+                                    title: "Draw",
+                                    symbol: "pencil.tip",
+                                    isSelected: selectionMode == nil && selectedBrush != .hand
+                                ) {
+                                    selectionMode = nil
+                                    selectedPuzzleObject = nil
+                                    removesPuzzleObjects = false
+                                    if selectedBrush == .hand { selectedBrush = paintColor }
+                                }
+                                editorModeButton(
+                                    title: "Select",
+                                    symbol: "selection.pin.in.out",
+                                    isSelected: selectionMode != nil
+                                ) {
+                                    selectedPuzzleObject = nil
+                                    removesPuzzleObjects = false
+                                    if selectedBrush == .hand { selectedBrush = paintColor }
+                                    selectionMode = selectionMode ?? .rectangle
+                                }
+                                editorModeButton(
+                                    title: "Pan",
+                                    symbol: "hand.draw",
+                                    isSelected: selectedBrush == .hand
+                                ) {
+                                    selectedBrush = .hand
+                                    selectedPuzzleObject = nil
+                                    removesPuzzleObjects = false
+                                    selectionMode = nil
+                                }
+                            }
+                        }
+
+                        GroupBox("Selection") {
                             VStack(alignment: .leading, spacing: 8) {
-                                Picker("Selection", selection: $selectionMode) {
-                                    Text("Draw").tag(EditorSelectionMode?.none)
+                                Picker("Selection shape", selection: $selectionMode) {
                                     ForEach(EditorSelectionMode.allCases, id: \.self) { mode in
                                         Text(mode.rawValue).tag(EditorSelectionMode?.some(mode))
                                     }
                                 }
                                 .pickerStyle(.menu)
-                                HStack {
-                                    Button("Select board") {
+                                .disabled(selectionMode == nil)
+
+                                LazyVGrid(
+                                    columns: [GridItem(.flexible()), GridItem(.flexible())],
+                                    spacing: 8
+                                ) {
+                                    editorActionButton("Select All", symbol: "rectangle.dashed") {
                                         selection = EditorRegionSelection.make(
                                             mode: .wholePuzzle,
                                             start: GridCellPosition(x: 0, y: 0),
@@ -196,19 +245,16 @@ struct LevelEditorView: View {
                                         selectionMode = .wholePuzzle
                                         notice = "Entire puzzle selected."
                                     }
-                                    Button("Copy") {
+                                    editorActionButton("Clear Selection", symbol: "xmark.circle") {
+                                        selection = .empty
+                                        selectionMode = nil
+                                    }
+                                    editorActionButton("Copy", symbol: "doc.on.doc") {
                                         clipboard = AdvancedEditorTools.copy(selection: selection, from: draft.level)
                                         notice = clipboard == nil ? "Select artwork first." : "Selection copied."
                                     }
                                     .disabled(selection.isEmpty)
-                                }
-                                HStack {
-                                    Button("Flip H") { applyTransform(.horizontalFlip) }
-                                    Button("Flip V") { applyTransform(.verticalFlip) }
-                                    Button("Rotate") { applyTransform(.rotateClockwise) }
-                                }
-                                HStack {
-                                    Button("Paste") {
+                                    editorActionButton("Paste", symbol: "doc.on.clipboard") {
                                         guard let clipboard else {
                                             notice = "Copy artwork before pasting."
                                             return
@@ -221,14 +267,24 @@ struct LevelEditorView: View {
                                             : "The pasted artwork does not fit."
                                     }
                                     .disabled(clipboard == nil)
-                                    Button("Clear selection") {
-                                        selection = .empty
-                                        selectionMode = nil
-                                    }
                                 }
                             }
                         }
-                        .font(.caption)
+
+                        GroupBox("Transform") {
+                            VStack(spacing: 8) {
+                                editorActionButton("Flip Horizontal", symbol: "arrow.left.and.right.righttriangle.left.righttriangle.right") {
+                                    applyTransform(.horizontalFlip)
+                                }
+                                editorActionButton("Flip Vertical", symbol: "arrow.up.and.down.righttriangle.up.righttriangle.down") {
+                                    applyTransform(.verticalFlip)
+                                }
+                                editorActionButton("Rotate", symbol: "rotate.right") {
+                                    applyTransform(.rotateClockwise)
+                                }
+                            }
+                            .disabled(selection.isEmpty)
+                        }
 
                         Text("Drag to paint. Select a mode to drag-select artwork, then transform or copy it.")
                             .font(.caption)
@@ -255,6 +311,17 @@ struct LevelEditorView: View {
                                 .foregroundStyle(.orange)
                         }
 
+                        PuzzleObjectsSection(
+                            selectedObject: $selectedPuzzleObject,
+                            colorIndex: $puzzleObjectColorIndex,
+                            resetDepth: $resetSwitchDepth,
+                            removesObjects: $removesPuzzleObjects,
+                            paletteCount: draft.level.palette.count,
+                            validationIssues: draft.gadgetValidationIssues,
+                            onSelect: selectPuzzleObject,
+                            onRemove: selectPuzzleObjectRemoval
+                        )
+
                         PuzzleSolvabilityPanel(
                             draft: draft,
                             model: solvabilityModel
@@ -268,13 +335,15 @@ struct LevelEditorView: View {
                             notice = "Smart edit accepted. Use Undo to restore the original draft."
                         }
                     }
-                    .frame(maxWidth: 300)
+                    .padding(16)
                 }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .center)
+                .frame(width: 350)
+                .background(Color(uiColor: .secondarySystemBackground))
             }
             .navigationTitle("Level Editor")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color(uiColor: .systemBackground), for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarLeading) {
                     Button("Close") {
@@ -332,6 +401,44 @@ struct LevelEditorView: View {
         .onChange(of: draft) { _, _ in
             solvabilityModel.invalidate()
         }
+    }
+
+    private func editorModeButton(
+        title: LocalizedStringKey,
+        symbol: String,
+        isSelected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                Image(systemName: symbol)
+                    .font(.body.weight(.semibold))
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(isSelected ? Color.white : Color.primary)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .background(
+                isSelected ? Color.accentColor : Color(uiColor: .tertiarySystemFill),
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func editorActionButton(
+        _ title: LocalizedStringKey,
+        symbol: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(.caption.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 34)
+        }
+        .buttonStyle(.bordered)
     }
 
     @ViewBuilder
@@ -398,10 +505,26 @@ struct LevelEditorView: View {
                         )
                 )
 
-            if y == 0 && x == draft.goalColumn {
+            if y == draft.goalRow && x == draft.goalColumn {
                 Image(systemName: "flag.fill")
                     .foregroundStyle(.mint)
                     .shadow(color: .black, radius: 2)
+            }
+            if let manhole = draft.level.manholes.first(where: { $0.column == x && $0.row == y }) {
+                Image(systemName: "circle.circle.fill")
+                    .foregroundStyle(color(forPaletteIndex: manhole.colorIndex))
+                    .shadow(color: .black, radius: 1)
+            }
+            if let pulloutSwitch = draft.level.pulloutSwitches.first(where: { $0.column == x && $0.row == y }) {
+                Image(systemName: "switch.2")
+                    .foregroundStyle(color(forPaletteIndex: pulloutSwitch.colorIndex))
+                    .shadow(color: .black, radius: 1)
+            }
+            if y == draft.level.height - 1,
+               draft.level.resetSwitches.contains(where: { $0.column == x }) {
+                Image(systemName: "arrow.counterclockwise.circle.fill")
+                    .foregroundStyle(.orange)
+                    .shadow(color: .black, radius: 1)
             }
             if selection.cells.contains(GridCellPosition(x: x, y: y)) {
                 RoundedRectangle(cornerRadius: 4)
@@ -412,7 +535,7 @@ struct LevelEditorView: View {
         .accessibilityLabel(
             "Column \(x + 1), row \(y + 1), " +
             (occupied ? "occupied" : "empty") +
-            (y == 0 && x == draft.goalColumn ? ", goal" : "")
+            (y == draft.goalRow && x == draft.goalColumn ? ", goal" : "")
         )
         .accessibilityAddTraits(.isButton)
         .accessibilityAction {
@@ -470,7 +593,14 @@ struct LevelEditorView: View {
             notice = "Transformation applied as one edit."
         case .failure(let error):
             changeHistory.endStroke(current: draft)
-            notice = error == .outOfBounds ? "That transformation does not fit on the board." : "The selection could not be transformed."
+            switch error {
+            case .outOfBounds:
+                notice = "That transformation does not fit on the board."
+            case .invalidGadgetTransformation:
+                notice = "Move or remove puzzle objects before transforming their supporting cells."
+            case .emptySelection:
+                notice = "Select at least one cell before transforming."
+            }
         }
     }
 
@@ -520,6 +650,24 @@ struct LevelEditorView: View {
     }
 
     private func apply(_ brush: EditorBrush, at position: GridCellPosition) {
+        if removesPuzzleObjects {
+            notice = draft.removePuzzleObject(x: position.x, y: position.y)
+                ? "Puzzle object removed." : "There is no puzzle object at that position."
+            return
+        }
+        if let selectedPuzzleObject {
+            notice = draft.placePuzzleObject(
+                selectedPuzzleObject,
+                x: position.x,
+                y: position.y,
+                colorIndex: puzzleObjectColorIndex,
+                resetDepth: resetSwitchDepth
+            )
+            return
+        }
+        if brush == .erase {
+            _ = draft.removePuzzleObject(x: position.x, y: position.y)
+        }
         switch brush {
         case .bucket:
             if paintColor == .custom {
@@ -562,6 +710,22 @@ struct LevelEditorView: View {
         notice = nil
     }
 
+    private func selectPuzzleObject(_ object: EditorPuzzleObject) {
+        selectedPuzzleObject = object
+        removesPuzzleObjects = false
+        selectionMode = nil
+        if selectedBrush == .hand { selectedBrush = paintColor }
+        notice = "Tap the canvas to place \(object.title.lowercased())."
+    }
+
+    private func selectPuzzleObjectRemoval() {
+        selectedPuzzleObject = nil
+        removesPuzzleObjects = true
+        selectionMode = nil
+        if selectedBrush == .hand { selectedBrush = paintColor }
+        notice = "Tap an object marker to remove it."
+    }
+
     private func finishStroke() {
         changeHistory.endStroke(current: draft)
         strokeBrush = nil
@@ -600,6 +764,11 @@ struct LevelEditorView: View {
         return Color(red: color.rgb.red, green: color.rgb.green, blue: color.rgb.blue)
     }
 
+    private func color(forPaletteIndex index: UInt8) -> Color {
+        let value = LevelColorPalette.color(at: index, in: draft.level.palette)
+        return Color(red: value.rgb.red, green: value.rgb.green, blue: value.rgb.blue)
+    }
+
     private func color(for brush: EditorBrush) -> Color {
         switch brush {
         case .red: return .red
@@ -624,5 +793,82 @@ struct LevelEditorView: View {
         var alpha: CGFloat = 1
         uiColor.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
         return LevelColor(red: UInt8((red * 255).rounded()), green: UInt8((green * 255).rounded()), blue: UInt8((blue * 255).rounded()))
+    }
+}
+
+private struct PuzzleObjectsSection: View {
+    @Binding var selectedObject: EditorPuzzleObject?
+    @Binding var colorIndex: UInt8
+    @Binding var resetDepth: Int
+    @Binding var removesObjects: Bool
+    let paletteCount: Int
+    let validationIssues: [String]
+    let onSelect: (EditorPuzzleObject) -> Void
+    let onRemove: () -> Void
+
+    var body: some View {
+        GroupBox("Puzzle Objects") {
+            VStack(alignment: .leading, spacing: 8) {
+                LazyVGrid(
+                    columns: [GridItem(.flexible()), GridItem(.flexible())],
+                    spacing: 8
+                ) {
+                    ForEach(EditorPuzzleObject.allCases) { object in
+                        objectButton(object)
+                    }
+                }
+
+                Button(action: onRemove) {
+                    Label("Remove Object", systemImage: "trash")
+                        .font(.caption.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .foregroundStyle(removesObjects ? .white : .primary)
+                        .background(
+                            removesObjects ? Color.accentColor : Color(uiColor: .tertiarySystemFill),
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        )
+                }
+                .buttonStyle(.plain)
+
+                if selectedObject == .manhole || selectedObject == .pulloutSwitch {
+                    Picker("Pair or target color", selection: $colorIndex) {
+                        ForEach(0..<paletteCount, id: \.self) { index in
+                            Text("Color \(index + 1)").tag(UInt8(index))
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+
+                if selectedObject == .resetSwitch {
+                    Stepper(
+                        "Floor depth: \(resetDepth)",
+                        value: $resetDepth,
+                        in: 1...GameState.maxPlayerDepth
+                    )
+                }
+
+                ForEach(validationIssues, id: \.self) { issue in
+                    Label(issue, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                }
+            }
+        }
+    }
+
+    private func objectButton(_ object: EditorPuzzleObject) -> some View {
+        let isSelected = selectedObject == object
+        return Button { onSelect(object) } label: {
+            Label(object.title, systemImage: object.symbol)
+                .font(.caption.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 42)
+                .foregroundStyle(isSelected ? .white : .primary)
+                .background(
+                    isSelected ? Color.accentColor : Color(uiColor: .tertiarySystemFill),
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

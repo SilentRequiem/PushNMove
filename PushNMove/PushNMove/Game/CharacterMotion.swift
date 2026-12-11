@@ -3,9 +3,10 @@ import Foundation
 /// Normalize every Quaternius animation against the Idle character.
 /// USDZ skeletal bounds can under-report the visible mesh's full height.
 nonisolated enum CharacterSizing {
-    // Visual bounds under-report the animated USDZ mesh height.
-    // Use the compact prototype proportion while keeping every clip aligned.
-    static let targetHeightInBlocks: Float = 0.28
+    // Tuned against the 0.10 meter wall blocks on-device. The measured
+    // static bounds under-report animated mesh extent, so use the established
+    // original-character proportion rather than a route-specific multiplier.
+    static let targetHeightInBlocks: Float = 0.40
     static let referenceSourceHeight: Float = 3.20
 
     static func scale(referenceHeight: Float, blockSize: Float) -> Float {
@@ -18,6 +19,16 @@ nonisolated enum CharacterSizing {
             validHeight = referenceSourceHeight
         }
         return blockSize * targetHeightInBlocks / validHeight
+    }
+
+    static func footOffset(
+        sourceFloorY: Float,
+        scale: Float,
+        blockSize: Float
+    ) -> Float {
+        let scaledFloorY = sourceFloorY.isFinite
+            ? sourceFloorY * scale : 0
+        return -scaledFloorY - blockSize * 0.34
     }
 }
 

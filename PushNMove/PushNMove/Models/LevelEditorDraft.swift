@@ -42,6 +42,32 @@ enum EditorBrush: String, CaseIterable, Identifiable {
 
 }
 
+enum EditorPuzzleObject: String, CaseIterable, Identifiable {
+    case goalFlag
+    case manhole
+    case pulloutSwitch
+    case resetSwitch
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .goalFlag: "Goal Flag"
+        case .manhole: "Manhole"
+        case .pulloutSwitch: "Pullout Switch"
+        case .resetSwitch: "Reset Switch"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .goalFlag: "flag.fill"
+        case .manhole: "circle.circle.fill"
+        case .pulloutSwitch: "switch.2"
+        case .resetSwitch: "arrow.counterclockwise.circle.fill"
+        }
+    }
+}
+
 /// Editable working copy of a custom level.
 struct LevelEditorDraft: Equatable {
     static let minWidth = 3
@@ -51,16 +77,19 @@ struct LevelEditorDraft: Equatable {
 
     private(set) var level: Level
     private(set) var goalColumn: Int
+    private(set) var goalRow: Int
 
     init() {
         let training = GameState.firstPlayableLevel()
         level = training.level
         goalColumn = training.goal?.column ?? 2
+        goalRow = training.goal.flatMap { $0.flagBlockCell(in: training.level)?.y } ?? 0
     }
 
-    init(level: Level, goalColumn: Int) {
+    init(level: Level, goalColumn: Int, goalRow: Int = 0) {
         self.level = level
         self.goalColumn = goalColumn
+        self.goalRow = goalRow
     }
 
     /// Keep existing artwork aligned to the floor when resizing.
@@ -92,11 +121,35 @@ struct LevelEditorDraft: Equatable {
             }
         }
 
-        goalColumn = min(goalColumn, newWidth - 1)
+        let rowOffset = newHeight - oldHeight
+        resized.manholes = level.manholes.compactMap { manhole in
+            let row = manhole.row + rowOffset
+            guard (0..<newWidth).contains(manhole.column),
+                  (0..<newHeight).contains(row),
+                  resized.cell(x: manhole.column, y: row)?.isOccupied == true else { return nil }
+            return Manhole(id: manhole.id, column: manhole.column, row: row, colorIndex: manhole.colorIndex)
+        }
+        resized.pulloutSwitches = level.pulloutSwitches.compactMap { pulloutSwitch in
+            let row = pulloutSwitch.row + rowOffset
+            guard (0..<newWidth).contains(pulloutSwitch.column),
+                  (0..<newHeight).contains(row),
+                  resized.cell(x: pulloutSwitch.column, y: row)?.isOccupied == true else { return nil }
+            return PulloutSwitch(id: pulloutSwitch.id, column: pulloutSwitch.column, row: row, colorIndex: pulloutSwitch.colorIndex)
+        }
+        resized.resetSwitches = level.resetSwitches.filter {
+            $0.column < newWidth && (1...GameState.maxPlayerDepth).contains($0.depth)
+        }
 
-        if resized.cell(x: goalColumn, y: 0)?.isOccupied != true {
+        goalColumn = min(goalColumn, newWidth - 1)
+        // Legacy goals are anchored to the top row. Generalized goals are
+        // mounted to artwork and therefore move with its floor-relative row.
+        if goalRow != 0 {
+            goalRow = min(max(0, goalRow + newHeight - oldHeight), newHeight - 1)
+        }
+
+        if resized.cell(x: goalColumn, y: goalRow)?.isOccupied != true {
             resized.setCell(
-                x: goalColumn, y: 0,
+                x: goalColumn, y: goalRow,
                 cell: .block(colorIndex: 4)
             )
         }
@@ -112,8 +165,11 @@ struct LevelEditorDraft: Equatable {
 
         switch brush {
         case .goal:
+            // Preserve the original palette brush contract. Flexible goal
+            // placement is exposed by the Goal Flag puzzle-object tool.
             guard y == 0 else { return }
             goalColumn = x
+            goalRow = y
 
             // The goal must have a block beneath it.
             if level.cell(x: x, y: 0)?.isOccupied != true {
@@ -124,7 +180,7 @@ struct LevelEditorDraft: Equatable {
             }
 
         case .erase:
-            guard !(x == goalColumn && y == 0) else {
+            guard !(x == goalColumn && y == goalRow) else {
                 return
             }
             level.setCell(x: x, y: y, cell: .empty)
@@ -228,13 +284,114 @@ struct LevelEditorDraft: Equatable {
               (Self.minHeight...Self.maxHeight).contains(level.height),
               level.cells.count == level.width * level.height,
               (0..<level.width).contains(goalColumn),
-              level.cell(x: goalColumn, y: 0)?.isOccupied == true else {
+              (0..<level.height).contains(goalRow),
+              level.cell(x: goalColumn, y: goalRow)?.isOccupied == true else {
             return false
         }
 
+        guard gadgetValidationIssues.isEmpty else { return false }
         return (0..<level.width).contains {
             level.cell(x: $0, y: level.height - 1)?.isOccupied == true
         }
+    }
+
+    var gadgetValidationIssues: [String] {
+        var issues: [String] = []
+        let manholeGroups = Dictionary(grouping: level.manholes, by: \.colorIndex)
+        if manholeGroups.values.contains(where: { $0.count != 2 }) {
+            issues.append("Every manhole color needs exactly two endpoints.")
+        }
+        let mountedPositions = level.manholes.map { GridCellPosition(x: $0.column, y: $0.row) }
+            + level.pulloutSwitches.map { GridCellPosition(x: $0.column, y: $0.row) }
+        if Set(mountedPositions).count != mountedPositions.count {
+            issues.append("Only one mounted puzzle object can occupy a block.")
+        }
+        if level.manholes.contains(where: { level.cell(x: $0.column, y: $0.row)?.isOccupied != true }) {
+            issues.append("Every manhole must be attached to a block.")
+        }
+        if level.pulloutSwitches.contains(where: { pulloutSwitch in
+            level.cell(x: pulloutSwitch.column, y: pulloutSwitch.row)?.isOccupied != true
+                || !level.cells.contains(where: {
+                    $0.isOccupied && $0.colorIndex == pulloutSwitch.colorIndex
+                })
+        }) {
+            issues.append("Every pullout switch needs a block and a valid target color.")
+        }
+        if level.resetSwitches.contains(where: {
+            !(0..<level.width).contains($0.column)
+                || !(1...GameState.maxPlayerDepth).contains($0.depth)
+        }) {
+            issues.append("Every reset switch must be on a valid floor position.")
+        }
+        return issues
+    }
+
+    @discardableResult
+    mutating func placePuzzleObject(
+        _ object: EditorPuzzleObject,
+        x: Int,
+        y: Int,
+        colorIndex: UInt8,
+        resetDepth: Int
+    ) -> String {
+        switch object {
+        case .goalFlag:
+            guard level.cell(x: x, y: y)?.isOccupied == true else {
+                return "Place the goal on an occupied block."
+            }
+            goalColumn = x
+            goalRow = y
+            return "Goal attached to column \(x + 1), row \(y + 1)."
+        case .manhole:
+            guard level.cell(x: x, y: y)?.isOccupied == true else {
+                return "Manholes must be attached to occupied blocks."
+            }
+            guard !level.pulloutSwitches.contains(where: { $0.column == x && $0.row == y }) else {
+                return "That block already has a pullout switch."
+            }
+            if let index = level.manholes.firstIndex(where: { $0.column == x && $0.row == y }) {
+                level.manholes[index].colorIndex = colorIndex
+                return "Manhole pair color updated."
+            }
+            level.manholes.append(Manhole(column: x, row: y, colorIndex: colorIndex))
+            return "Manhole endpoint placed. Add a second endpoint with the same color."
+        case .pulloutSwitch:
+            guard level.cell(x: x, y: y)?.isOccupied == true else {
+                return "Pullout switches must be attached to occupied blocks."
+            }
+            guard level.cells.contains(where: { $0.isOccupied && $0.colorIndex == colorIndex }) else {
+                return "No blocks use that target color."
+            }
+            guard !level.manholes.contains(where: { $0.column == x && $0.row == y }) else {
+                return "That block already has a manhole."
+            }
+            if let index = level.pulloutSwitches.firstIndex(where: { $0.column == x && $0.row == y }) {
+                level.pulloutSwitches[index].colorIndex = colorIndex
+            } else {
+                level.pulloutSwitches.append(PulloutSwitch(column: x, row: y, colorIndex: colorIndex))
+            }
+            return "Pullout switch targets color \(colorIndex + 1)."
+        case .resetSwitch:
+            guard y == level.height - 1,
+                  (1...GameState.maxPlayerDepth).contains(resetDepth) else {
+                return "Reset switches use a bottom-row column and floor depth 1 through \(GameState.maxPlayerDepth)."
+            }
+            if let index = level.resetSwitches.firstIndex(where: { $0.column == x }) {
+                level.resetSwitches[index].depth = resetDepth
+            } else {
+                level.resetSwitches.append(ResetSwitch(column: x, depth: resetDepth))
+            }
+            return "Reset switch placed at column \(x + 1), floor depth \(resetDepth)."
+        }
+    }
+
+    @discardableResult
+    mutating func removePuzzleObject(x: Int, y: Int) -> Bool {
+        let oldCount = level.manholes.count + level.pulloutSwitches.count + level.resetSwitches.count
+        level.manholes.removeAll { $0.column == x && $0.row == y }
+        level.pulloutSwitches.removeAll { $0.column == x && $0.row == y }
+        if y == level.height - 1 { level.resetSwitches.removeAll { $0.column == x } }
+        return oldCount != level.manholes.count + level.pulloutSwitches.count + level.resetSwitches.count
     }
 
     func makeGame() -> GameState {
@@ -249,7 +406,7 @@ struct LevelEditorDraft: Equatable {
             goal: LevelGoal(
                 column: goalColumn,
                 depth: 1,
-                elevation: level.height
+                elevation: level.height - goalRow
             )
         )
     }
@@ -259,11 +416,36 @@ struct LevelEditorDraft: Equatable {
         _ selection: EditorRegionSelection,
         operation: EditorTransform
     ) -> Result<Void, EditorTransformError> {
+        let containsMountedGadget = selection.cells.contains { position in
+            level.manholes.contains { $0.column == position.x && $0.row == position.y }
+                || level.pulloutSwitches.contains { $0.column == position.x && $0.row == position.y }
+                || (position.y == level.height - 1
+                    && level.resetSwitches.contains { $0.column == position.x })
+        }
+        guard !containsMountedGadget else {
+            return .failure(.invalidGadgetTransformation)
+        }
         switch AdvancedEditorTools.transform(level, selection: selection, operation: operation) {
         case .success(let updated):
-            if case .horizontalFlip = operation,
-               selection.cells.contains(GridCellPosition(x: goalColumn, y: 0)) {
-                goalColumn = level.width - 1 - goalColumn
+            let goalPosition = GridCellPosition(x: goalColumn, y: goalRow)
+            if selection.cells.contains(goalPosition) {
+                let minX = selection.cells.map(\.x).min() ?? goalColumn
+                let maxX = selection.cells.map(\.x).max() ?? goalColumn
+                let minY = selection.cells.map(\.y).min() ?? goalRow
+                let maxY = selection.cells.map(\.y).max() ?? goalRow
+                switch operation {
+                case .move(let dx, let dy):
+                    goalColumn += dx
+                    goalRow += dy
+                case .horizontalFlip:
+                    goalColumn = minX + maxX - goalColumn
+                case .verticalFlip:
+                    goalRow = minY + maxY - goalRow
+                case .rotateClockwise:
+                    let oldColumn = goalColumn
+                    goalColumn = minX + (maxY - goalRow)
+                    goalRow = minY + (oldColumn - minX)
+                }
             }
             level = updated
             return .success(())

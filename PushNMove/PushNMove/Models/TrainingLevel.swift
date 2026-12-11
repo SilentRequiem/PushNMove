@@ -136,6 +136,13 @@ enum LevelCatalog {
         )
     ]
 
+    /// The number shown to players: the level's position in the catalog
+    /// (1, 2, 3, …). Stable internal IDs stay unchanged so saved progress
+    /// and shared data keep working.
+    static func displayNumber(for id: Int) -> Int {
+        (levels.firstIndex { $0.id == id } ?? 0) + 1
+    }
+
     static func title(for id: Int) -> String {
         levels.first(where: { $0.id == id })?.title
             ?? "Unknown Level"

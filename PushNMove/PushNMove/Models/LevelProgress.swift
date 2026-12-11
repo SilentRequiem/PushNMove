@@ -15,7 +15,10 @@ final class LevelProgress {
 
     private let defaults: UserDefaults
     private let storageKey = "PushNMove.completedLevels.v1"
-    private let bestStorageKey = "PushNMove.bestMoveCounts.v1"
+    /// Version 2 counts one move per grid cell entered, jump, or block step.
+    /// Version 1 scores used an inconsistent rule and are not carried over.
+    static let bestStorageKey = "PushNMove.bestMoveCounts.v2"
+    private var bestStorageKey: String { Self.bestStorageKey }
 
     private(set) var completedIDs: Set<Int>
     private(set) var bestMovesByLevel: [Int: Int]
@@ -35,7 +38,7 @@ final class LevelProgress {
 
         // Existing clear records remain valid without a best score.
         let storedBest = defaults.dictionary(
-            forKey: "PushNMove.bestMoveCounts.v1"
+            forKey: Self.bestStorageKey
         ) ?? [:]
         var validBest: [Int: Int] = [:]
         for (key, value) in storedBest {

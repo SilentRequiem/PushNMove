@@ -117,6 +117,7 @@ struct LevelImportView: View {
                     Image(systemName: "qrcode.viewfinder")
                         .font(.system(size: 45))
                         .foregroundStyle(.blue)
+                        .accessibilityHidden(true)
 
                     Text(status)
                         .font(.subheadline)

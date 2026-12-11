@@ -4,58 +4,49 @@ import Foundation
 import FoundationModels
 
 @available(iOS 26.0, *)
-@Generable(description: "A bounded, editable PushNMove puzzle design. Use only a supported subject and simple visual features.")
-struct FoundationPuzzleDesign {
-    var subject: String
-    var title: String
-    var description: String
-    var boardWidth: Int
-    var boardHeight: Int
-    var difficulty: String
-    var primaryColors: [String]
-    var secondaryColors: [String]
-    var semanticFeatures: [String]
-    var shapePrimitives: [String]
-    var symmetry: String
-    var visualFidelity: Double
+@Generable(description: "The closest picture from a fixed list for a player's description.")
+struct FoundationSpriteChoice {
+    @Guide(description: "One id copied exactly from the list of available pictures.")
+    var pictureID: String
+    @Guide(description: "A simple color word for the main color (red, blue, green…), or an empty string.")
+    var color: String
 }
 
+/// Optional helper on devices with Apple Intelligence: when the description
+/// names nothing the keyword matcher knows ("a slice of watermelon"), the
+/// on-device model picks the closest picture from the built-in list.
+/// Everything still works without it.
 @available(iOS 26.0, *)
 struct FoundationModelsTextInterpreter: Sendable {
-    func interpret(_ prompt: String) async throws -> TextPuzzleDesign {
+    func chooseSprite(for prompt: String) async throws -> TextSpriteMatcher.Match {
         guard FoundationModelsAvailability.current().isAvailable else {
             throw FoundationModelsTextInterpreterError.unavailable
         }
+        let list = SpriteLibrary.all.map { "\($0.id) (\($0.name))" }.joined(separator: ", ")
         let session = LanguageModelSession(instructions: """
-            You create only structured PushNMove puzzle design data.
-            Never output code, actions, filesystem instructions, or claims of solvability.
-            Keep dimensions between 3 and 16, use simple supported subjects, and use named colors or six-digit HEX colors.
-            The app validates every field before constructing a puzzle.
+            You match a short description to the closest picture in a fixed list.
+            Available pictures: \(list).
+            Answer with one id from that list and, if the description names one, a color word.
             """)
-        let response = try await session.respond(
-            to: "Interpret this player description as a puzzle design: \(prompt)",
-            generating: FoundationPuzzleDesign.self
-        )
-        let generated = response.content
-        let difficulty = TextPuzzleDifficulty(rawValue: generated.difficulty.lowercased()) ?? .medium
-        return TextPuzzleDesign(
-            subject: generated.subject,
-            title: generated.title,
-            description: generated.description,
-            boardWidth: generated.boardWidth,
-            boardHeight: generated.boardHeight,
-            difficulty: difficulty,
-            primaryColors: Array(generated.primaryColors.prefix(4)),
-            secondaryColors: Array(generated.secondaryColors.prefix(4)),
-            semanticFeatures: Array(generated.semanticFeatures.prefix(12)),
-            shapePrimitives: Array(generated.shapePrimitives.prefix(12)),
-            symmetry: generated.symmetry,
-            visualFidelity: generated.visualFidelity
+        let response = try await session.respond(to: prompt, generating: FoundationSpriteChoice.self)
+        let choice = response.content
+        let id = choice.pictureID.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard SpriteLibrary.sprite(id: id) != nil else {
+            throw FoundationModelsTextInterpreterError.unknownPicture
+        }
+        let colorName = choice.color.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        let hex = TextSpriteMatcher.colorWords[colorName]
+        return TextSpriteMatcher.Match(
+            spriteID: id,
+            primaryColor: hex.map(LevelColor.init(hex:)),
+            colorName: hex == nil ? nil : colorName,
+            matchedWord: nil
         )
     }
 }
+#endif
 
 enum FoundationModelsTextInterpreterError: Error, Equatable {
     case unavailable
+    case unknownPicture
 }
-#endif

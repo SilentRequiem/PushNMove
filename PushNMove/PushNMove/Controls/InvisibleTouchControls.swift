@@ -1,24 +1,6 @@
 import SwiftUI
 import UIKit
 
-enum GameControlMode: String, CaseIterable, Identifiable {
-    case invisible = "invisible"
-    case joystick = "joystick"
-    case buttons = "buttons"
-    case tapToMove = "tapToMove"
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .invisible: return "Invisible Touch (Default)"
-        case .joystick: return "Animated Joystick + Buttons"
-        case .buttons: return "Classic Buttons (Testing)"
-        case .tapToMove: return "Tap-to-Move + Contextual Actions"
-        }
-    }
-}
-
 enum TouchRegion: Equatable {
     case movement
     case action
@@ -45,7 +27,7 @@ nonisolated enum InvisibleTouchRules {
     static let tapTravelLimit: CGFloat = 28
     // Deliberate puzzle steps. Also used by the animated joystick.
     // Keep the first touch responsive; throttle each later step.
-    static let moveRepeatInterval: TimeInterval = 0.45
+    static let moveRepeatInterval: TimeInterval = MovementInputRules.moveRepeatInterval
 
     static func direction(for translation: CGSize) -> GridDirection? {
         let x = translation.width

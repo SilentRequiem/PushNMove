@@ -4,36 +4,32 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
 
+/// "Create from a Photo": finds the subject on this device, turns it into
+/// pixel art with colors taken from the photo, then builds a puzzle whose
+/// solution has been replayed with the game rules.
 @MainActor @Observable
 final class ImagePuzzleGeneratorModel {
-    var settings = ImagePuzzleSettings()
-    var generationMode: ImageGenerationMode = .smart
+    var settings = ArtworkConversionSettings()
+    var constructionEffort: ConstructionEffort = .quick
+    var preservation: ArtworkPreservationPreference = .balanced
+    var variation = 0
     var source: ImagePixelBuffer?
-    var result: ImagePuzzleGenerationResult?
-    var analysis: ImageAnalysisResult = .unavailable
-    var selectedConcept: RecognizedImageConcept?
-    var variationSeed: UInt64 = 1
+    var puzzle: GeneratedPicturePuzzle?
     var isProcessing = false
     var errorMessage: String?
-    var progressMessage = "Select a local image to begin."
+    var status = "Choose a photo to begin."
 
-    private var cachedForegroundMask: [UInt8]?
-    private var maskAttempted = false
+    private var subjectMask: [Float]?
     private var requestID = UUID()
     private var task: Task<Void, Never>?
-
-    init() {
-        settings.gridWidth = 12
-        settings.gridHeight = 12
-    }
+    private var startedAt = Date()
 
     func usePreparedFixture(_ fixture: ImagePixelBuffer) {
-        cancel(keepProgress: true)
+        cancel()
         source = fixture
-        cachedForegroundMask = nil
-        maskAttempted = false
+        subjectMask = nil
         errorMessage = nil
-        progressMessage = "Prepared demo image ready."
+        variation = 0
         generate()
     }
 
@@ -52,96 +48,93 @@ final class ImagePuzzleGeneratorModel {
         requestID = id
         isProcessing = true
         errorMessage = nil
-        progressMessage = "Preparing image…"
+        startedAt = Date()
+        status = "Receiving image…"
+        print("[PhotoGeneration] stage=Receiving image elapsed=0.00s")
         task = Task {
             do {
+                status = "Converting artwork…"
+                print("[PhotoGeneration] stage=Converting artwork elapsed=\(String(format: "%.2f", Date().timeIntervalSince(startedAt)))s")
                 let decoded = try await Task.detached {
                     try ImagePuzzleImageProcessor().decode(data)
                 }.value
-                guard requestID == id, !Task.isCancelled else { return }
+                // The subject mask is optional: without it the converter
+                // falls back to separating the subject from the border color.
+                let mask = try? await Task.detached {
+                    try ImagePuzzleImageProcessor().subjectMask(for: decoded)
+                }.value
+                guard requestID == id, !Task.isCancelled else {
+                    if requestID == id { isProcessing = false }
+                    return
+                }
                 source = decoded
-                cachedForegroundMask = nil
-                maskAttempted = false
-                progressMessage = "Image ready. Analyzing on this device…"
+                subjectMask = mask
+                variation = 0
                 isProcessing = false
-                analyze()
+                generate()
             } catch is CancellationError {
                 isProcessing = false
             } catch {
                 guard requestID == id else { return }
                 isProcessing = false
                 errorMessage = error.localizedDescription
-                progressMessage = "Image import failed."
+                status = "That image could not be opened."
             }
-        }
-    }
-
-    func analyze() {
-        guard let source else { return }
-        let id = UUID()
-        requestID = id
-        task?.cancel()
-        isProcessing = true
-        progressMessage = "Recognizing supported concepts…"
-        task = Task {
-            let value = try? await Task.detached { try SemanticImageAnalyzer().analyze(source) }.value
-            guard requestID == id, !Task.isCancelled else { return }
-            analysis = value ?? .unavailable
-            if selectedConcept == nil { selectedConcept = analysis.primarySubjectCandidates.first }
-            isProcessing = false
-            progressMessage = analysis.method == .unavailable ? "No supported concept was recognized." : "Vision analysis complete."
-            if generationMode == .smart, selectedConcept != nil { generate() }
         }
     }
 
     func generate() {
         guard let source else { return }
-        cancel(keepProgress: true)
+        task?.cancel()
         let id = UUID()
         requestID = id
-        let requestedSettings = settings.validated()
+        let settings = settings
+        let mask = subjectMask
+        let variation = variation
+        var builderOptions = PlayablePuzzleBuilder.Options()
+        builderOptions.effort = constructionEffort
+        builderOptions.preservation = preservation
         isProcessing = true
-        errorMessage = nil
-        progressMessage = "Generating puzzle…"
+        status = "Constructing puzzle…"
+        print("[PhotoGeneration] stage=Constructing puzzle elapsed=\(Date().timeIntervalSince(startedAt))s")
         task = Task {
-            var mask = cachedForegroundMask
-            var attemptedMask = maskAttempted
-            if requestedSettings.backgroundMode == .automatic && !attemptedMask {
-                attemptedMask = true
-                progressMessage = "Finding the foreground on this device…"
-                mask = try? await Task.detached { try ImagePuzzleImageProcessor().foregroundMask(for: source) }.value
+            let made = await Task.detached {
+                GeneratedPicturePuzzle.make(from: source, subjectMask: mask, settings: settings, variation: variation, builderOptions: builderOptions)
+            }.value
+            guard requestID == id, !Task.isCancelled else {
+                if requestID == id { isProcessing = false }
+                return
             }
-            let generated: ImagePuzzleGenerationResult
-            if generationMode == .smart, let concept = selectedConcept {
-                let seed = self.variationSeed
-                generated = await Task.detached {
-                    SemanticPuzzleGenerator().generate(concept: concept, source: source, settings: requestedSettings, variationSeed: seed)
-                }.value
-            } else {
-                generated = await Task.detached {
-                    ImagePuzzleGenerator().generate(from: source, settings: requestedSettings, foregroundMask: mask)
-                }.value
-            }
-            guard requestID == id, !Task.isCancelled else { return }
-            cachedForegroundMask = mask
-            maskAttempted = attemptedMask
-            result = generated
+            status = preservation == .artworkOnly ? "Preparing preview…" : "Verifying solvability…"
+            print("[PhotoGeneration] stage=Preparing preview elapsed=\(Date().timeIntervalSince(startedAt))s")
+            puzzle = made
             isProcessing = false
-            progressMessage = generated.backgroundMethod
+            status = mask == nil
+                ? "Subject found by comparing against the photo’s edges."
+                : "Subject found on this device."
         }
     }
 
-    func regenerateVariation() {
-        variationSeed &+= 1
+    func anotherLayout() {
+        variation += 1
         generate()
     }
 
-    func cancel(keepProgress: Bool = false) {
+    func failImport(_ message: String) {
         task?.cancel()
         task = nil
         requestID = UUID()
         isProcessing = false
-        if !keepProgress { progressMessage = "Generation cancelled." }
+        errorMessage = message
+        status = "Photo Library transfer failed."
+        print("[PhotoGeneration] stage=Receiving image failed: \\(message)")
+    }
+
+    func cancel() {
+        task?.cancel()
+        task = nil
+        requestID = UUID()
+        isProcessing = false
     }
 }
 
@@ -156,39 +149,32 @@ struct ImagePuzzleGeneratorView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var model = ImagePuzzleGeneratorModel()
-    @State private var solvabilityModel = PuzzleSolvabilityViewModel()
-    @State private var improvementModel = PuzzleImprovementViewModel()
-    @State private var workingDraft: LevelEditorDraft?
     @State private var photoItem: PhotosPickerItem?
     @State private var showingFileImporter = false
     @State private var showingCamera = false
-    @State private var manualConceptText = ""
+    @State private var photoTransferTask: Task<Void, Never>?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     acquisitionSection
+                    if model.source == nil, model.isProcessing || model.errorMessage != nil {
+                        statusSection
+                    }
                     if let source = model.source {
-                        semanticSection
-                        previews(source: source)
+                        sourcePreview(source)
                         settingsSection
                         statusSection
-                        if let draft = workingDraft ?? model.result?.draft {
-                            PuzzleSolvabilityPanel(
-                                draft: draft,
-                                model: solvabilityModel
+                        if let puzzle = model.puzzle {
+                            GeneratedPuzzleResultView(
+                                title: "Your Puzzle",
+                                puzzle: puzzle,
+                                onAnotherLayout: { model.anotherLayout() },
+                                onPlay: { onPlay(puzzle.draft); dismiss() },
+                                onEdit: { onOpenInEditor(puzzle.draft) }
                             )
-                            PuzzleImprovementPanel(
-                                original: draft,
-                                model: improvementModel,
-                                onAccept: { improved in
-                                    workingDraft = improved
-                                    solvabilityModel.invalidate()
-                                    improvementModel.invalidate()
-                                },
-                                onPlay: onPlay
-                            )
+                            .disabled(model.isProcessing)
                         }
                     }
                 }
@@ -196,23 +182,15 @@ struct ImagePuzzleGeneratorView: View {
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)
             }
-            .navigationTitle("Create from Image")
+            .background(PushNMovePalette.background.ignoresSafeArea())
+            .navigationTitle("Create from a Photo")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { model.cancel(); dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Open in Editor") {
-                        guard let draft = workingDraft ?? model.result?.draft else { return }
-                        onOpenInEditor(draft)
-                    }
-                    .disabled(model.result == nil || model.isProcessing)
-                    .accessibilityHint("Opens the generated draft for editing before saving or playtesting")
-                }
             }
         }
-        .interactiveDismissDisabled(model.isProcessing)
         .sheet(isPresented: $showingCamera) {
             CameraImagePicker { data in
                 showingCamera = false
@@ -229,230 +207,111 @@ struct ImagePuzzleGeneratorView: View {
         }
         .onChange(of: photoItem) { _, item in
             guard let item else { return }
-            Task {
+            photoItem = nil
+            photoTransferTask?.cancel()
+            photoTransferTask = Task { @MainActor in
                 do {
+                    model.isProcessing = true
+                    model.errorMessage = nil
+                    model.status = "Receiving image from Photos…"
+                    print("[PhotoGeneration] stage=Receiving image from Photos")
                     guard let data = try await item.loadTransferable(type: Data.self) else {
                         throw ImagePuzzleImageError.invalidData
                     }
+                    try Task.checkCancellation()
                     model.importImage(data: data)
-                } catch { model.errorMessage = error.localizedDescription }
+                } catch is CancellationError {
+                    model.cancel()
+                } catch {
+                    model.failImport("Photos could not provide the selected image: \(error.localizedDescription)")
+                }
             }
         }
-        .onChange(of: model.result?.draft) { _, _ in
-            workingDraft = model.result?.draft
-            solvabilityModel.invalidate()
-            improvementModel.invalidate()
-        }
         .onDisappear {
+            photoTransferTask?.cancel()
+            photoTransferTask = nil
             model.cancel()
-            solvabilityModel.cancel(markCancelled: false)
-            improvementModel.cancel(markCancelled: false)
         }
     }
 
     private var acquisitionSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Image")
-                .font(.headline)
-            HStack {
-                if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                    Button { showingCamera = true } label: {
-                        Label("Camera", systemImage: "camera")
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-                PhotosPicker(selection: $photoItem, matching: .images) {
-                    Label("Photo Library", systemImage: "photo.on.rectangle")
-                }
-                .buttonStyle(.borderedProminent)
-                Button { showingFileImporter = true } label: {
-                    Label("Choose File", systemImage: "folder")
-                }
-                .buttonStyle(.bordered)
-                Menu("Demo Images") {
-                    Section("Photographs") {
-                        ForEach(PuzzleDemoFixtures.photographic) { fixture in
-                            Button(fixture.name) { model.usePreparedPhoto(fixture) }
-                        }
-                    }
-                    Section("Procedural fixtures") {
-                    ForEach(Array(PuzzleDemoFixtures.all.enumerated()), id: \.offset) { _, fixture in
-                        Button(fixture.name) { model.usePreparedFixture(fixture.image) }
-                    }
-                    }
-                }
-                .buttonStyle(.bordered)
+            VStack(alignment: .leading, spacing: 8) {
+                acquisitionButtons
             }
-            Text("Processing stays on this device. The original image is not saved with the level.")
+            Text("Works best with one clear subject. Everything happens on this device and the photo is not saved.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
     }
 
-    private var semanticSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Generation Mode").font(.headline)
-            Picker("Generation Mode", selection: $model.generationMode) {
-                ForEach(ImageGenerationMode.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            if model.generationMode == .smart {
-                if !model.analysis.concepts.isEmpty {
-                    Text("Detected concepts").font(.subheadline.bold())
-                    ForEach(model.analysis.concepts.prefix(6)) { concept in
-                        Button {
-                            model.selectedConcept = concept
-                            model.generate()
-                        } label: {
-                            HStack {
-                                Text(concept.label)
-                                Spacer()
-                                Text(concept.confidence.map { "\(Int($0 * 100))%" } ?? "Unscored")
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                }
-                HStack {
-                    Text("Selected: \(model.selectedConcept?.label ?? "None")")
-                    Spacer()
-                    Button("Use foreground") {
-                        model.selectedConcept = RecognizedImageConcept(label: "Foreground subject", confidence: nil, family: .landscape, source: "VNGenerateForegroundInstanceMaskRequest")
-                        model.generate()
-                    }
-                    .disabled(model.analysis.foregroundInstances.isEmpty)
-                }
-                HStack {
-                    TextField("Enter a concept", text: $manualConceptText)
-                        .textFieldStyle(.roundedBorder)
-                    Button("Use concept") {
-                        let label = manualConceptText.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !label.isEmpty else { return }
-                        model.selectedConcept = SemanticConceptNormalizer.concept(label: label, confidence: nil, source: "User")
-                        model.generate()
-                    }
-                    .disabled(manualConceptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-                Text("Smart Generation uses Vision concepts and procedural shapes; it does not synthesize or upload images.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+    @ViewBuilder private var acquisitionButtons: some View {
+        PhotosPicker(selection: $photoItem, matching: .images) {
+            Label("Photo Library", systemImage: "photo.on.rectangle")
         }
+        .buttonStyle(.borderedProminent)
+        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+            Button { showingCamera = true } label: { Label("Camera", systemImage: "camera") }
+                .buttonStyle(.bordered)
+        }
+        Button { showingFileImporter = true } label: { Label("Files", systemImage: "folder") }
+            .buttonStyle(.bordered)
+        Menu {
+            ForEach(PuzzleDemoFixtures.photographic) { fixture in
+                Button(fixture.name) { model.usePreparedPhoto(fixture) }
+            }
+            ForEach(Array(PuzzleDemoFixtures.all.enumerated()), id: \.offset) { _, fixture in
+                Button(fixture.name) { model.usePreparedFixture(fixture.image) }
+            }
+        } label: {
+            Label("Samples", systemImage: "photo.stack")
+        }
+        .buttonStyle(.bordered)
     }
 
-    private func previews(source: ImagePixelBuffer) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 16) { previewPanels(source: source) }
-            VStack(alignment: .leading, spacing: 16) { previewPanels(source: source) }
-        }
-    }
-
-    @ViewBuilder private func previewPanels(source: ImagePixelBuffer) -> some View {
-        previewPanel(title: "Processed Source") {
+    private func sourcePreview(_ source: ImagePixelBuffer) -> some View {
+        HStack {
             PixelBufferPreview(buffer: source)
-                .frame(height: 220)
-                .accessibilityLabel("Processed source image preview")
+                .frame(height: 90)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            Spacer()
         }
-        previewPanel(title: "Puzzle Preview") {
-            if let result = model.result {
-                GeneratedPuzzlePreview(draft: workingDraft ?? result.draft)
-                    .frame(height: 220)
-            } else {
-                ContentUnavailableView("Not Generated", systemImage: "square.grid.3x3")
-                    .frame(height: 220)
-            }
-        }
-    }
-
-    private func previewPanel<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.subheadline.bold())
-            content()
-                .frame(maxWidth: .infinity)
-                .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 10))
-        }
-        .frame(maxWidth: .infinity)
+        .accessibilityLabel("Chosen photo")
     }
 
     private var settingsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Generation Settings").font(.headline)
-            HStack {
-                Stepper("Width: \(model.settings.gridWidth)", value: $model.settings.gridWidth, in: 3...16)
-                Stepper("Height: \(model.settings.gridHeight)", value: $model.settings.gridHeight, in: 2...16)
-            }
-            HStack {
-                ForEach([(8, 8), (12, 12), (16, 16)], id: \.0) { size in
-                    Button("\(size.0) × \(size.1)") {
-                        model.settings.gridWidth = size.0
-                        model.settings.gridHeight = size.1
-                    }
-                    .buttonStyle(.bordered)
+        VStack(alignment: .leading, spacing: 10) {
+            Stepper("Size: \(model.settings.longSide) blocks", value: $model.settings.longSide, in: 6...16)
+            Stepper("Colors: \(model.settings.maximumColors)", value: $model.settings.maximumColors, in: 2...6)
+            Toggle("Remove background", isOn: $model.settings.removeBackground)
+            if model.preservation != .artworkOnly {
+                Picker("Construction effort", selection: $model.constructionEffort) {
+                    ForEach(ConstructionEffort.allCases, id: \.self) { effort in Text(effort.title).tag(effort) }
                 }
             }
-            Picker("Aspect", selection: $model.settings.aspectMode) {
-                Text("Fit").tag(ImagePuzzleAspectMode.fit)
-                Text("Crop").tag(ImagePuzzleAspectMode.crop)
-            }.pickerStyle(.segmented)
-            Stepper("Maximum colors: \(model.settings.maximumPaletteColors)", value: $model.settings.maximumPaletteColors, in: 1...5)
-            Picker("Background", selection: $model.settings.backgroundMode) {
-                ForEach(ImagePuzzleBackgroundMode.allCases) { Text($0.title).tag($0) }
-            }
-            if model.settings.backgroundMode == .selectedColor {
-                ColorPicker("Background color", selection: backgroundColor)
-            }
-            if model.settings.backgroundMode == .selectedColor || model.settings.backgroundMode == .automatic {
-                VStack(alignment: .leading) {
-                    Text("Removal tolerance: \(Int(model.settings.backgroundTolerance * 100))%")
-                    Slider(value: $model.settings.backgroundTolerance, in: 0...0.5)
-                }
-            }
-            if model.settings.backgroundMode != .keep {
-                VStack(alignment: .leading) {
-                    Text("Occupancy threshold: \(Int(model.settings.occupancyThreshold * 100))%")
-                    Slider(value: $model.settings.occupancyThreshold, in: 0.05...0.9)
-                }
-            }
-            Toggle("Remove isolated one-cell noise", isOn: $model.settings.removesSmallRegions)
-            HStack {
-                Button(model.result == nil ? "Generate" : "Regenerate") { model.generate() }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(model.isProcessing)
-                if model.isProcessing { Button("Stop") { model.cancel() }.buttonStyle(.bordered) }
-                if model.generationMode == .smart, model.result != nil {
-                    Button("Regenerate Variation") { model.regenerateVariation() }
-                        .buttonStyle(.bordered)
-                }
+            Picker("Construction approach", selection: $model.preservation) {
+                Text("Preserve Artwork").tag(ArtworkPreservationPreference.preserveArtwork)
+                Text("Automatic / Prioritize Playability").tag(ArtworkPreservationPreference.prioritizeGameplay)
+                Text("Artwork Only (Manual Construction)").tag(ArtworkPreservationPreference.artworkOnly)
             }
         }
+        .onChange(of: model.settings) { _, _ in
+            model.variation = 0
+            model.generate()
+        }
+        .onChange(of: model.constructionEffort) { _, _ in model.generate() }
+        .onChange(of: model.preservation) { _, _ in model.generate() }
+        .padding()
+        .pnmCard()
     }
 
     private var statusSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if model.isProcessing { ProgressView(model.progressMessage) }
-            else { Text(model.progressMessage).font(.caption).foregroundStyle(.secondary) }
-            if let result = model.result {
-                Text("\(result.draft.level.width) × \(result.draft.level.height), \(result.occupiedCellCount) occupied cells, \(result.paletteIndices.count) colors")
-                    .font(.caption)
-                Text(result.validation.summary)
-                    .font(.caption)
-                    .foregroundStyle(result.draft.canPlaytest ? .green : .orange)
+            if model.isProcessing { ProgressView(model.status) }
+            else { Text(model.status).font(.caption).foregroundStyle(.secondary) }
+            if let error = model.errorMessage {
+                Text(error).foregroundStyle(.red).accessibilityLabel("Error: \(error)")
             }
-            if let error = model.errorMessage { Text(error).foregroundStyle(.red).accessibilityLabel("Error: \(error)") }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var backgroundColor: Binding<Color> {
-        Binding {
-            let p = model.settings.backgroundColor
-            return Color(red: Double(p.red) / 255, green: Double(p.green) / 255, blue: Double(p.blue) / 255)
-        } set: { color in
-            let ui = UIColor(color)
-            var r: CGFloat = 1, g: CGFloat = 1, b: CGFloat = 1, a: CGFloat = 1
-            ui.getRed(&r, green: &g, blue: &b, alpha: &a)
-            model.settings.backgroundColor = ImagePixel(red: UInt8(r * 255), green: UInt8(g * 255), blue: UInt8(b * 255), alpha: 255)
         }
     }
 }
@@ -508,6 +367,7 @@ struct GeneratedPuzzlePreview: View {
     let draft: LevelEditorDraft
     var body: some View {
         Canvas { context, size in
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white.opacity(0.92)))
             let cell = min(size.width / CGFloat(draft.level.width), size.height / CGFloat(draft.level.height))
             let ox = (size.width - cell * CGFloat(draft.level.width)) / 2
             let oy = (size.height - cell * CGFloat(draft.level.height)) / 2
@@ -519,8 +379,9 @@ struct GeneratedPuzzlePreview: View {
                 } else { context.stroke(Path(rect), with: .color(.secondary.opacity(0.15))) }
             }}
             let goalX = ox + (CGFloat(draft.goalColumn) + 0.5) * cell
-            context.fill(Path(ellipseIn: CGRect(x: goalX - 5, y: max(1, oy - 2), width: 10, height: 10)), with: .color(.white))
+            let goalY = oy + (CGFloat(draft.goalRow) + 0.5) * cell
+            context.fill(Path(ellipseIn: CGRect(x: goalX - 5, y: goalY - 5, width: 10, height: 10)), with: .color(.white))
         }
-        .accessibilityLabel("Generated puzzle grid, goal in column \(draft.goalColumn + 1)")
+        .accessibilityLabel("Generated puzzle grid, goal in column \(draft.goalColumn + 1), row \(draft.goalRow + 1)")
     }
 }

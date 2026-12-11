@@ -233,15 +233,41 @@ nonisolated struct PuzzleSolverStructuralValidator {
 
 nonisolated enum PuzzleSearchPreset: String, CaseIterable, Identifiable, Sendable {
     case quick
-    case standard
+    case thorough
     case extended
+    case unlimited
     var id: String { rawValue }
-    var title: String { rawValue.capitalized }
+    var title: String {
+        switch self {
+        case .quick: "Quick"
+        case .thorough: "Thorough"
+        case .extended: "Extended"
+        case .unlimited: "Unlimited Time"
+        }
+    }
     var configuration: PuzzleSearchConfiguration {
         switch self {
-        case .quick: PuzzleSearchConfiguration(preset: self, maximumExpandedStates: 10_000, maximumDuration: 2)
-        case .standard: PuzzleSearchConfiguration(preset: self, maximumExpandedStates: 50_000, maximumDuration: 10)
-        case .extended: PuzzleSearchConfiguration(preset: self, maximumExpandedStates: 200_000, maximumDuration: 30)
+        case .quick:
+            PuzzleSearchConfiguration(
+                preset: self, maximumExpandedStates: 10_000, maximumDuration: 2,
+                maximumVisitedStates: 50_000, maximumFrontierStates: 25_000
+            )
+        case .thorough:
+            PuzzleSearchConfiguration(
+                preset: self, maximumExpandedStates: 100_000, maximumDuration: 15,
+                maximumVisitedStates: 250_000, maximumFrontierStates: 100_000
+            )
+        case .extended:
+            PuzzleSearchConfiguration(
+                preset: self, maximumExpandedStates: 300_000, maximumDuration: 60,
+                maximumVisitedStates: 500_000, maximumFrontierStates: 200_000
+            )
+        case .unlimited:
+            PuzzleSearchConfiguration(
+                preset: self, maximumExpandedStates: 750_000, maximumDuration: .infinity,
+                maximumVisitedStates: 1_000_000, maximumFrontierStates: 300_000,
+                maximumSolutionLength: 500
+            )
         }
     }
 }
@@ -254,6 +280,22 @@ nonisolated struct PuzzleSearchConfiguration: Equatable, Sendable {
     var maximumFrontierStates = 100_000
     var maximumSolutionLength = 300
     var heuristicWeight = 1.15
+}
+
+nonisolated enum PuzzleSolutionProvenance: String, Equatable, Sendable {
+    case weightedAStar
+    case knownConstructedSolution
+    case verifiedCache
+    case staircaseRoutePlanner
+
+    var title: String {
+        switch self {
+        case .weightedAStar: "Weighted A* search"
+        case .knownConstructedSolution: "Known constructed route"
+        case .verifiedCache: "Verified cached route"
+        case .staircaseRoutePlanner: "Staircase route planner"
+        }
+    }
 }
 
 nonisolated enum PuzzleSearchTermination: String, Equatable, Sendable {
@@ -299,6 +341,7 @@ nonisolated struct PuzzleSolvabilityResult: Equatable, Sendable {
     let movementModel: SolverMovementModel
     let termination: PuzzleSearchTermination
     let diagnostics: PuzzleSolverDiagnostics
+    let provenance: PuzzleSolutionProvenance
 }
 
 nonisolated struct PuzzleSolverProgress: Equatable, Sendable {
@@ -330,6 +373,25 @@ nonisolated struct PuzzleGameplaySimulationAdapter {
             verificationGame.handle(step.action.playerAction)
             let current = definition.state(from: verificationGame)
             guard current != previous, current == step.expectedState else { return nil }
+            previous = current
+        }
+        guard verificationGame.isComplete else { return nil }
+        return VerifiedPuzzleSolution(steps: steps, gameplayMoveCount: verificationGame.moveCount)
+    }
+
+    func replay(_ actions: [SolverAction]) -> VerifiedPuzzleSolution? {
+        let verificationGame = GameState(
+            level: definition.baseLevel,
+            start: definition.initialPlayer,
+            goal: definition.goal
+        )
+        var previous = definition.state(from: verificationGame)
+        var steps: [PuzzleSolutionStep] = []
+        for (offset, action) in actions.enumerated() {
+            verificationGame.handle(action.playerAction)
+            let current = definition.state(from: verificationGame)
+            guard current != previous else { return nil }
+            steps.append(PuzzleSolutionStep(index: offset + 1, action: action, expectedState: current))
             previous = current
         }
         guard verificationGame.isComplete else { return nil }
@@ -370,7 +432,7 @@ nonisolated struct PuzzleSolvabilitySolver {
         var expanded = 0
         var sequence = 1
         var reachedSolutionLengthLimit = false
-        var diagnostics = PuzzleSolverDiagnostics(highestElevationReached: initial.elevation, bestGoalDistance: distance(initial, goal: goal), ineffectiveActionsRejected: 0, repeatedStatesRejected: 0)
+        var diagnostics = PuzzleSolverDiagnostics(highestElevationReached: initial.elevation, bestGoalDistance: distance(initial, definition: definition), ineffectiveActionsRejected: 0, repeatedStatesRejected: 0)
 
         while let entry = frontier.removeMinimum() {
             if Task.isCancelled {
@@ -389,7 +451,7 @@ nonisolated struct PuzzleSolvabilitySolver {
             if expanded.isMultiple(of: 250) {
                 progress?(PuzzleSolverProgress(expandedStates: expanded, visitedStates: bestDepth.count, bestGoalDistance: diagnostics.bestGoalDistance))
             }
-            for action in Self.actions {
+            for action in orderedActions(for: node.state, definition: definition) {
                 guard let next = adapter.transition(from: node.state, action: action) else {
                     diagnostics.ineffectiveActionsRejected += 1
                     continue
@@ -409,7 +471,7 @@ nonisolated struct PuzzleSolvabilitySolver {
                 guard frontier.count < configuration.maximumFrontierStates else {
                     return result(status: .inconclusive, termination: .frontierLimit, expanded: expanded, visited: bestDepth.count, started: started, configuration: configuration, diagnostics: diagnostics)
                 }
-                let heuristic = distance(next, goal: goal)
+                let heuristic = distance(next, definition: definition)
                 diagnostics.highestElevationReached = max(diagnostics.highestElevationReached, next.elevation)
                 diagnostics.bestGoalDistance = min(diagnostics.bestGoalDistance, heuristic)
                 let priority = Double(nextDepth) + configuration.heuristicWeight * Double(heuristic)
@@ -444,12 +506,139 @@ nonisolated struct PuzzleSolvabilitySolver {
         return reversed.reversed().enumerated().map { PuzzleSolutionStep(index: $0.offset + 1, action: $0.element.0, expectedState: $0.element.1) }
     }
 
-    private func distance(_ state: PuzzleSolverState, goal: LevelGoal) -> Int {
-        abs(state.column - goal.column) + abs(state.depth - goal.depth) + abs(state.elevation - goal.elevation) * 2
+    private func orderedActions(
+        for state: PuzzleSolverState,
+        definition: PuzzleImmutableDefinition
+    ) -> [SolverAction] {
+        let goal = definition.goal
+        let targetDepth = currentGoalDepth(in: state, definition: definition)
+        var preferred: [SolverAction] = []
+        if state.column < goal.column { preferred.append(.move(.right)) }
+        if state.column > goal.column { preferred.append(.move(.left)) }
+        if state.depth < targetDepth { preferred.append(.move(.down)) }
+        if state.depth > targetDepth { preferred.append(.move(.up)) }
+        if state.elevation != goal.elevation { preferred.append(.jump) }
+        if state.grabbedCellIndex != nil {
+            preferred.append(contentsOf: [.pull, .push, .release])
+        } else {
+            preferred.append(.grab)
+        }
+        preferred.append(contentsOf: Self.actions)
+        var seen = Set<SolverAction>()
+        return preferred.filter { seen.insert($0).inserted }
+    }
+
+    private func distance(_ state: PuzzleSolverState, definition: PuzzleImmutableDefinition) -> Int {
+        let goal = definition.goal
+        return abs(state.column - goal.column)
+            + abs(state.depth - currentGoalDepth(in: state, definition: definition))
+            + abs(state.elevation - goal.elevation) * 2
+    }
+
+    private func currentGoalDepth(
+        in state: PuzzleSolverState,
+        definition: PuzzleImmutableDefinition
+    ) -> Int {
+        guard let cell = definition.goal.flagBlockCell(in: definition.baseLevel),
+              let cellIndex = definition.baseLevel.index(x: cell.x, y: cell.y),
+              let groupIndex = definition.cellGroupIndices[cellIndex],
+              state.groupDepths.indices.contains(groupIndex) else {
+            return definition.goal.depth
+        }
+        return Int(state.groupDepths[groupIndex])
     }
 
     private func result(status: PuzzleSolvabilityStatus, termination: PuzzleSearchTermination, expanded: Int, visited: Int, started: TimeInterval, configuration: PuzzleSearchConfiguration, diagnostics: PuzzleSolverDiagnostics) -> PuzzleSolvabilityResult {
-        PuzzleSolvabilityResult(status: status, expandedStates: expanded, visitedStates: visited, elapsedTime: ProcessInfo.processInfo.systemUptime - started, configuration: configuration, movementModel: .classicCardinalV1, termination: termination, diagnostics: diagnostics)
+        PuzzleSolvabilityResult(status: status, expandedStates: expanded, visitedStates: visited, elapsedTime: ProcessInfo.processInfo.systemUptime - started, configuration: configuration, movementModel: .classicCardinalV1, termination: termination, diagnostics: diagnostics, provenance: .weightedAStar)
+    }
+}
+
+/// Shared layered analysis entry point for the editor, hints, and future editing tools.
+/// Every reused or specialized route is replayed against authoritative gameplay before publication.
+nonisolated struct PuzzleSolvabilityAnalyzer {
+    func analyze(
+        level: Level,
+        start: PlayerState,
+        goal: LevelGoal,
+        configuration: PuzzleSearchConfiguration,
+        knownSolution: VerifiedPuzzleSolution? = nil,
+        cachedSolution: VerifiedPuzzleSolution? = nil,
+        persistedActions: [SolverAction]? = nil,
+        progress: (@Sendable (PuzzleSolverProgress) -> Void)? = nil
+    ) -> PuzzleSolvabilityResult {
+        let started = ProcessInfo.processInfo.systemUptime
+        let issues = PuzzleSolverStructuralValidator().validate(level: level, start: start, goal: goal)
+        guard issues.isEmpty else {
+            return reusedResult(
+                status: .invalidPuzzle(issues), termination: .invalid,
+                solution: nil, provenance: .weightedAStar,
+                started: started, configuration: configuration, start: start
+            )
+        }
+
+        let definition = PuzzleImmutableDefinition(level: level, start: start, goal: goal)
+        let adapter = PuzzleGameplaySimulationAdapter(definition: definition)
+        if let knownSolution, let verified = adapter.verify(knownSolution.steps) {
+            return reusedResult(
+                status: .verifiedSolvable(verified), termination: .solved,
+                solution: verified, provenance: .knownConstructedSolution,
+                started: started, configuration: configuration, start: start
+            )
+        }
+        if let cachedSolution, let verified = adapter.verify(cachedSolution.steps) {
+            return reusedResult(
+                status: .verifiedSolvable(verified), termination: .solved,
+                solution: verified, provenance: .verifiedCache,
+                started: started, configuration: configuration, start: start
+            )
+        }
+        if let persistedActions, let verified = adapter.replay(persistedActions) {
+            return reusedResult(
+                status: .verifiedSolvable(verified), termination: .solved,
+                solution: verified, provenance: .verifiedCache,
+                started: started, configuration: configuration, start: start
+            )
+        }
+        if let route = StaircaseRoutePlanner.route(
+            level: level, player: start, grabbedTarget: nil, goal: goal
+        ), let verified = adapter.verify(route.solution.steps) {
+            return reusedResult(
+                status: .verifiedSolvable(verified), termination: .solved,
+                solution: verified, provenance: .staircaseRoutePlanner,
+                started: started, configuration: configuration, start: start
+            )
+        }
+        return PuzzleSolvabilitySolver().solve(
+            level: level, start: start, goal: goal,
+            configuration: configuration, progress: progress
+        )
+    }
+
+    private func reusedResult(
+        status: PuzzleSolvabilityStatus,
+        termination: PuzzleSearchTermination,
+        solution: VerifiedPuzzleSolution?,
+        provenance: PuzzleSolutionProvenance,
+        started: TimeInterval,
+        configuration: PuzzleSearchConfiguration,
+        start: PlayerState
+    ) -> PuzzleSolvabilityResult {
+        PuzzleSolvabilityResult(
+            status: status,
+            expandedStates: 0,
+            visitedStates: solution == nil ? 0 : 1,
+            elapsedTime: ProcessInfo.processInfo.systemUptime - started,
+            configuration: configuration,
+            movementModel: .classicCardinalV1,
+            termination: termination,
+            diagnostics: PuzzleSolverDiagnostics(
+                highestElevationReached: start.elevation,
+                bestGoalDistance: solution == nil ? .max : 0,
+                ineffectiveActionsRejected: 0,
+                repeatedStatesRejected: 0
+            ),
+            provenance: provenance
+        )
     }
 }
 

@@ -11,7 +11,7 @@ import SwiftUI
 struct PushNMoveApp: App {
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            AppRootView()
         }
     }
 }

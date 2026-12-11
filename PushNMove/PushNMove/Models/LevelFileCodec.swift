@@ -34,7 +34,7 @@ enum LevelFileCodec {
     static let maxFileBytes = 128 * 1024
 
     private static let signature = "PushNMoveLevel"
-    private static let currentVersion = 5
+    private static let currentVersion = 6
 
     private struct Envelope: Codable {
         let format: String
@@ -42,6 +42,7 @@ enum LevelFileCodec {
         let name: String
         let level: Level
         let goalColumn: Int
+        let goalRow: Int?
     }
 
     /// Keeps every cell's color, group ID and initial depth. Unlike the compact
@@ -56,7 +57,8 @@ enum LevelFileCodec {
             version: currentVersion,
             name: saved.name,
             level: saved.level,
-            goalColumn: saved.goalColumn
+            goalColumn: saved.goalColumn,
+            goalRow: saved.goalRow
         )
 
         let encoder = JSONEncoder()
@@ -97,6 +99,7 @@ enum LevelFileCodec {
             name: payload.name,
             level: payload.level,
             goalColumn: payload.goalColumn,
+            goalRow: payload.goalRow ?? 0,
             savedAt: Date()
         )
 

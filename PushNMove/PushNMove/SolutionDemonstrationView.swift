@@ -112,7 +112,7 @@ struct SolutionDemonstrationView: View {
                     guard let board = content.entities.first(where: { $0.name == "BoardRoot" }) else { return }
                     GroupRenderer.sync(in: board, from: model.game.level)
                     if let actor = board.findEntity(named: CharacterActor.rootName) {
-                        CharacterActor.update(actor, for: model.game.player, in: model.game.level, isAtReachableSurface: model.game.isGrabbing && model.game.targetBlock != nil, visualOffset: .zero, pose: model.pose)
+                        CharacterActor.update(actor, for: model.game.player, in: model.game.level, contact: model.game.targetContact, visualOffset: .zero, pose: model.pose)
                     }
                     if let goal = model.game.goal, let flag = board.findEntity(named: GoalFlag.rootName) { GoalFlag.sync(flag, for: goal, in: model.game.level) }
                     if let camera = content.entities.first(where: { $0.name == GameCamera.name }) as? PerspectiveCamera {

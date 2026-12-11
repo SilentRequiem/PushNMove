@@ -14,6 +14,11 @@ final class PuzzleSolvabilityViewModel {
     private var completionTask: Task<Void, Never>?
     private var verifiedCache: [String: PuzzleSolvabilityResult] = [:]
     private var cacheOrder: [String] = []
+    private var persistedRoutes: [PersistedVerifiedRoute]
+
+    init() {
+        persistedRoutes = Self.loadPersistedRoutes()
+    }
 
     func analyze(_ draft: LevelEditorDraft) {
         cancel(markCancelled: false)
@@ -22,11 +27,15 @@ final class PuzzleSolvabilityViewModel {
         let level = game.level
         let start = game.player
         let definition = PuzzleImmutableDefinition(level: level, start: start, goal: goal)
-        if let cached = verifiedCache[definition.fingerprint] {
-            result = cached
-            status = cached.status
-            return
+        let cachedSolution: VerifiedPuzzleSolution? = if let cached = verifiedCache[definition.fingerprint],
+                                                         case .verifiedSolvable(let solution) = cached.status {
+            solution
+        } else {
+            nil
         }
+        let persistedActions = persistedRoutes.first {
+            $0.fingerprint == definition.fingerprint
+        }?.actions
 
         let id = UUID()
         analysisID = id
@@ -45,11 +54,13 @@ final class PuzzleSolvabilityViewModel {
             }
         }
         let task = Task.detached(priority: .userInitiated) {
-            PuzzleSolvabilitySolver().solve(
+            PuzzleSolvabilityAnalyzer().analyze(
                 level: level,
                 start: start,
                 goal: goal,
                 configuration: configuration,
+                cachedSolution: cachedSolution,
+                persistedActions: persistedActions,
                 progress: progressHandler
             )
         }
@@ -96,13 +107,41 @@ final class PuzzleSolvabilityViewModel {
         while cacheOrder.count > 8 {
             verifiedCache.removeValue(forKey: cacheOrder.removeFirst())
         }
+        guard case .verifiedSolvable(let solution) = result.status else { return }
+        persistedRoutes.removeAll { $0.fingerprint == fingerprint }
+        persistedRoutes.append(PersistedVerifiedRoute(
+            fingerprint: fingerprint,
+            actions: solution.steps.map(\.action)
+        ))
+        if persistedRoutes.count > 24 {
+            persistedRoutes.removeFirst(persistedRoutes.count - 24)
+        }
+        if let data = try? JSONEncoder().encode(persistedRoutes) {
+            UserDefaults.standard.set(data, forKey: Self.persistedRoutesKey)
+        }
     }
+
+    private static let persistedRoutesKey = "PuzzleSolvability.VerifiedRoutes.v1"
+
+    private static func loadPersistedRoutes() -> [PersistedVerifiedRoute] {
+        guard let data = UserDefaults.standard.data(forKey: persistedRoutesKey),
+              let routes = try? JSONDecoder().decode([PersistedVerifiedRoute].self, from: data) else {
+            return []
+        }
+        return Array(routes.suffix(24))
+    }
+}
+
+private struct PersistedVerifiedRoute: Codable {
+    let fingerprint: String
+    let actions: [SolverAction]
 }
 
 struct PuzzleSolvabilityPanel: View {
     let draft: LevelEditorDraft
     @Bindable var model: PuzzleSolvabilityViewModel
     @State private var showingDemonstration = false
+    @State private var showsDetails = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -116,7 +155,7 @@ struct PuzzleSolvabilityPanel: View {
                     Text(preset.title).tag(preset)
                 }
             }
-            .pickerStyle(.segmented)
+            .pickerStyle(.menu)
             PuzzleSolvabilityStatusView(status: model.status, result: model.result, progress: model.progress)
             HStack {
                 if model.status == .analyzing {
@@ -137,6 +176,19 @@ struct PuzzleSolvabilityPanel: View {
                         .buttonStyle(.bordered)
                 }
             }
+            if let nextPreset = nextPreset {
+                Button("Try \(nextPreset.title)") {
+                    model.preset = nextPreset
+                    model.analyze(draft)
+                }
+                .buttonStyle(.bordered)
+            }
+            if model.result != nil {
+                DisclosureGroup("Technical Details", isExpanded: $showsDetails) {
+                    PuzzleSolvabilityDetails(result: model.result)
+                }
+                .font(.caption)
+            }
             if model.revealsSolution,
                case .verifiedSolvable(let solution) = model.status {
                 PuzzleSolutionSummary(solution: solution)
@@ -148,6 +200,18 @@ struct PuzzleSolvabilityPanel: View {
             }
         }
         .onDisappear { model.cancel(markCancelled: false) }
+    }
+
+    private var nextPreset: PuzzleSearchPreset? {
+        guard model.status == .inconclusive || model.status == .noSolutionFoundInSupportedModel else {
+            return nil
+        }
+        return switch model.preset {
+        case .quick: PuzzleSearchPreset.thorough
+        case .thorough: PuzzleSearchPreset.extended
+        case .extended: PuzzleSearchPreset.unlimited
+        case .unlimited: nil
+        }
     }
 }
 
@@ -163,12 +227,8 @@ private struct PuzzleSolvabilityStatusView: View {
             if status == .analyzing, let progress {
                 ProgressView()
                     .accessibilityLabel("Analyzing puzzle")
-                Text("Expanded \(progress.expandedStates.formatted()) states; visited \(progress.visitedStates.formatted()).")
+                Text("Searching… \(progress.expandedStates.formatted()) states checked")
                     .font(.caption)
-            } else if let result {
-                Text("\(result.expandedStates.formatted()) expanded, \(result.visitedStates.formatted()) visited, \(result.elapsedTime.formatted(.number.precision(.fractionLength(2)))) seconds.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
         .accessibilityElement(children: .combine)
@@ -203,6 +263,30 @@ private struct PuzzleSolvabilityStatusView: View {
         case .analyzing: .blue
         case .notChecked, .cancelled, .inconclusive, .noSolutionFoundInSupportedModel: .orange
         }
+    }
+}
+
+private struct PuzzleSolvabilityDetails: View {
+    let result: PuzzleSolvabilityResult?
+
+    var body: some View {
+        if let result {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Route source: \(result.provenance.title)")
+                Text("Termination: \(result.termination.rawValue)")
+                Text("\(result.expandedStates.formatted()) expanded; \(result.visitedStates.formatted()) visited")
+                Text("Elapsed: \(result.elapsedTime.formatted(.number.precision(.fractionLength(2)))) seconds")
+                Text(boundsDescription(result.configuration))
+            }
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    private func boundsDescription(_ configuration: PuzzleSearchConfiguration) -> String {
+        let time = configuration.maximumDuration.isInfinite
+            ? "no time limit"
+            : "\(configuration.maximumDuration.formatted()) seconds"
+        return "Bounds: \(configuration.maximumExpandedStates.formatted()) expanded states, \(time); memory remains bounded"
     }
 }
 

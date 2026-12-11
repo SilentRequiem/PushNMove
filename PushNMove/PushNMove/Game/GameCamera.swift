@@ -51,11 +51,15 @@ enum GameCamera {
         ]
     }
 
-    /// The narrower lens is paired with a longer distance, preserving framing
-    /// while reducing perspective distortion and exaggerated depth parallax.
+    static let minimumDistance: Float = 1.05
+
+    /// Frames the wall for a landscape iPhone screen. The earlier 1.72 m floor
+    /// left small walls (and the character) filling only a sliver of the view;
+    /// these factors keep the whole wall, floor, and switches visible while
+    /// letting small and medium puzzles fill the screen.
     static func distance(for level: Level) -> Float {
         let span = spans(for: level)
-        return max(1.72, max(span.x * 2.05, span.y * 2.72))
+        return max(minimumDistance, max(span.x * 1.35, span.y * 2.0))
     }
 
     static func fixedFocus(for level: Level) -> SIMD3<Float> {
