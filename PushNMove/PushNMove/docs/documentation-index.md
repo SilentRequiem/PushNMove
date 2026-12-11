@@ -16,8 +16,7 @@ This index separates current technical documentation from historical checkpoint 
 ## Operational guides
 
 - [Live demo guide](live-demo-guide.md)
-- [Screen recording script](screen-recording-script.md)
-- [Final submission checklist](final-submission-checklist.md)
+- Local-only submission planning files, including the screen-recording script and final submission checklist, are intentionally excluded from the published tree.
 
 ## Historical development records
 
