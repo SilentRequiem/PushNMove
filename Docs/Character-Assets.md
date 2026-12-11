@@ -1,4 +1,6 @@
-# Checkpoint 24: Character and Animation Foundation
+# Character and Animation Assets
+
+This document preserves the original asset provenance and export record. The current application architecture is described below; checkpoint notes remain historical evidence.
 
 ## Selected asset and license
 
@@ -59,7 +61,24 @@ Xcode/RealityKit cannot render FBX or glTF directly as an entity. Blender can ex
 6. Press **Cmd + B**, then run the app on your iPhone. The code-generated fallback will be used if the USDZ assets aren't found.
 7. Inspect the export in **Reality Composer Pro** if the character is invisible, incorrectly oriented, distorted, or missing animation. USD skeleton export compatibility varies with Blender and Xcode versions.
 
-The generated USDZ files can be committed to this independent repo under the pack's CC0 terms after verifying the files on the iPhone. Check file sizes before committing. Don't commit the original 74 MB ZIP just to use one character.
+The official [Ultimate Animated Character Pack (November 2019)](https://quaternius.com/packs/ultimatedanimatedcharacter) is distributed under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The local resource names and animation set match the documented `Casual2_Male` export architecture. The exact binary lineage of each local USDZ is not independently hash-verified, so retain the original ZIP/license record with any publication review. Do not commit the original 74 MB ZIP.
+
+## Current production resource set
+
+Mac uses one cached Idle character prototype plus extracted animation resources. The eight required runtime resources are:
+
+| Resource | Production role |
+| --- | --- |
+| `QuaterniusHero_Idle.usdz` | Base character and idle pose |
+| `QuaterniusHero_Walk.usdz` | Walking |
+| `QuaterniusHero_Jump.usdz` | Jump and airborne pose |
+| `QuaterniusHero_PickUp.usdz` | Grab |
+| `QuaterniusHero_Shoot_OneHanded.usdz` | Pullout-switch interaction |
+| `QuaterniusHero_Walk_Carry.usdz` | Push and pull |
+| `QuaterniusHero_StandUp.usdz` | Landing and recovery |
+| `QuaterniusHero_Victory.usdz` | Completion |
+
+`QuaterniusHero_Run.usdz` and `QuaterniusHero_Run_Carry.usdz` remain local resources and are not part of the proposed publication set. Mac preparation is asynchronous, cached, and independently guarded; `simpleFigure` remains the automatic fallback. Mobile keeps its original skeletal path.
 
 **Important:** This Blender script has not been executed in our current environment, which has no Blender, Xcode, or RealityKit. It's a conversion helper and must be validated on macOS. A successful USDZ export does not guarantee its skeleton animation works in RealityKit.
 
