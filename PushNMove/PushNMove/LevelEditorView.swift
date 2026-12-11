@@ -4,9 +4,8 @@ import UIKit
 struct LevelEditorView: View {
     @Binding var draft: LevelEditorDraft
     let library: CustomLevelLibrary
+    let onClose: () -> Void
     let onPlaytest: (LevelEditorDraft) -> Void
-
-    @Environment(\.dismiss) private var dismiss
 
     @State private var selectedBrush: EditorBrush = .blue
     @State private var paintColor: EditorBrush = .blue
@@ -29,19 +28,26 @@ struct LevelEditorView: View {
     @State private var selectionStart: GridCellPosition?
     @State private var selection = EditorRegionSelection.empty
     @State private var clipboard: EditorClipboardPayload?
+    @State private var availableEditorWidth: CGFloat = 900
 
     private let cellGap: CGFloat = 3
 
     private var cellSize: CGFloat {
-        let fitWidth = 320.0 / CGFloat(draft.level.width)
+        let fitWidth = max(180, availableEditorWidth - toolPanelWidth - 40)
+            / CGFloat(draft.level.width)
         let fitHeight = 270.0 / CGFloat(draft.level.height)
         let base = max(17, min(46, min(fitWidth, fitHeight)))
         return base * zoom
     }
 
+    private var toolPanelWidth: CGFloat {
+        min(350, max(240, availableEditorWidth * 0.36))
+    }
+
     var body: some View {
         NavigationStack {
-            HStack(alignment: .top, spacing: 16) {
+            GeometryReader { proxy in
+                HStack(alignment: .top, spacing: 16) {
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
@@ -106,7 +112,7 @@ struct LevelEditorView: View {
                             editorCanvas
                         }
                         .scrollDisabled(selectedBrush != .hand)
-                        .frame(width: 340, height: 285)
+                        .frame(width: max(180, availableEditorWidth - toolPanelWidth - 40), height: 285)
                         .background(
                             Color.gray.opacity(0.08),
                             in: RoundedRectangle(cornerRadius: 10)
@@ -337,8 +343,16 @@ struct LevelEditorView: View {
                     }
                     .padding(16)
                 }
-                .frame(width: 350)
+                .frame(width: toolPanelWidth)
                 .background(Color(uiColor: .secondarySystemBackground))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .onAppear {
+                    availableEditorWidth = proxy.size.width
+                }
+                .onChange(of: proxy.size.width) { _, width in
+                    availableEditorWidth = width
+                }
             }
             .navigationTitle("Level Editor")
             .navigationBarTitleDisplayMode(.inline)
@@ -346,8 +360,8 @@ struct LevelEditorView: View {
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarLeading) {
-                    Button("Close") {
-                        dismiss()
+                    Button("Back") {
+                        onClose()
                     }
 
                     Button("Load") {

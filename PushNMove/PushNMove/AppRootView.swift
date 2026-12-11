@@ -13,16 +13,18 @@ struct GameLaunch: Identifiable {
     let kind: Kind
 }
 
-/// The app's single navigation root: the Home screen, or the game screen.
-/// Every other screen is a sheet presented from here.
+/// The app's single navigation root: Home, gameplay, or the level editor.
+/// Creation, settings, import, and saved-level lists remain contextual sheets.
 struct AppRootView: View {
-    enum Sheet: String, Identifiable {
+    enum Sheet: String, Identifiable, Equatable {
         case levels, create, imageGenerator, textGenerator, editor, myLevels, settings, importLevel
         var id: String { rawValue }
     }
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var activeGame: GameLaunch?
+    @State private var showingEditor = false
+    @State private var returnToEditorAfterPlaytest = false
     @State private var sheet: Sheet?
     @State private var levelProgress = LevelProgress()
     @State private var customLevelLibrary = CustomLevelLibrary()
@@ -34,17 +36,38 @@ struct AppRootView: View {
     var body: some View {
         ZStack {
             PushNMovePalette.background.ignoresSafeArea()
-            if let game = activeGame {
+            if showingEditor {
+                LevelEditorView(
+                    draft: $editorDraft,
+                    library: customLevelLibrary,
+                    onClose: {
+                        returnToEditorAfterPlaytest = false
+                        showingEditor = false
+                    },
+                    onPlaytest: { draft in
+                        returnToEditorAfterPlaytest = true
+                        launch(.draft(draft))
+                    }
+                )
+                .transition(.opacity)
+            } else if let game = activeGame {
                 ContentView(
                     launch: game,
                     levelProgress: levelProgress,
                     customLevelLibrary: customLevelLibrary,
                     controlPreferences: controlPreferences,
-                    onExit: { activeGame = nil },
+                    onExit: {
+                        if returnToEditorAfterPlaytest {
+                            returnToEditorAfterPlaytest = false
+                            showEditor()
+                        } else {
+                            activeGame = nil
+                        }
+                    },
                     onEditDraft: { draft in
                         editorDraft = draft
                         activeGame = nil
-                        present(.editor)
+                        showEditor()
                     }
                 )
                 .id(game.id)
@@ -101,11 +124,22 @@ struct AppRootView: View {
 
     private func launch(_ kind: GameLaunch.Kind) {
         sheet = nil
+        showingEditor = false
         activeGame = GameLaunch(kind: kind)
+    }
+
+    private func showEditor() {
+        sheet = nil
+        activeGame = nil
+        showingEditor = true
     }
 
     /// Opens a sheet, waiting for any sheet that is already closing.
     private func present(_ next: Sheet) {
+        if next == .editor {
+            showEditor()
+            return
+        }
         guard sheet != nil else {
             sheet = next
             return
@@ -127,21 +161,19 @@ struct AppRootView: View {
         case .imageGenerator:
             ImagePuzzleGeneratorView({ draft in
                 editorDraft = draft
-                present(.editor)
+                showEditor()
             }, onPlay: { draft in
                 launch(.draft(draft))
             })
         case .textGenerator:
             TextPuzzleGeneratorView { draft in
                 editorDraft = draft
-                present(.editor)
+                showEditor()
             } onPlay: { draft in
                 launch(.draft(draft))
             }
         case .editor:
-            LevelEditorView(draft: $editorDraft, library: customLevelLibrary) { draft in
-                launch(.draft(draft))
-            }
+            EmptyView()
         case .myLevels:
             SavedLevelsView(library: customLevelLibrary, actionLabel: "Play") { saved in
                 launch(.saved(saved))
