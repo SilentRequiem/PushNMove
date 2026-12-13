@@ -9,7 +9,8 @@ The final development scope includes grid-based 3D gameplay, action rewind, manh
 - Last confirmed complete regression: 486/486.
 - Historical Debug builds: iPhone simulator and Mac Designed for iPad passed.
 - Current Release builds and focused testing: not verified due to Xcode/CoreSimulator infrastructure failures.
-- Physical-device acceptance, long-duration Mac stability and a clean-checkout build remain outstanding.
+- December 13, 2026: project author confirmed that a fresh iOS Simulator Debug build from a Git-tracked-only archive of commit `910dd40` succeeded. This excludes local untracked music and other local-only assets.
+- Physical-device acceptance and long-duration Mac stability remain outstanding.
 - ARKit is excluded from this final scope.
 
 ## Distribution scope
