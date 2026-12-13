@@ -144,4 +144,3 @@ Character artwork: Casual2_Male from Quaternius's [Ultimate Animated Character P
 
 The public source excludes local music and optional photographic samples with incomplete or restricted standalone redistribution rights. See [photo fixture attributions](PushNMove/PushNMove/docs/photo-fixture-attributions.md) and [LICENSE.md](LICENSE.md). Public visibility does not grant an open-source license.
 
-Built by Michael Amoo as a computer science semester project.
