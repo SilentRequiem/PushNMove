@@ -1,6 +1,6 @@
 # Documentation Index
 
-This index separates current technical documentation from historical checkpoint evidence. The academic technical report and presentation remain outside this Stage 5AB refresh.
+This index separates current technical documentation from historical checkpoint evidence. Academic reports and presentation files are retained outside the portfolio source tree.
 
 ## Current technical documentation
 
@@ -8,7 +8,7 @@ This index separates current technical documentation from historical checkpoint 
 - [Release feature inventory](feature-inventory.md) — implemented production capabilities and explicit exclusions.
 - [Apple API audit](apple-api-audit.md) — framework usage, validation boundaries, and unresolved runtime diagnostics.
 - [Human-centered AI evidence](human-centered-ai-evidence.md) — user control, transparency, cancellation, and responsible generation behavior.
-- [Photo fixture attributions](photo-fixture-attributions.md) — source and license status for bundled photographic fixtures.
+- [Photo fixture attributions](photo-fixture-attributions.md) — source and license status for optional local photographic fixtures.
 - [Known limitations](known-limitations.md) — unresolved runtime, validation, licensing, and distribution constraints.
 - [Final validation report](final-validation-report.md) — actual build/test evidence and environment blockers.
 - [Proposed release manifest](proposed-release-manifest.md) — explicit publication review boundary.

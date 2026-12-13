@@ -1,6 +1,6 @@
 # Push N Move Architecture
 
-SwiftUI owns application composition, sheets, settings, editor workflows, and the gameplay HUD. ContentView.swift owns the active GameState, routes touch/controller actions into authoritative PlayerAction transitions, and updates RealityKit entities.
+SwiftUI owns application composition, sheets, settings, editor workflows, and the gameplay HUD. ContentView.swift owns the active GameState, routes touch and keyboard actions into authoritative PlayerAction transitions, and updates RealityKit entities.
 
 Game/GameState.swift is the gameplay authority: movement, jumping, grabbing, block depth, gadgets, completion, reset, undo, and rewind state live there. BoardRenderer.swift, GroupRenderer.swift, CharacterActor.swift, GoalFlag.swift, and gadget renderers turn that logical state into a RealityKit scene.
 

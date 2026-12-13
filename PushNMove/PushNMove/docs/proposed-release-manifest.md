@@ -1,17 +1,24 @@
-# Proposed Release Manifest
+# Portfolio Source Manifest
 
-Prepare only after owner approval, current Debug/Release builds, and a clean release checklist review.
+The public-facing source tree includes the Xcode project, Swift sources, required resources, eight production Quaternius character clips, automated tests, and technical documentation.
 
-- `PushNMove.xcodeproj`
-- `PushNMove/` application source, required resources, asset catalogs, Image Playground integration, and approved documentation
-- The eight production Quaternius resources: `QuaterniusHero_Idle.usdz`, `QuaterniusHero_Walk.usdz`, `QuaterniusHero_Jump.usdz`, `QuaterniusHero_PickUp.usdz`, `QuaterniusHero_Shoot_OneHanded.usdz`, `QuaterniusHero_Walk_Carry.usdz`, `QuaterniusHero_StandUp.usdz`, and `QuaterniusHero_Victory.usdz`, after export lineage is reviewed against `Docs/Character-Assets.md` and the CC0 source record
-- `PushNMoveTests/` and the active test plan
-- root `README.md`
-- root `.gitignore`
-- `PushNMove/docs/documentation-index.md` and approved current technical documentation
-- `PushNMove_CP58-63_Progress.md`
-- approved license/attribution files
+## Included
 
-Exclude generated build products, DerivedData, `.xcresult` bundles, personal evidence, technical-report source/output, presentation files, prior submission ZIPs, local `Run`/`Run_Carry` resources, local music until rights are recorded, and photographic fixtures whose attribution remains pending. Before packaging, review every currently untracked source/resource and intentionally decide whether it is required; the live app presently depends on untracked files, so `git archive` alone is insufficient.
+- `PushNMove/PushNMove.xcodeproj` and the application source tree.
+- `PushNMove/PushNMoveTests/` and the active test plan.
+- Idle, Walk, Jump, PickUp, Shoot_OneHanded, Walk_Carry, StandUp, and Victory USDZ files.
+- Root README, copyright notice, release-readiness notes, and technical documentation.
 
-Publication recommendation: create a private semester-submission checkpoint first. Do not label it a fully validated `v1.0.0` release while Release builds, complete test execution, long-idle Mac stability, and remaining media permissions are incomplete.
+## Local only
+
+- Academic documents, slide decks, original recordings, evidence folders, and generated submission packages.
+- Music tracks whose distribution rights have not been established.
+- Run and Run_Carry USDZ variants, which are not needed by production gameplay.
+- Six optional photographic fixtures. Four have unresolved source provenance; the two Pexels samples are excluded because of standalone redistribution restrictions.
+- Xcode user data, credentials, signing files, DerivedData, and test outputs.
+
+The optional media are not required for the default gameplay, original procedural samples, or photo importing. This is a source-tree cleanup, not a history rewrite. Earlier revisions may still expose excluded files; review history and public branches before certifying redistribution clearance.
+
+## Release gate
+
+The last confirmed full regression is 486/486, and historical Debug builds passed. Release configuration, latest tests, clean-checkout execution, extended Mac stability, and physical-device acceptance remain outstanding. Do not tag or advertise a fully validated production release until these checks are recorded. A source-only portfolio snapshot may be described as such, with the validation limitations stated explicitly.

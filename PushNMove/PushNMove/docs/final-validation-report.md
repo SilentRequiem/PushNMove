@@ -56,3 +56,7 @@ The CP62 iPhone 16 Pro Max walkthrough confirmed a multi-clause yellow-banana re
 - CoreSimulatorService continues to refuse connections. The CLI Mac Designed-for-iPad Release invocation resolves to an iPhoneOS product directory and then fails with malformed SwiftUI macro-server responses; this remains an environment/configuration validation blocker, not evidence of a production-source defect.
 - Focused tests returned four `No result` outcomes and were not treated as passes. The complete suite was not rerun.
 - The working tree contains required application files mixed with personal reports, evidence folders, historical documentation, and untracked character/media resources. A publication manifest must be approved before any staging or cleanup.
+
+## Portfolio source-tree follow-up
+
+The subsequent portfolio cleanup removes optional photographic fixtures, unused Run/Run_Carry variants, and academic files from the current source tree. The photo sample menu checks asset availability before presenting a fixture. This does not establish a fresh build or test result. The 486/486 result and Debug build evidence above remain historical, and the validation gates remain open. Earlier history is retained, not rewritten.
