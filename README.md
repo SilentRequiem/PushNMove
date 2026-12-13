@@ -6,6 +6,10 @@ Push N Move is my Hampton University CSC 395 semester project. Players pull and 
 
 The project combines Swift, SwiftUI, RealityKit, Vision, and native Apple media services. It demonstrates software architecture, state management, collision handling, asynchronous resource loading, search algorithms, automated testing, and accessible interface design.
 
+![Push N Move gameplay showing extended blocks and the player character](docs/screenshots/gameplay.png)
+
+*Gameplay captured on December 7, 2026, during development.*
+
 ## What it does
 
 - **3D gameplay:** connected blocks, jumping and falling, manholes, pullout and reset switches, flexible goals, camera controls, and action-based rewind.
@@ -14,6 +18,33 @@ The project combines Swift, SwiftUI, RealityKit, Vision, and native Apple media 
 - **Create from Text (Mac):** generate artwork with Apple's native Image Playground, then use the same puzzle-construction pipeline.
 - **Smart Edit and verification:** preview supported editing requests before accepting them; run bounded solvability analysis, replay verified routes, and request hints.
 - **Accessibility and sharing:** three touch-control layouts, remappable Mac keyboard controls, reduced-motion options, non-color identifiers, native level files, and QR sharing.
+
+## Screenshots
+
+<table>
+  <tr>
+    <th>Home screen</th>
+    <th>Level editor</th>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/home-screen.png" alt="Home screen with puzzle selection and creation tools" width="100%"></td>
+    <td width="50%"><img src="docs/screenshots/level-editor.png" alt="Custom puzzle editing workspace" width="100%"></td>
+  </tr>
+  <tr>
+    <th>Text-to-puzzle preview</th>
+    <th>Verified puzzle preview</th>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/text-to-puzzle-preview.png" alt="Generated tree artwork converted to an unverified puzzle draft" width="100%"></td>
+    <td><img src="docs/screenshots/verified-puzzle-preview.png" alt="Puzzle preview with a verified solvable result" width="100%"></td>
+  </tr>
+</table>
+
+### Solution playback
+
+<img src="docs/screenshots/solution-playback.png" alt="Playback of an independently verified puzzle solution" width="420">
+
+These screenshots were recovered from my December 11, 2026 final project materials. They show development builds and are not evidence of a new validation run on this repository revision.
 
 ## Engineering highlights
 
