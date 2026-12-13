@@ -8,5 +8,5 @@
 - Release configuration compilation and generic-device installation must be recorded for the current workspace before submission.
 - The official Quaternius Ultimate Animated Character Pack (November 2019) is documented as CC0, and the local resource names and eight production clips match the documented Casual2_Male export architecture. The exact binary export lineage is not independently hash-verified; retain the source ZIP/license record with any publication review. `Run` and `Run_Carry` remain local-only resources.
 - Native Image Playground and Photos behavior depends on the Designed for iPad runtime and system services; interactive Mac acceptance remains required after environment changes.
-- A Git-only clean copy is not reproducible while required intended source/assets remain untracked.
+- The portfolio checkout excludes optional music and photographic fixtures. A fresh checkout build on supported Xcode hardware has not yet been independently verified.
 - Both local music tracks are preserved for the application but are excluded from public publication until distribution rights are recorded. `MusicPlayer` treats missing tracks as optional and continues without playback.

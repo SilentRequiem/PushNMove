@@ -1,129 +1,116 @@
 # Push N Move
 
-Push N Move is a completed semester project: a landscape-first 3D block-pushing puzzle game built with SwiftUI and RealityKit. Players move through compact levels, extend and retract blocks, use mechanical gizmos, recover from mistakes with action-based rewind, and reach flexible goals.
+**A 3D puzzle game and intelligent puzzle editor for iPhone, iPad, and Mac.**
 
-The project demonstrates authoritative simulation, RealityKit rendering, asynchronous resource loading, image-to-puzzle conversion, bounded search, accessibility-aware input, and native Apple media workflows.
+Push N Move is my Hampton University CSC 395 semester project. Players pull and push blocks to create a path through a 3D puzzle, use gadgets to reach goals, and rewind their actions when a move goes wrong. The editor turns original artwork or a user's own image into a puzzle that can be modified, tested, saved, and shared.
 
-## Design objectives
+The project combines Swift, SwiftUI, RealityKit, Vision, and native Apple media services. It demonstrates software architecture, state management, collision handling, asynchronous resource loading, search algorithms, automated testing, and accessible interface design.
 
-- Make spatial block manipulation readable on touchscreens and keyboard-equipped Macs.
-- Keep puzzle rules authoritative and independent from visual animation.
-- Let users create and edit artwork without presenting an unverified puzzle as solvable.
-- Preserve player agency through rewind, editor undo/redo, previews, and explicit AI-assisted acceptance.
-- Treat system services and generated media honestly when they are unavailable or uncertain.
+## What it does
 
-## Platforms and requirements
+- **3D gameplay:** connected blocks, jumping and falling, manholes, pullout and reset switches, flexible goals, camera controls, and action-based rewind.
+- **Custom level editor:** paint, select, transform, mirror, assign colors and gadgets, undo/redo, save, and playtest a draft.
+- **Image-to-puzzle creation:** import a photo or choose an original procedural sample. Convert the artwork to a grid and evaluate candidate layouts.
+- **Create from Text (Mac):** generate artwork with Apple's native Image Playground, then use the same puzzle-construction pipeline.
+- **Smart Edit and verification:** preview supported editing requests before accepting them; run bounded solvability analysis, replay verified routes, and request hints.
+- **Accessibility and sharing:** three touch-control layouts, remappable Mac keyboard controls, reduced-motion options, non-color identifiers, native level files, and QR sharing.
 
-- iPhone and iPad running the supported iOS/iPadOS deployment target.
-- Mac Designed for iPad for keyboard gameplay and Mac-exclusive typed artwork generation.
-- Xcode with the current project SDK and RealityKit support.
-- Image Playground availability for automatic typed artwork generation on Mac.
+## Engineering highlights
 
-The project is not Mac Catalyst and ARKit is not part of the production application.
+| Component | Approach |
+| --- | --- |
+| Game engine | Authoritative grid-based simulation; visual animation follows logical state. |
+| Puzzle construction | Artwork conversion with separate fidelity and playability goals. |
+| Solvability | Layered planning, cached verified routes, bounded weighted A*, and independent replay validation. |
+| Rewind | Recorded actions and reverse presentation rather than reversing rendered frames. |
+| Character loading | Cached animation resources and asynchronous Mac preparation with a lightweight fallback. |
+| Input | Shared movement logic, normalized keyboard direction, custom bindings, and cancellation on focus loss. |
 
-## Build and run
+### Architecture
 
-1. Open `PushNMove/PushNMove.xcodeproj` in Xcode.
-2. Select the `PushNMove` scheme.
-3. Choose an eligible iPhone/iPad simulator or **My Mac (Designed for iPad)**.
-4. Build and run with `Cmd-B` and `Cmd-R`.
+```mermaid
+flowchart TD
+    A[SwiftUI views and controls] --> B[GameState]
+    B --> C[RealityKit presentation]
+    B --> D[Action history and rewind]
+    E[Photo or Image Playground artwork] --> F[Artwork conversion]
+    F --> G[Puzzle builder]
+    G --> H[Solver and independent replay]
+    H --> I[Level editor and playtest]
+    I --> B
+    I --> J[Save and share]
+```
 
-The current worktree contains application files and resources that have not yet been staged for publication. Review `PushNMove/PushNMove/docs/proposed-release-manifest.md` before creating a clean public checkout.
+The game rules remain separate from RealityKit presentation. Generated artwork passes through a deterministic conversion and construction pipeline. A puzzle receives a verified result only when a solution successfully replays against the game rules.
 
-## Gameplay
+### Construction modes
 
-Push N Move combines grid-based movement with continuous presentation. Players can walk, jump, fall, grab, push, pull, move connected block groups, traverse manholes, activate pullout switches, use reset switches, and rewind recorded actions. Camera modes support board inspection without changing logical puzzle state.
+| Mode | Behavior |
+| --- | --- |
+| Automatic / Prioritize Playability | May change the converted artwork to construct and verify a playable layout. |
+| Preserve Artwork | Prioritizes visual fidelity and may return an unverified result. |
+| Artwork Only | Preserves the converted grid and opens an editable, unverified draft. |
 
-The level editor supports painting, RGB/HEX colors, selection, transforms, symmetry, palette tools, flexible goals, manholes, pullout switches, reset switches, block depths, undo/redo, saving, playtesting, and solvability analysis.
+AI assistance is optional. Unsupported requests are reported rather than silently replaced. Native Image Playground generates artwork, not a guaranteed solution; the application performs its own conversion and verification.
 
-## Controls and accessibility
+## Run locally
 
-Mobile users can select Invisible Touch, Classic Buttons, or Animated Joystick controls. Handedness, control scale, opacity, haptics, reduced decorative motion, non-color identifiers, and music preferences are persisted.
+1. Clone or download the repository.
+2. Open [PushNMove.xcodeproj](PushNMove/PushNMove.xcodeproj) in Xcode with an SDK that supports the project's deployment target.
+3. Select the `PushNMove` scheme and an eligible iPhone/iPad simulator or **My Mac (Designed for iPad)**.
+4. Build and run.
 
-Mac gameplay supports customizable keyboard bindings for movement, jumping, grabbing, rewind, and pause. The HUD displays configured bindings; focus loss clears active keyboard input and cancels movement/rewind work.
+The application is a Designed for iPad app on Mac, not Mac Catalyst. Native Image Playground text generation is Mac-only and requires supported Apple Intelligence hardware and system-service availability. Photo import, original procedural samples, and manual editing do not require the six optional photographic fixtures.
 
-## Creating puzzles
+Background music is optional and is not included in the public source. Missing music does not prevent gameplay. ARKit is not included in the final application.
 
-Photo-to-puzzle generation uses PhotosUI/UIKit, orientation handling, bounded downsampling, foreground/background processing, palette mapping, and the existing artwork conversion pipeline.
+## Controls
 
-Mac-exclusive Create from Text sends every typed description through native Apple Image Playground. The original description is preserved while `PuzzleArtworkPrompt` adds concise grid and palette guidance. Explicit SpriteLibrary presets remain available independently.
+| Action | Mac default |
+| --- | --- |
+| Move | WASD / arrow keys |
+| Jump | Space |
+| Grab | Return |
+| Rewind | R |
+| Pause | Escape |
 
-Approved artwork supports three construction approaches:
+Touch controls include Invisible Touch, Classic Buttons, and Animated Joystick. Keyboard bindings, touch handedness, control size and opacity, feedback, and accessibility preferences are configurable.
 
-- **Automatic / Prioritize Playability** may alter converted artwork to construct and verify a playable puzzle.
-- **Preserve Artwork** prioritizes visual fidelity and may produce an unverified result.
-- **Artwork Only** preserves converted cells, colors, occupied cells, and negative space exactly. It opens an editable draft without requiring solver success and remains **Not Verified** until analyzed.
+## Testing and limitations
 
-Solvability checking reports verified replay, bounded search exhaustion, and structural invalidity separately. Hints and Watch Solution consume verified results only.
+The last confirmed complete automated regression result during development was **486/486**. Debug builds passed on an iPhone simulator and Mac Designed for iPad. This is historical evidence, not a newly executed result for the latest portfolio revision.
 
-## Smart Edit and sharing
+Release-build verification and the latest focused test run were blocked by Xcode/CoreSimulator infrastructure issues. Long-duration Mac stability, repeated level transitions, and physical-device acceptance remain incomplete. An intermittent Mac signal-9 termination has not been attributed to a confirmed cause.
 
-Smart Edit interprets supported multi-operation requests into an explicit preview. Users can accept, regenerate, cancel, and undo an accepted edit. Unsupported requests are reported rather than silently replaced.
+Bounded solver exhaustion is inconclusive, and Artwork Only does not guarantee a playable result. Native image generation also depends on Apple system services.
 
-Saved levels use the current versioned native format with migration for older payloads. Levels can be shared through native files and QR-compatible PNM payloads.
+See [validation evidence](PushNMove/PushNMove/docs/final-validation-report.md) and [known limitations](PushNMove/PushNMove/docs/known-limitations.md).
 
-## Character and animation system
+## Project layout
 
-The Mac path asynchronously prepares one cached Quaternius Idle character and resources for Walk, Jump, PickUp, Shoot_OneHanded, Walk_Carry, StandUp, and Victory. Rendered bounds are calibrated against the lightweight `simpleFigure` fallback so scale and foot placement remain consistent. Collision push-out and logical player positioning remain authoritative; animation cannot place the character inside a block.
+| Path | Contents |
+| --- | --- |
+| `PushNMove/PushNMove.xcodeproj` | Xcode project |
+| `PushNMove/PushNMove/` | Application views, gameplay, models, and resources |
+| `PushNMove/PushNMoveTests/` | Regression and algorithm tests |
+| `PushNMove/PushNMove/docs/` | Architecture, API audit, validation, and checkpoint documentation |
+| `Docs/` | Character assets and technical references |
 
-iPhone and iPad retain the original skeletal character path. If Mac preparation fails, `simpleFigure` remains available automatically. Character provenance and export notes are recorded in `Docs/Character-Assets.md`.
+## Documentation
 
-## Technical challenges and solutions
+- [Architecture](PushNMove/PushNMove/docs/architecture-guide.md)
+- [Feature inventory](PushNMove/PushNMove/docs/feature-inventory.md)
+- [Apple API audit](PushNMove/PushNMove/docs/apple-api-audit.md)
+- [Human-centered AI decisions](PushNMove/PushNMove/docs/human-centered-ai-evidence.md)
+- [Documentation index](PushNMove/PushNMove/docs/documentation-index.md)
+- [Release-readiness notes](RELEASE_NOTES.md)
 
-### Collision recovery and landing
+## Credits and usage
 
-The visual character could appear landed while its logical position still intersected a block. The investigation compared support detection, rendered bounds, contact offsets, falling transitions, and historical corrections. Collision push-out remains in `GameState`, and rendered placement follows the corrected logical state. A full long-duration Mac acceptance run remains outstanding.
+Inspired by the block-pushing puzzle genre, including Pushmo. This is an independent educational project, not an official Nintendo product.
 
-### Mac skeletal resource loading
+Character artwork: Casual2_Male from Quaternius's [Ultimate Animated Character Pack](https://quaternius.com/packs/ultimatedanimatedcharacter.html), distributed under CC0 1.0. See [character asset provenance](Docs/Character-Assets.md).
 
-Synchronous loading of the complete animation library caused a previous Mac level-entry failure. The Mac path now loads Idle first, prepares optional resources individually, caches them, and rejects stale results after scene changes. `simpleFigure` remains the automatic fallback. The intermittent signal-9 termination is still unconfirmed.
+The public source excludes local music and optional photographic samples with incomplete or restricted standalone redistribution rights. See [photo fixture attributions](PushNMove/PushNMove/docs/photo-fixture-attributions.md) and [LICENSE.md](LICENSE.md). Public visibility does not grant an open-source license.
 
-### Character sizing
-
-Imported USDZ bounds differed between local and parent coordinate spaces. Calibration now measures final rendered bounds and matches the Quaternius model to `simpleFigure` instead of applying an arbitrary multiplier.
-
-### Artwork conversion performance
-
-Large generated images previously stalled during conversion. Processing is now bounded and cancellable, with stage timings around decoding, downsampling, segmentation, palette work, and grid creation. Automated coverage checks termination and palette limits; runtime acceptance still depends on Apple services.
-
-### Solvability verification
-
-Artwork fidelity and playability can conflict. Construction candidates are evaluated separately from the final selected layout, and only a successfully replayed solution is labeled verified. Artwork Only intentionally permits an unverified editable draft.
-
-### Action-based rewind and keyboard accessibility
-
-Rewind records authoritative actions rather than reversing visual frames. Keyboard movement combines configured keys, normalizes diagonal input, prevents duplicate movement tasks, and resets on focus loss.
-
-### Native media handoff
-
-Image Playground approval, temporary image transfer, PhotosPicker loading, and conversion are separate asynchronous stages. Processing state is cleared on success, failure, cancellation, and stale completion. Native service availability remains an external limitation.
-
-## Testing methodology and current evidence
-
-The active test plan contains 486 enabled tests covering gameplay state, collision push-out, movement, rewind, editor behavior, sharing, artwork conversion, construction modes, prompt routing, and puzzle verification. The last confirmed full regression result is **486/486**.
-
-Current Xcode Debug builds passed for Mac Designed for iPad and an iPhone simulator. Later Release builds and focused test execution were blocked by CoreSimulatorService failures and malformed SwiftUI macro-server responses. The current source is not being reported as having a newly executed full-suite pass.
-
-## Known limitations
-
-- The intermittent Mac signal-9 termination remains unconfirmed and unresolved.
-- A 15-minute idle test, repeated-transition memory study, physical-device acceptance, and Release builds remain outstanding.
-- Artwork Only does not guarantee solvability.
-- Bounded solver exhaustion is inconclusive rather than proof of impossibility.
-- Image Playground and Photos behavior depends on Apple system services.
-- Some photographic fixture permissions and local music distribution rights require publication review.
-
-## Credits and licensing
-
-The Quaternius Ultimate Animated Character Pack (November 2019) is documented as CC0 1.0. Local USDZ names and animation roles match the documented `Casual2_Male` export architecture; exact binary export lineage should still be retained and reviewed before publication. `Run` and `Run_Carry` remain local-only resources.
-
-Photographic attribution and license status are recorded in `PushNMove/PushNMove/docs/photo-fixture-attributions.md`. Pending rows are not public redistribution approval. Music is preserved locally but excluded from publication until rights are recorded.
-
-## Project structure
-
-- `PushNMove/` — SwiftUI views, RealityKit gameplay, models, conversion, sharing, and resources.
-- `PushNMoveTests/` — regression tests and construction/conversion coverage.
-- `PushNMove/PushNMove/docs/` — current technical documentation, validation evidence, and historical index.
-- `PushNMove.xcodeproj/` — Xcode project and synchronized source configuration.
-
-See `PushNMove/PushNMove/docs/documentation-index.md` for the current documentation map and historical records.
+Built by Michael Amoo as a computer science semester project.

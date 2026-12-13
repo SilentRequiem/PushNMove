@@ -258,7 +258,9 @@ struct ImagePuzzleGeneratorView: View {
             .buttonStyle(.bordered)
         Menu {
             ForEach(PuzzleDemoFixtures.photographic) { fixture in
-                Button(fixture.name) { model.usePreparedPhoto(fixture) }
+                if UIImage(named: fixture.assetName) != nil {
+                    Button(fixture.name) { model.usePreparedPhoto(fixture) }
+                }
             }
             ForEach(Array(PuzzleDemoFixtures.all.enumerated()), id: \.offset) { _, fixture in
                 Button(fixture.name) { model.usePreparedFixture(fixture.image) }

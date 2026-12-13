@@ -102,3 +102,15 @@ submission*.zip
 # Local duplicate landing/config files kept outside the repository root
 PushNMove/README.md
 PushNMove/.gitignore
+
+# Local academic records and optional assets; not part of the public checkout
+/Files/
+~$*
+/PushNMove/PushNMove/Assets.xcassets/PhotoApple.imageset/
+/PushNMove/PushNMove/Assets.xcassets/PhotoButterflyFlower.imageset/
+/PushNMove/PushNMove/Assets.xcassets/PhotoCatGarden.imageset/
+/PushNMove/PushNMove/Assets.xcassets/PhotoFlowerGarden.imageset/
+/PushNMove/PushNMove/Assets.xcassets/PhotoMountainLake.imageset/
+/PushNMove/PushNMove/Assets.xcassets/PhotoSunflower.imageset/
+/PushNMove/PushNMove/QuaterniusHero_Run.usdz
+/PushNMove/PushNMove/QuaterniusHero_Run_Carry.usdz
